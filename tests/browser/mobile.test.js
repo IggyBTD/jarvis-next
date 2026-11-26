@@ -307,19 +307,19 @@ test('the model sheet: the three everyday models only, and for the one in use a 
   assert.equal(await vision.getAttribute('aria-pressed'), 'true');
   assert.match(await vision.textContent(), /Vision on/);
   const chips = await page.locator('.m-sheet.open .m-ctx-chip').evaluateAll((cs) => cs.map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, over: c.dataset.over ?? null })));
-  assert.deepEqual(chips.map((c) => c.text), ['16K', '32K', '48K', '64K', '80K', '96K', '128K']);
+  assert.deepEqual(chips.map((c) => c.text), ['16K', '32K', '32K', '48K', '64K', '80K', '96K', '128K']); // the second 32K is 32896, the vision-on default
   assert.ok(chips.every((c) => c.h >= 44), 'every size is a 44 pt target');
-  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['80K', '96K', '128K'], 'sizes past what fits with vision on are dashed');
+  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['48K', '64K', '80K', '96K', '128K'], 'sizes past what fits with vision on are dashed');
   await shot('models-sheet-dark');
   await vision.tap();
   await page.waitForSelector('.m-sheet', { state: 'detached' });
   await waitFor(() => native.log.some((x) => x.path.endsWith('/load')));
-  assert.deepEqual(native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`), ['qwen3.8-27b-text 81920']);
+  assert.deepEqual(native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`), ['qwen3.8-27b-text 49280']);
   await page.focus('#m-input');
   await page.click('#m-model');
   await page.waitForSelector('.m-sheet.open .m-vision');
   assert.match(await page.textContent('.m-sheet.open .m-vision'), /Vision off/);
-  assert.equal(await page.locator('.m-sheet.open .m-ctx-chip[aria-pressed="true"]').textContent(), '80K');
+  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-sub'), /48k context/); // vision off loads 49280, which is not one of the chips
   await page.goBack(); // the Back swipe closes the sheet
   await page.waitForSelector('.m-sheet', { state: 'detached' });
   await page.evaluate(() => document.activeElement?.blur());

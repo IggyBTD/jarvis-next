@@ -58,7 +58,8 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       const origin = req.headers.origin;
       const sameOrigin = !!origin && (origin === `http://${req.headers.host}` || origin === `https://${req.headers.host}`); // https when reached through tailscale serve
       // the phone launcher served by the starter on the same host, one port up, pairs itself here
-      const starterOrigin = !!origin && origin === `http://${String(req.headers.host ?? '').replace(/:\d+$/, '')}:${(cfg.machines.server.port ?? 7410) + 1}`;
+      const hostName = String(req.headers.host ?? '').replace(/:\d+$/, '');
+      const starterOrigin = !!origin && (origin === `http://${hostName}:${(cfg.machines.server.port ?? 7410) + 1}` || origin === `https://${hostName}:8443`); // 8443: the starter behind tailscale serve (docs/remote.md)
       const cors = origin && (sameOrigin || starterOrigin || origins.includes(origin)) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
       if (req.method === 'OPTIONS') {
         if (!cors['access-control-allow-origin']) return json(res, 403, { error: 'origin not allowed' });

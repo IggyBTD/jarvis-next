@@ -33,9 +33,9 @@
       "thinkingMethod": "request_field",
       "thinking": { "chat": false, "tools": false, "digest": false, "agent": false },
       "sampling": { "temperature": 0.3, "top_p": 0.95, "top_k": 20, "min_p": 0, "presence_penalty": 0, "repeat_penalty": 1 },
-      "contextLength": 65536,
-      "contextChoices": [16384, 32768, 49152, 65536, 81920, 98304, 131072],
-      "vision": { "textOnly": "qwen3.8-27b-text", "context": { "on": 65536, "off": 81920 } }
+      "contextLength": 32896,
+      "contextChoices": [16384, 32768, 32896, 49152, 65536, 81920, 98304, 131072],
+      "vision": { "textOnly": "qwen3.8-27b-text", "context": { "on": 32896, "off": 49280 } }
     },
     "huihui-qwen3.8-27b-abliterated": {
       "thinkingMethod": "request_field",

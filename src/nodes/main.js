@@ -22,6 +22,8 @@ import '../core/server-link.js';
 import '../core/server-ui.js';
 import '../core/server-voice.js';
 import './ui.js';
+import { saveShell } from '../sw-register.js';
+saveShell(); // the app's files stay on this device, so it opens with the PC off (src/sw.js)
 
 // Dev only: Ctrl+Shift+I opens the icon switcher, Ctrl+Shift+G draws the 4 px grid. Vite drops these from production builds.
 if (import.meta.env.DEV) import('../dev/icon-switcher.js');

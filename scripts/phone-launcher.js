@@ -41,7 +41,9 @@ const $ = (id) => document.getElementById(id);
 const say = (title, note) => { $('title').textContent = title; $('note').textContent = note || ''; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const headers = () => ({ authorization: 'Bearer ' + token });
-const serverOrigin = location.protocol + '//' + location.hostname + ':' + SERVER_PORT;
+// over HTTPS (tailscale serve: the server on 443, this page on 8443) the app is the same name with no port; over plain http it is the server's own port
+const serverOrigin = location.protocol === 'https:' ? 'https://' + location.hostname : 'http://' + location.hostname + ':' + SERVER_PORT;
+if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {}); // this page is saved on the phone, so the icon opens with the PC off
 const appUrl = serverOrigin + '/mobile.html'; // the app keeps its own token (it is paired with its own code); nothing secret in the address
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 

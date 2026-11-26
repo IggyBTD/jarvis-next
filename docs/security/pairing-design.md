@@ -21,7 +21,7 @@ Each device has its own random 256-bit token. `data/devices.json` holds only a s
 
 Step-up means one of two things: the device is of kind `desktop` and the request comes from loopback, or the owner's PIN is sent with the request. A desktop can only be paired with the command on the PC, so loopback alone is never enough. Any device may deny a request. A device may always revoke or rotate itself. A device can approve a request its own chat caused: that is the normal flow and cannot be told apart from an attack; the split that matters is that T3 never passes on a token alone.
 
-Defaults: desktop `chat approve settings`, Mac browser `chat approve settings`, phone `chat approve`. The one who starts the pairing may give fewer. The new device cannot choose its kind or scopes.
+Defaults: desktop `chat approve settings`, Mac browser `chat approve settings`, phone `chat approve settings` (2026-11-23: every device may change settings such as the model, vision and context; the admin actions still need the PIN or the desktop). The one who starts the pairing may give fewer. The new device cannot choose its kind or scopes.
 
 ## Pairing
 

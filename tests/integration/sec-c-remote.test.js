@@ -24,7 +24,7 @@ test('F3-1: a phone chats and approves T0 to T2, needs the PIN for T3, and canno
   const s = await setup();
   try {
     s.api.devices.setPin({ by: LOCAL, newPin: PIN });
-    const phone = s.pair('phone');
+    const phone = s.pair('phone', ['chat', 'approve']);
     const c = await s.connect(phone.token);
     // a T3 request waiting for approval: the phone's approve without the PIN is refused, with it accepted
     const asked = s.r.gate.requestApproval({ action: 'kill_process', args: {}, tier: 'T3', target: 'pc', source: 'user', summary: 'x' });
@@ -268,8 +268,9 @@ test('F3-4: pairing with a short code: the token comes back once in the body, ne
     assert.equal(done.json.device.kind, 'phone');
     const again = await request(`${s.api.url}/api/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: { code: started.json.code, name: 'again' } });
     assert.equal(again.status, 403);
-    // the new phone cannot list or add devices; the PC can, and the list holds no secret
-    assert.equal((await request(`${s.api.url}/api/devices`, { headers: bearer(done.json.token) })).status, 403);
+    // the new phone (settings scope since 2026-11-23) may list devices but not add one without the desktop or the PIN; the list holds no secret
+    assert.equal((await request(`${s.api.url}/api/devices`, { headers: bearer(done.json.token) })).status, 200);
+    assert.equal((await request(`${s.api.url}/api/devices/pair/start`, { method: 'POST', headers: { ...bearer(done.json.token), 'content-type': 'application/json' }, body: { kind: 'phone' } })).status, 403);
     const list = await request(`${s.api.url}/api/devices`, { headers: legacy });
     assert.equal(list.status, 200);
     assert.ok(list.json.devices.some((d) => d.name === 'iPhone'));

@@ -15,6 +15,8 @@ import { openChats, openSettings, openApproval, openAttach, openModels } from '.
 import { sheetOpen } from './sheets.js';
 import { initDrawer, openDrawer, closeDrawer, drawerOpen } from './drawer.js';
 import { initPages, showPage, searchPage } from './pages.js';
+import { saveShell } from '../sw-register.js';
+saveShell(); // the app's files stay on this device, so it opens with the PC off (src/sw.js)
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -85,7 +87,14 @@ function refreshSend() {
 chat.onBusyChange(refreshSend);
 input.addEventListener('input', () => { grow(); refreshSend(); });
 // the button does not take focus, so sending does not close the keyboard
-for (const b of [send, $('m-plus'), $('m-model')]) b.addEventListener('pointerdown', (e) => e.preventDefault()); // none of them takes focus, so the keyboard stays and the layout does not move before the tap lands
+// None of them takes focus, so the keyboard stays and the layout does not move before the tap lands. iOS ignores preventDefault on pointerdown for focus
+// (the field blurs, the model pill vanishes and the tap hits whatever is under it), so mousedown is stopped too and the layout is held until the tap ends.
+const field = input.closest('.m-field');
+for (const b of [send, $('m-plus'), $('m-model')]) {
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); field.dataset.hold = 'true'; });
+  b.addEventListener('mousedown', (e) => e.preventDefault());
+  for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, () => setTimeout(() => delete field.dataset.hold, 400)); // after the click has fired
+}
 $('m-model').addEventListener('click', () => { if (sheetOpen()) return; input.blur(); openModels({ toast, onSwitching: (n) => { switching = n; renderBar(); } }); });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitMessage(); } }); // a hardware keyboard: Cmd+Enter sends; plain Return is a new line
 

@@ -247,9 +247,10 @@ li[data-state="queued"] > .m-step > .m-step-line { color: var(--warm); }
 .m-model { grid-area: model; display: none; justify-self: start; align-items: center; gap: var(--s-1); min-width: 0; max-width: 100%; min-height: var(--tap); padding: 0 var(--s-3); background: var(--surface-3); border: 0; border-radius: var(--r-pill); color: var(--text); font: 500 var(--fs-4)/var(--lh-sm) var(--sans); }
 .m-model span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-model .icon { flex: none; --icon-size: var(--s-3); color: var(--text-3); }
-.m-field:focus-within, .m-field:has(textarea:not(:placeholder-shown)) { grid-template-areas: "text text text" "plus model send"; row-gap: var(--s-1); border-radius: var(--r-lg); }
-.m-field:focus-within textarea, .m-field:has(textarea:not(:placeholder-shown)) textarea { padding: var(--s-2) var(--s-2); }
-.m-field:focus-within .m-model, .m-field:has(textarea:not(:placeholder-shown)) .m-model { display: inline-flex; }
+/* [data-hold]: set while a finger is down on a composer button, so the layout cannot collapse (field blurred) between touch start and the tap landing */
+.m-field:focus-within, .m-field[data-hold], .m-field:has(textarea:not(:placeholder-shown)) { grid-template-areas: "text text text" "plus model send"; row-gap: var(--s-1); border-radius: var(--r-lg); }
+.m-field:focus-within textarea, .m-field[data-hold] textarea, .m-field:has(textarea:not(:placeholder-shown)) textarea { padding: var(--s-2) var(--s-2); }
+.m-field:focus-within .m-model, .m-field[data-hold] .m-model, .m-field:has(textarea:not(:placeholder-shown)) .m-model { display: inline-flex; }
 .m-send { margin: 0; }
 .m-send::before { inset: 0; }
 .m-composer { padding-bottom: var(--s-2); }

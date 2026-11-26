@@ -37,6 +37,11 @@ export function createStarter({ token, check = null, allowed, ports, limiter = c
     if (!ipAllowed(ip, allowed)) return out(403, { error: 'forbidden' });
     // the phone's home-screen page and its icon: no secrets in them (the key is in the address after #), so they need no token
     if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(launcherHtml({ serverPort: ports.server })); }
+    // the offline shell: the launcher page is saved on the phone so the icon opens with the PC off (src/sw.js; needs HTTPS)
+    if (req.method === 'GET' && req.url === '/sw.js') {
+      try { const js = fs.readFileSync(path.join(ROOT, 'src', 'sw.js'), 'utf8'); res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(js.replace("const BUILD = '__BUILD__'", `const BUILD = 'starter-${crypto.createHash('sha256').update(launcherHtml({ serverPort: ports.server })).digest('hex').slice(0, 8)}'`)); } catch { return out(404, { error: 'not found' }); }
+    }
+    if (req.method === 'GET' && req.url === '/sw-precache.json') return out(200, ['/', '/apple-touch-icon.png']);
     if (req.method === 'GET' && req.url === '/apple-touch-icon.png') {
       try { const png = fs.readFileSync(path.join(ROOT, 'public', 'apple-touch-icon.png')); res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' }); return res.end(png); } catch { return out(404, { error: 'not found' }); }
     }

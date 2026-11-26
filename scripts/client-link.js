@@ -4,7 +4,7 @@
 // to whatever answers there. With "tailscale serve" the same page is also reachable over HTTPS, which browsers require for the
 // microphone on anything but localhost.
 //   node scripts/client-link.js [phone|browser] [--full]
-//   --full: pair with the Mac's power (chat, approve and settings). A phone is paired with chat and approve only, unless you ask for this.
+//   --full: all three scopes (chat, approve and settings). Every kind gets them by default now; kept for old habits.
 import { loadConfig } from '../server/core/config.js';
 import { isMain } from '../shared/util.js';
 import { runProgram } from '../agent/registry/common.js';

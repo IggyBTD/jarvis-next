@@ -85,8 +85,10 @@ test('scopes: chat cannot approve; approve needs the PIN for T3; settings and ad
   assert.equal(devices.can(phone.who, 'approve', { ip: LAN }).ok, false, 'a missing tier is rated T3');
   assert.equal(devices.can(phone.who, 'approve', { tier: 'T9', ip: LAN }).ok, false);
   assert.equal(devices.can(phone.who, 'approve', { tier: 'T3', pin: PIN, ip: LAN }).ok, true);
-  assert.equal(devices.can(phone.who, 'settings').ok, false);
-  assert.equal(devices.can(phone.who, 'admin', { pin: PIN, ip: LAN }).ok, false, 'the PIN does not add a scope');
+  assert.equal(devices.can(phone.who, 'settings').ok, true, 'every device may change settings by default (2026-11-23)');
+  const noSettings = pair('phone', ['chat', 'approve']);
+  assert.equal(devices.can(noSettings.who, 'settings').ok, false);
+  assert.equal(devices.can(noSettings.who, 'admin', { pin: PIN, ip: LAN }).ok, false, 'the PIN does not add a scope');
 
   assert.equal(devices.can(mac.who, 'settings').ok, true);
   assert.equal(devices.can(mac.who, 'admin', { ip: LAN }).ok, false);
@@ -111,7 +113,7 @@ test('a desktop on loopback approves T3 without the PIN; from elsewhere it needs
   assert.ok(devices.startPairing({ by: desk.who, kind: 'desktop', ip: LOOP }).error);
   assert.ok(devices.startPairing({ by: desk.who, kind: 'phone', ip: LAN }).error, 'not from the network without the PIN');
   assert.ok(devices.startPairing({ by: desk.who, kind: 'phone', ip: LAN, pin: PIN }).code);
-  const phone = pair('phone');
+  const phone = pair('phone', ['chat', 'approve']);
   assert.ok(devices.startPairing({ by: phone.who, kind: 'phone', ip: LAN, pin: PIN }).error, 'a phone has no settings scope');
   assert.ok(devices.revoke(desk.device.id, { by: phone.who, pin: PIN, ip: LAN }).error);
   assert.ok(devices.revoke(phone.device.id, { by: desk.who, ip: LOOP }).ok);

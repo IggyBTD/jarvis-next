@@ -28,6 +28,12 @@ Wake-on-LAN does not work from outside the house on its own. If the PC is off, i
    tailscale serve --bg 7410
    ```
    This gives the PC a private `https://pc.<your-tailnet>.ts.net` address that only your devices can open.
+   **Offline app (2026-11-24):** a browser only saves the app on the device (so it opens with the PC off and says it is not connected) over HTTPS or localhost. After HTTPS is switched on in the Tailscale admin console (DNS, HTTPS Certificates), serve the server and the phone launcher:
+   ```
+   tailscale serve --bg --https=443 http://127.0.0.1:7410
+   tailscale serve --bg --https=8443 http://127.0.0.1:7411
+   ```
+   The Mac opens `https://<PC name>.ts.net/` and the phone's home-screen icon is `https://<PC name>.ts.net:8443/`. Each is a new address, so each device is paired once more (`node scripts/client-link.js phone` or `browser`). Open the app once with the PC on; from then on it opens from the device's saved copy (`src/sw.js`, `src/sw-register.js`). It never saves anything from `/api`. Plain `http://` addresses keep working as before, without the saved copy.
 5. **Both machines: use the Tailscale names in the config.** On the PC, in `config\server\machines.json`, set `machines.mac.host` to the Mac's Tailscale name. On the Mac, set `server.url` to `http://<PC Tailscale name>:7410`. Restart the server and the Mac agent.
 6. **Mac: start the agent at login** (`node scripts/install.js --os darwin --apply`) and, in System Settings > Battery or Energy, allow it to stay reachable (prevent automatic sleeping when plugged in, or use the `keep_awake` action).
 7. **Get the links** on the PC: `node scripts/client-link.js`. It prints a home link and, when Tailscale is running, an away link. Open the away link in any browser on the Mac. Do not paste these links anywhere: they contain your token.
