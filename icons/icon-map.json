@@ -324,13 +324,13 @@
     "ref": "remix:refresh"
   },
   "spark": {
-    "phosphor": "sparkle",
-    "tabler": "sparkles",
-    "iconoir": "sparks",
-    "remix": "sparkling",
-    "solar": "stars-minimalistic",
-    "lucide": "sparkles",
-    "ref": "hugeicons:sparkle"
+    "phosphor": "brain",
+    "tabler": "brain",
+    "iconoir": "brain",
+    "remix": "brain",
+    "solar": "brain",
+    "lucide": "brain",
+    "ref": "lucide:brain"
   },
   "clock": {
     "phosphor": "clock",
