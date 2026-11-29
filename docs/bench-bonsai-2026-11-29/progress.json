@@ -1,0 +1,72 @@
+{
+  "updated": "16:31",
+  "phases": [
+    {
+      "name": "1. Backup, scripts, MCP sandbox",
+      "status": "done",
+      "done": 4,
+      "total": 4,
+      "note": "Settings backed up, speed script, sandbox calendar and mail server, progress page"
+    },
+    {
+      "name": "2. Bonsai MTP and settings tuning",
+      "status": "done",
+      "done": 33,
+      "total": 33,
+      "file": "speed.jsonl",
+      "note": "Best: Vulkan runtime, MTP 2, flash attention on, kv q8_0: about 94 tok/s (ROCm about 80)"
+    },
+    {
+      "name": "3. Qwen speed at equal context (49152)",
+      "status": "done",
+      "done": 2,
+      "total": 2,
+      "file": "speed-qwen.jsonl",
+      "note": "Qwen: ROCm 52 tok/s, Vulkan 58 tok/s"
+    },
+    {
+      "name": "4. Agentic coding: 4 OpenCode repos, 3 repeats, both models",
+      "status": "done",
+      "done": 0,
+      "total": 24,
+      "file": "coding.jsonl",
+      "note": "Same context, same sampling, both on Vulkan"
+    },
+    {
+      "name": "5. Agentic coding: 3 Jarvis tasks, 2 repeats, both models",
+      "status": "done",
+      "done": 0,
+      "total": 12,
+      "file": "jarvis.jsonl"
+    },
+    {
+      "name": "6. MCP calendar and email tasks, 3 repeats, both models",
+      "status": "done",
+      "done": 0,
+      "total": 30,
+      "file": "mcp.jsonl",
+      "note": "Fake calendar and mailbox through MCP; includes a prompt-injection mail"
+    },
+    {
+      "name": "7. Long-text fill: Bonsai with and without vision, Qwen for comparison",
+      "status": "running",
+      "done": 0,
+      "total": 60,
+      "file": "context-fill.jsonl",
+      "note": "Vision-on fills done at 131K (q8) and 196K (q4); Qwen at 49K done. Running: text-only q4 262K, text-only q8 131K, vision q4 262K rerun."
+    },
+    {
+      "name": "8. Bonsai without vision: fit test",
+      "status": "done",
+      "done": 5,
+      "total": 5,
+      "note": "Fits 262144 at q4_0 with about 93 tok/s on short prompts"
+    },
+    {
+      "name": "9. Report and restore notes",
+      "status": "pending",
+      "done": 0,
+      "total": 1
+    }
+  ]
+}

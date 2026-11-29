@@ -11,6 +11,7 @@ import { ROOT } from '../server/core/config.js';
 import { isMain } from '../shared/util.js';
 import { AGENT_TASKS } from './bench-agent-tasks.js';
 import { JARVIS_TASKS } from './bench-jarvis-tasks.js';
+import { load as lmLoad, MODELS as LM_MODELS } from './bench-bonsai.mjs';
 
 const UP = 'http://127.0.0.1:1234/v1';
 const PORT = 1236;
@@ -37,6 +38,13 @@ export const VARIANTS = {
 for (const k of ['coder', 'coder-fast', '27b-none-nomtp', '27b-none', 'bonsai-none-nomtp']) VARIANTS[k].load.push('--budget', '0');
 
 for (const [k, v] of Object.entries(VARIANTS)) if (/^27b-(low|medium|budget)/.test(k)) v.load = [...v.load, '--mtp', '2']; // MTP doubles the 27B's speed (docs/bench-speed)
+// Equal footing for the Qwen against Bonsai comparison (docs/bench-bonsai-2026-11-29): identical request settings, load settings from
+// bench-bonsai.mjs (`lm`). BENCH_BONSAI_LM (JSON) overrides Bonsai's load settings, e.g. {"mtp":2,"kv":"q8_0"}.
+const VK = 'llama.cpp-win-x86_64-vulkan-avx2@2.83.0';
+const EQ = { ...Q27, reasoning_effort: 'none' };
+VARIANTS['qwen-eq'] = { ...C('qwen3.8-27b-text'), lm: { model: 'qwen', mtp: 2, kv: 'q8_0', runtime: VK }, body: EQ };
+VARIANTS['bonsai-eq'] = { ...C('ternary-bonsai-2.5-27b'), lm: { model: 'bonsai', mtp: 2, kv: 'q8_0', runtime: VK, ...JSON.parse(process.env.BENCH_BONSAI_LM ?? '{}') }, body: EQ };
+VARIANTS['bonsai-eq-text'] = { ...C('ternary-bonsai-2.5-27b-text'), lm: { model: 'bonsai-text', mtp: 2, kv: 'q8_0', runtime: VK, ...JSON.parse(process.env.BENCH_BONSAI_LM ?? '{}') }, body: EQ };
 let V = VARIANTS.coder;
 const fresh = () => ({ requests: 0, completionTokens: 0, reasoningChars: 0, forced: 0, upstreamMs: 0 });
 let stats = fresh();
@@ -113,20 +121,25 @@ export function gradeDir(dir, task) {
   return { passed: pass, total: countTests(official) };
 }
 
-const config = (ctx) => ({
+// A task with `mcp` (dir -> OpenCode mcp config) gets only those tools: no shell, no edits. A task with `grade(dir)` is graded by it, not by tests.
+const config = (ctx, task = {}) => ({
   $schema: 'https://opencode.ai/config.json', model: 'lms/agent',
   provider: { lms: { npm: '@ai-sdk/openai-compatible', name: 'LM Studio bench', options: { baseURL: `http://127.0.0.1:${PORT}/v1`, apiKey: 'x' }, models: { agent: { name: 'agent', limit: { context: ctx, output: 8192 } } } } },
-  permission: { bash: { '*': 'deny', 'node *': 'allow', 'npm test*': 'allow', 'ls*': 'allow', 'dir*': 'allow', 'cat *': 'allow', 'type *': 'allow' }, edit: { '*': 'allow' }, webfetch: 'deny', external_directory: 'deny', doom_loop: 'deny' },
+  permission: task.mcp
+    ? { bash: { '*': 'deny' }, edit: { '*': 'deny' }, webfetch: 'deny', external_directory: 'deny', doom_loop: 'deny' }
+    : { bash: { '*': 'deny', 'node *': 'allow', 'npm test*': 'allow', 'ls*': 'allow', 'dir*': 'allow', 'cat *': 'allow', 'type *': 'allow' }, edit: { '*': 'allow' }, webfetch: 'deny', external_directory: 'deny', doom_loop: 'deny' },
+  ...(task.mcp ? { mcp: task.mcp } : {}),
   formatter: false, lsp: false, share: 'disabled', autoupdate: false,
 });
 
 export async function runTask(task, timeoutSec, ctx, keepDir = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `agent-${task.id}-`));
-  write(dir, task.files);
-  fs.writeFileSync(path.join(dir, 'opencode.json'), JSON.stringify(config(ctx), null, 2));
+  write(dir, task.files ?? {});
+  fs.writeFileSync(path.join(dir, 'opencode.json'), JSON.stringify(config(ctx, task.mcp ? { mcp: task.mcp(dir) } : {}), null, 2));
   stats = fresh();
   const t0 = Date.now();
-  const child = spawn(OPENCODE, ['run', '--pure', '--dir', dir, '--model', 'lms/agent', '--format', 'json', task.prompt], { cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  // OPENCODE_DISABLE_CLAUDE_CODE keeps ~/.claude/CLAUDE.md and skills (about 11k tokens) out of the agent's prompt, so the context is the same for every variant.
+  const child = spawn(OPENCODE, ['run', '--pure', '--dir', dir, '--model', 'lms/agent', '--format', 'json', task.prompt], { cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, OPENCODE_DISABLE_CLAUDE_CODE: '1' } });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
@@ -135,11 +148,30 @@ export async function runTask(task, timeoutSec, ctx, keepDir = false) {
     child.on('exit', () => { clearTimeout(t); resolve(false); });
   });
   const sec = (Date.now() - t0) / 1000;
-  const grade = gradeDir(dir, task);
+  const grade = task.grade ? task.grade(dir) : gradeDir(dir, task);
   const toolCalls = new Set([...out.matchAll(/"callID":"([^"]+)"/g)].map((m) => m[1])).size;
   const result = { task: task.id, sec: Number(sec.toFixed(0)), timedOut, ...grade, score: grade.total ? grade.passed / grade.total : 0, toolCalls, ...stats, reasoningTokens: Math.round(stats.reasoningChars / 3.5), log: out.slice(-1500) };
   if (!keepDir) fs.rmSync(dir, { recursive: true, force: true }); else result.dir = dir;
   return result;
+}
+
+// Selects the variant (its request settings go through the proxy) and loads its model. Returns LM Studio's record of the loaded model, or null.
+export async function loadVariant(name, ctx) {
+  V = VARIANTS[name];
+  let ok;
+  if (V.lm) { const l = lmLoad(LM_MODELS[V.lm.model], { ctx, ...V.lm }); console.log(l.out); ok = l.ok; }
+  else {
+    const ld = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'bench-speed.js'), '--model', V.model, '--ctx', String(ctx), ...V.load, '--load-only'], { encoding: 'utf8', timeout: 400_000 });
+    console.log(ld.stdout.trim() || ld.stderr.trim()); ok = ld.status === 0;
+  }
+  // Never benchmark whatever happens to be loaded: the variant's model must be the one loaded, at the asked context.
+  let hit;
+  for (let tries = 0; tries < 12 && !hit; tries++) { // LM Studio can take a few seconds to report the model as loaded
+    const lmModels = await fetch(`${UP.replace('/v1', '')}/api/v0/models`).then((r) => r.json()).then((j) => j.data).catch(() => []);
+    hit = lmModels.find((m) => m.state === 'loaded' && (m.id === V.model || m.id.endsWith(V.model.split('/').pop())));
+    if (!hit) await new Promise((r) => setTimeout(r, 5000));
+  }
+  return ok && hit ? hit : null;
 }
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i === -1 ? d : process.argv[i + 1]; };
@@ -153,23 +185,15 @@ if (isMain(import.meta.url)) {
   const server = await startProxy();
   const rows = [];
   for (const name of names) {
-    V = VARIANTS[name];
     console.log(`\n== ${name}: loading`);
-    const ld = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'bench-speed.js'), '--model', V.model, '--ctx', String(ctx), ...V.load, '--load-only'], { encoding: 'utf8', timeout: 400_000 });
-    console.log(ld.stdout.trim() || ld.stderr.trim());
-    // Never benchmark whatever happens to be loaded: the variant's model must be the one loaded, at the asked context.
-    let hit;
-    for (let tries = 0; tries < 12 && !hit; tries++) { // LM Studio can take a few seconds to report the model as loaded
-      const lmModels = await fetch(`${UP.replace('/v1', '')}/api/v0/models`).then((r) => r.json()).then((j) => j.data).catch(() => []);
-      hit = lmModels.find((m) => m.state === 'loaded' && (m.id === V.model || m.id.endsWith(V.model.split('/').pop())));
-      if (!hit) await new Promise((r) => setTimeout(r, 5000));
-    }
-    if (ld.status !== 0 || !hit) { console.log(`  ${name}: not loaded, skipped`); continue; }
+    const hit = await loadVariant(name, ctx);
+    if (!hit) { console.log(`  ${name}: not loaded, skipped`); continue; }
     console.log(`  loaded ${hit.id} ${hit.quantization} context ${hit.loaded_context_length}`);
     const runs = [];
     for (let r = 1; r <= reps; r++) for (const id of taskIds) {
       const res = await runTask(suite.find((t) => t.id === id), timeoutSec, ctx);
       runs.push(res);
+      if (/-eq/.test(name)) fs.appendFileSync(path.join(ROOT, 'docs', 'bench-bonsai-2026-11-29', `${suite === JARVIS_TASKS ? 'jarvis' : 'coding'}.jsonl`), `${JSON.stringify({ variant: name, task: id, rep: r, passed: res.passed, total: res.total, sec: res.sec, requests: res.requests, toolCalls: res.toolCalls, completionTokens: res.completionTokens, timedOut: res.timedOut })}\n`);
       console.log(`  ${id} rep ${r}: ${res.passed}/${res.total} tests, ${res.sec} s, ${res.requests} requests, ${res.toolCalls} tool calls, ~${res.reasoningTokens} thinking tokens${res.forced ? `, ${res.forced} cut` : ''}${res.timedOut ? ', TIMED OUT' : ''}`);
     }
     const mean = (k) => runs.reduce((s, x) => s + x[k], 0) / runs.length;

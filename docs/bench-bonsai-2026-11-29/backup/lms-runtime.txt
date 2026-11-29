@@ -1,0 +1,19 @@
+LLM ENGINE                                      SELECTED    MODEL FORMAT
+llama.cpp-win-x86_64-amd-rocm-avx2@2.83.0          ✓            GGUF    
+llama.cpp-win-x86_64-amd-rocm-avx2@2.82.0                       GGUF    
+llama.cpp-win-x86_64-amd-rocm-avx2@2.80.1                       GGUF    
+llama.cpp-win-x86_64-amd-rocm-avx2@2.73.0                       GGUF    
+llama.cpp-win-x86_64-amd-rocm-avx2@2.72.0                       GGUF    
+llama.cpp-win-x86_64-avx2@2.60.0                                GGUF    
+llama.cpp-win-x86_64-avx2@2.54.0                                GGUF    
+llama.cpp-win-x86_64-avx2@2.31.2                                GGUF    
+llama.cpp-win-x86_64-avx2@2.29.1                                GGUF    
+llama.cpp-win-x86_64-avx2@2.13.0                                GGUF    
+llama.cpp-win-x86_64-nvidia-cuda-avx2@2.54.0                    GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.60.0                         GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.54.0                         GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.31.2                         GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.29.1                         GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.28.2                         GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.14.0                         GGUF    
+llama.cpp-win-x86_64-vulkan-avx2@2.13.0                         GGUF    

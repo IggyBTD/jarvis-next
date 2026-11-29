@@ -1,0 +1,44 @@
+{
+  "preset": "",
+  "operation": {
+    "fields": []
+  },
+  "load": {
+    "fields": [
+      {
+        "key": "llm.load.llama.cpuThreadPoolSize",
+        "value": 4
+      },
+      {
+        "key": "llm.load.llama.evalBatchSize",
+        "value": 218
+      },
+      {
+        "key": "llm.load.llama.acceleration.offloadRatio",
+        "value": 0.75
+      },
+      {
+        "key": "llm.load.contextLength",
+        "value": 67300
+      },
+      {
+        "key": "llm.load.llama.kCacheQuantizationType",
+        "value": {
+          "checked": true,
+          "value": "q4_0"
+        }
+      },
+      {
+        "key": "llm.load.llama.vCacheQuantizationType",
+        "value": {
+          "checked": true,
+          "value": "q4_0"
+        }
+      },
+      {
+        "key": "llm.load.numParallelSessions",
+        "value": 1
+      }
+    ]
+  }
+}

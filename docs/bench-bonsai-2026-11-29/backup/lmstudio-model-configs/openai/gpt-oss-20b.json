@@ -1,0 +1,38 @@
+{
+  "preset": "",
+  "operation": {
+    "fields": []
+  },
+  "load": {
+    "fields": [
+      {
+        "key": "llm.load.llama.acceleration.offloadRatio",
+        "value": 1
+      },
+      {
+        "key": "llm.load.llama.tryMmap",
+        "value": true
+      },
+      {
+        "key": "llm.load.numExperts",
+        "value": 4
+      },
+      {
+        "key": "llm.load.numParallelSessions",
+        "value": 2
+      },
+      {
+        "key": "llm.load.llama.evalBatchSize",
+        "value": 256
+      },
+      {
+        "key": "llm.load.llama.cpuThreadPoolSize",
+        "value": 4
+      },
+      {
+        "key": "llm.load.contextLength",
+        "value": 131072
+      }
+    ]
+  }
+}

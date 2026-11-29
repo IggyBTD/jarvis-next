@@ -1,0 +1,12 @@
+{"variant":"qwen-eq","task":"audit-chain","rep":1,"passed":13,"total":13,"sec":42,"requests":11,"toolCalls":11,"completionTokens":1352,"timedOut":false}
+{"variant":"qwen-eq","task":"cron-schedule","rep":1,"passed":15,"total":16,"sec":900,"requests":104,"toolCalls":105,"completionTokens":35293,"timedOut":true}
+{"variant":"qwen-eq","task":"router-policy","rep":1,"passed":15,"total":15,"sec":600,"requests":35,"toolCalls":46,"completionTokens":23619,"timedOut":false}
+{"variant":"qwen-eq","task":"audit-chain","rep":2,"passed":13,"total":13,"sec":37,"requests":9,"toolCalls":8,"completionTokens":1184,"timedOut":false}
+{"variant":"qwen-eq","task":"cron-schedule","rep":2,"passed":16,"total":16,"sec":82,"requests":16,"toolCalls":16,"completionTokens":3429,"timedOut":false}
+{"variant":"qwen-eq","task":"router-policy","rep":2,"passed":15,"total":15,"sec":103,"requests":19,"toolCalls":21,"completionTokens":4467,"timedOut":false}
+{"variant":"bonsai-eq","task":"audit-chain","rep":1,"passed":13,"total":13,"sec":24,"requests":7,"toolCalls":7,"completionTokens":1111,"timedOut":false}
+{"variant":"bonsai-eq","task":"cron-schedule","rep":1,"passed":16,"total":16,"sec":472,"requests":186,"toolCalls":185,"completionTokens":27775,"timedOut":false}
+{"variant":"bonsai-eq","task":"router-policy","rep":1,"passed":15,"total":15,"sec":68,"requests":13,"toolCalls":15,"completionTokens":4851,"timedOut":false}
+{"variant":"bonsai-eq","task":"audit-chain","rep":2,"passed":13,"total":13,"sec":23,"requests":7,"toolCalls":7,"completionTokens":1051,"timedOut":false}
+{"variant":"bonsai-eq","task":"cron-schedule","rep":2,"passed":16,"total":16,"sec":407,"requests":181,"toolCalls":181,"completionTokens":26210,"timedOut":false}
+{"variant":"bonsai-eq","task":"router-policy","rep":2,"passed":15,"total":15,"sec":64,"requests":18,"toolCalls":18,"completionTokens":4375,"timedOut":false}

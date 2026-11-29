@@ -1,0 +1,30 @@
+{
+  "preset": "",
+  "operation": {
+    "fields": []
+  },
+  "load": {
+    "fields": [
+      {
+        "key": "llm.load.contextLength",
+        "value": 2575
+      },
+      {
+        "key": "llm.load.llama.acceleration.offloadRatio",
+        "value": 0.3076923076923077
+      },
+      {
+        "key": "llm.load.llama.cpuThreadPoolSize",
+        "value": 4
+      },
+      {
+        "key": "llm.load.numParallelSessions",
+        "value": 1
+      },
+      {
+        "key": "llm.load.llama.evalBatchSize",
+        "value": 128
+      }
+    ]
+  }
+}
