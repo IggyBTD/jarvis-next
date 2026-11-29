@@ -477,14 +477,14 @@ test('orchestrator: the tool.result event carries a plain summary, a preview and
   } finally { await r.close(); }
 });
 
-test('the prompt says there is one model and no subagents, and agent_task is a command runner, not a place to write text', async () => {
+test('the prompt says there is one model, no subagents and no coding agent to hand work to', async () => {
   const fs = await import('node:fs');
   const base = fs.readFileSync(new URL('../../config/server/prompts/base.md', import.meta.url), 'utf8');
   assert.match(base, /You are the only model\. There are no subagents/);
   assert.match(base, /Write essays[\s\S]*yourself/);
-  assert.match(base, /`agent_task` is not a subagent/);
+  assert.match(base, /You have no coding agent and no way to start a background task/);
   assert.match(base, /call `write_file` yourself/); // saving text to a file is write_file, never a task for the coding agent
-  assert.match(base, /Never send text to `agent_task`/);
+  assert.doesNotMatch(base, /Use it only for work that runs on plain commands/); // agent_task is not offered to the model any more
   const { createAgentTasks } = await import('../../server/core/agent-tasks.js');
   assert.ok(createAgentTasks); // the tool description lives next to it
   const src = fs.readFileSync(new URL('../../server/core/agent-tasks.js', import.meta.url), 'utf8');

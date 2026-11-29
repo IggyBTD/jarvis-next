@@ -5,8 +5,8 @@
   "think_budget": 1200,
   "models": {
     "general": { "model": "qwen/qwen3-14b" },
-    "coding": { "model": "unsloth/qwen3.8-27b" },
-    "visual": { "model": "unsloth/qwen3.8-27b" },
+    "coding": { "model": "ternary-bonsai-2.5-27b" },
+    "visual": { "model": "ternary-bonsai-2.5-27b" },
     "abliterated": { "model": "huihui-qwen3.8-27b-abliterated" }
   }
 }

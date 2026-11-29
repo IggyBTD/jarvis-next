@@ -99,6 +99,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   // Thinking switch, by the method in models.json (see docs/decisions.md D-07).
   function applyThinking(body, use) {
     const { thinking } = flags(use);
+    if (thinking === 'auto') return body; // not forced either way: the model thinks (or not) as its template says
     if (config.thinkingMethod === 'chat_template_kwargs') body.chat_template_kwargs = { ...(body.chat_template_kwargs ?? {}), enable_thinking: thinking };
     else if (config.thinkingMethod === 'request_field') body.reasoning_effort = typeof thinking === 'string' ? thinking : thinking ? 'medium' : 'none'; // true = medium, or an effort name from models.json
     else if (config.thinkingMethod === 'no_think' && !thinking) {
@@ -169,7 +170,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
-  async function chat({ messages, tools = null, signal, use = 'chat', maxTokens = config.maxOutputTokens, onDelta }) {
+  async function chat({ messages, tools = null, signal, use = 'chat', maxTokens = flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens, onDelta }) { // thinking counts against max_tokens, so a model that may think gets room for the answer too
     const body = applyThinking({
       model: config.requestModel ?? config.modelId, messages: cleanMessages(messages), stream: true, stream_options: { include_usage: true },
       ...(maxTokens ? { max_tokens: maxTokens } : {}),

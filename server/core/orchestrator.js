@@ -62,9 +62,11 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       let finalText = '';
       let truncated = false;
       let wrapUp = false;
-      const maxIterations = models.maxIterations ?? 100; // only a runaway guard: a task runs until the model is done (or the user presses stop)
-      const maxToolCalls = models.maxToolCalls ?? 200;
-      const maxCallsPerTool = models.maxCallsPerTool ?? 20;
+      // No step cap by default: a task runs until the model is done or the user presses stop. Real loops are still caught below (the same call
+      // again and again, a model that only repeats itself). A number in models.json brings a cap back.
+      const maxIterations = models.maxIterations ?? Infinity;
+      const maxToolCalls = models.maxToolCalls ?? Infinity;
+      const maxCallsPerTool = models.maxCallsPerTool ?? 200;
       const perTool = new Map(); // calls run per tool name in this message
       const seen = new Map(); // exact repeats of one call in this message
       const saidBefore = new Set(); // texts the model wrote beside tool calls in this message
@@ -82,7 +84,7 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
         streamed = '';
         const res = await queue.run('interactive', (signal) => llm.chat({
           messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', signal,
-          onDelta: (d) => { if (d.content) { streamed += d.content; emit('chat.delta', { text: d.content }); } },
+          onDelta: (d) => { if (d.content) { streamed += d.content; emit('chat.delta', { text: d.content }); } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 
         turn.requests += 1;

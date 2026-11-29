@@ -40,3 +40,20 @@ test('memory: notes persist, de-duplicate, are capped, forgotten by text, and re
     assert.match(await pb.build('pc'), /Notes the user asked you to remember/);
   } finally { rmDir(dir); }
 });
+
+test('memory: the Settings page saves the personalisation text to data/profile.md; the prompt builder can leave memory out', async () => {
+  const dir = tmpDir('prof-set');
+  try {
+    const m = createMemory({ dataDir: dir });
+    assert.equal(m.profileText(), '');
+    assert.equal(m.setProfileText('  Keep answers short.\r\nCall me Iggy.\u0007 '), 'Keep answers short.\nCall me Iggy.');
+    assert.equal(m.profileText(), 'Keep answers short.\nCall me Iggy.');
+    assert.match(m.prompt(), /Call me Iggy/);
+    assert.equal(m.setProfileText('x'.repeat(m.profileMax + 50)).length, m.profileMax);
+    const b = createPromptBuilder({ prompts: { base: 'base', 'target-pc': 'pc', 'switch-notice': 'n' }, machines: { pc: { label: 'PC', os: 'win32' } }, timezone: 'UTC', getInfo: async () => ({}), notes: m.prompt });
+    assert.match(await b.build('pc'), /Call me Iggy|xxx/);
+    assert.doesNotMatch(await b.build('pc', { withNotes: false }), /xxx/);
+    assert.equal(m.setProfileText(''), '');
+    assert.equal(m.prompt(), '');
+  } finally { rmDir(dir); }
+});

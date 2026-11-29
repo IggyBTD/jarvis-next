@@ -64,7 +64,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     const regDefs = cfg.actions.actions.filter((a) => a.enabled && !a.system && a.platforms.includes(os) && (!a.internal || internal.has(a.name))).map((a) => ({ ...a }));
     const { tools, categories } = selectTools({ defs: regDefs, text, recent, unlocked, max });
     const wantBrowser = categoryScores(text).browser > 0 || unlocked.has('browser') || recent.some((n) => n.startsWith('browser_'));
-    const extras = [...internal.values()].filter((d) => !contract.has(d.name) && (d.alwaysOn || (d.category === 'browser' && wantBrowser)));
+    const extras = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && (d.alwaysOn || (d.category === 'browser' && wantBrowser)));
     const list = [...tools, ...extras, listCategoriesDef];
     return { tools: list.map(toolFn), names: list.map((d) => d.name), registryCount: tools.length, categories };
   }

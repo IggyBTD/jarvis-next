@@ -50,7 +50,7 @@ export function createHealth({ llm, queue, router, machines, contextLength = nul
 
 const readBody = (req) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > 20_000) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => { try { resolve(c.length ? JSON.parse(Buffer.concat(c).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('body must be JSON'), { status: 400 })); } }); req.on('error', reject); });
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, buildState, devices = null, devicesChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, buildState, promptInfo = null, setPersonal = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -95,7 +95,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       // model menu and the device list; admin (settings plus the desktop on the PC or the PIN) for the trusted project folder.
       const may = (what, opts = {}) => (devices ? devices.can(verdict.principal, what, { ip, ...opts }) : { ok: true });
       const refused = (r) => json(res, 403, { error: r.reason || 'this device may not do that' }, cors);
-      const settingsRoute = /^\/api\/(audit|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST');
+      const settingsRoute = /^\/api\/(audit|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal';
       const scope = may(settingsRoute ? 'settings' : 'chat');
       if (!scope.ok) return refused(scope);
       if (devices && p.startsWith('/api/devices/') && req.method === 'POST') {
@@ -112,6 +112,8 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         return json(res, out.error ? (out.error === 'not found' ? 404 : 403) : 200, out, cors);
       }
       if (devices && p === '/api/devices' && req.method === 'GET') return json(res, 200, { devices: devices.list(), ...devices.info(), me: verdict.principal.deviceId ?? null }, cors);
+      if (promptInfo && p === '/api/prompt' && req.method === 'GET') return json(res, 200, await promptInfo(), cors); // Settings: the system prompt (read only) and the personalisation text
+      if (setPersonal && p === '/api/prompt/personal' && req.method === 'POST') return json(res, 200, { personal: setPersonal(String((await readBody(req)).text ?? '')) }, cors);
       if (req.method === 'GET' && p === '/api/state') return json(res, 200, await buildState(), cors);
       if (models && p === '/api/models' && req.method === 'GET') { try { return json(res, 200, await models.list(), cors); } catch { return json(res, 502, { error: 'the model server could not be reached' }, cors); } }
       if (models && p === '/api/model' && req.method === 'POST') { // the model menu: load the chosen model (the others are unloaded) and switch the request settings to its profile

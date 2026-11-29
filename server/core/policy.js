@@ -29,7 +29,10 @@ export function modeAnswer(mode, { kind, cls, tier, armed, wide }) {
   return null;
 }
 
-export function createPolicy(cfg) {
+// getMode: the permission mode picked under the message box. For the model's own tool calls: Auto keeps the tier defaults in
+// policy.json (T0 and T1 run, T2 asks), Manual asks for everything but reads, Accept edits and Bypass run everything but T3, Plan
+// refuses everything that is not a read. T3 always asks, and a policy.json override for one action always wins.
+export function createPolicy(cfg, { getMode = () => 'auto' } = {}) {
   const modes = cfg.modes;
   const override = (name) => (Object.hasOwn(cfg.actions ?? {}, name) ? cfg.actions[name] : null);
   const allowedScheduled = (job, name) => Object.hasOwn(cfg.scheduled_allow ?? {}, job) && cfg.scheduled_allow[job].includes(name);
@@ -68,6 +71,12 @@ export function createPolicy(cfg) {
 
     let mode = forced ?? modes.chat[t];
     let reason = forced ? 'policy.json action override' : `${t} default`;
+    if (!forced) {
+      const pm = getMode();
+      if (pm === 'plan' && t !== 'T0') return { mode: 'deny', queueable: false, reason: 'Plan mode changes nothing' };
+      if (pm === 'manual') { mode = t === 'T0' ? 'auto' : 'ask'; reason = 'Manual mode'; }
+      else if (pm === 'accept-edits' || pm === 'bypass') { mode = t === 'T3' ? 'ask' : 'auto'; reason = `${pm} mode`; }
+    }
     if (mode === 'auto' && taintAsk) { mode = 'ask'; reason = String(taintAsk.reason ?? 'the chat has read outside content'); }
     if (t === 'T3' && mode === 'auto') mode = 'ask';
     return { mode, queueable: false, reason };

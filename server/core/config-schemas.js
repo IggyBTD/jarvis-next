@@ -7,7 +7,7 @@ const tier = { enum: ['T0', 'T1', 'T2', 'T3'] };
 const hhmm = { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' };
 const obj = (properties, required = Object.keys(properties), extra = false) => ({ type: 'object', properties, required, additionalProperties: extra });
 
-const effort = { enum: [true, false, 'none', 'low', 'medium', 'xhigh'] };
+const effort = { enum: [true, false, 'none', 'low', 'medium', 'xhigh', 'auto'] }; // 'auto': send nothing, the model's own default decides (a model that is meant to think)
 const thinkingSchema = obj(Object.fromEntries(['chat', 'tools', 'digest', 'agent'].map((k) => [k, effort])));
 const thinkingMethodSchema = { enum: ['chat_template_kwargs', 'no_think', 'request_field'] };
 const samplingSchema = obj({ temperature: { type: 'number', minimum: 0, maximum: 2 }, top_p: { type: 'number', minimum: 0, maximum: 1 }, top_k: { type: 'integer', minimum: 0 }, min_p: { type: 'number', minimum: 0, maximum: 1 }, presence_penalty: { type: 'number', minimum: -2, maximum: 2 }, repeat_penalty: { type: 'number', minimum: 0, maximum: 2 } });

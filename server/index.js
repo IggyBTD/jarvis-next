@@ -73,7 +73,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   let wsApi = null;
   const clientCount = () => wsApi?.clientCount() ?? 0;
   const gate = createGate({ audit, bus, clientCount, dataDir: cfg.dataDir, timeoutMs: cfg.policy.approvalTimeoutMs, expiryMs: cfg.policy.pendingExpiryMs, key: auditKey.key });
-  const policy = createPolicy(cfg.policy);
+  const modes = createPermissionMode({ dataDir: cfg.dataDir, bus }); // the mode under the message box; the policy reads it for the model's own tool calls too
+  const policy = createPolicy(cfg.policy, { getMode: () => modes.get() });
   const router = createToolRouter({ cfg, policy, gate, audit, tokens: (id) => tokens.machines[id]?.[0] ?? '' });
   const targetState = createTargetState({ dataDir: cfg.dataDir, machines: ids, bus });
   const conversations = createConversations({ dir: dataPath(cfg, 'conversations'), onChange: (id) => bus.publish('conversations.changed', { id }) });
@@ -88,7 +89,6 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models });
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 
-  const modes = createPermissionMode({ dataDir: cfg.dataDir, bus });
   const backend = createCodeBackend({ dataDir: cfg.dataDir, bus });
   const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
   registerAgentTaskTool(router, tasks);
@@ -211,7 +211,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
-  }, health, audit, conversations, projects, digest, osint, accounts, msAccounts, browserView, bundle, latex, buildState: () => wsApi.buildState(), log }));
+  }, health, audit, conversations, projects, digest, osint, accounts, msAccounts, browserView, bundle, latex, buildState: () => wsApi.buildState(), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: memory.profileText(), max: memory.profileMax, notes: memory.list().length }; }, setPersonal: (t) => memory.setProfileText(t), log }));
 
   // F3-7: a Host allowlist in front of every request and socket, here and on the loopback twin below (DNS rebinding)
   guardHost(server);

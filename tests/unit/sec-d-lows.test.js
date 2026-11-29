@@ -141,7 +141,7 @@ test('F5-1: one tool runs at most maxCallsPerTool times in a message, even with 
   const { makeRig } = await import('../rig.js');
   const r = await makeRig();
   try {
-    r.cfg.models.maxIterations = 100; r.cfg.models.maxToolCalls = 200; // the shipped runaway guard
+    r.cfg.models.maxCallsPerTool = 20; // the guard against one tool called forever; shipped at 200, there is no cap on steps or total calls
     let n = 0;
     r.model.setDefault((body) => (body.tools ? { toolCalls: [{ name: 'set_volume', arguments: { level: n++ % 100 } }] } : { content: 'wrapped up' }));
     const out = await r.orchestrator.runTurn({ convId: 'f51', text: 'set the volume forever' });

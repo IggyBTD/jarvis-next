@@ -30,7 +30,7 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
   return {
     refresh,
     facts: (machine) => cache.get(machine)?.facts ?? null,
-    async build(machine, { now = new Date(), refreshFacts = false } = {}) {
+    async build(machine, { now = new Date(), refreshFacts = false, withNotes = true } = {}) { // withNotes false: the app's own text only (Settings shows the user's text apart)
       if (!machines[machine]) throw new Error(`unknown machine ${machine}`);
       const entry = refreshFacts || !cache.has(machine) ? await refresh(machine) : cache.get(machine);
       const m = machines[machine];
@@ -40,7 +40,7 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
       const base = render(prompts.base, values);
       const os = render(m.os === 'win32' ? prompts['target-pc'] : prompts['target-mac'], values);
       const note = entry.reachable ? '' : `\n\nNote: ${m.label} could not be reached when this prompt was built, so some facts above are unknown. Say so if a task depends on them.`;
-      return `${base}\n\n${os}${note}${prompts.ui ? `\n\n${prompts.ui}` : ''}${notes() ? `\n\n${notes()}` : ''}`; // how to write replies and artifacts for the app's screen
+      return `${base}\n\n${os}${note}${prompts.ui ? `\n\n${prompts.ui}` : ''}${withNotes && notes() ? `\n\n${notes()}` : ''}`; // how to write replies and artifacts for the app's screen
     },
     timeNote: (now = new Date()) => `[Local time ${clock(now).slice(-5)}]`,
     switchNotice({ from, to, now = new Date() }) {
