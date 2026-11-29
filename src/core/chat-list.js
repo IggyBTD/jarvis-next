@@ -89,8 +89,8 @@ function chatButton(s) {
   b.append(name);
   const project = s.project && getProjectById(s.project);
   if (project) b.append(Object.assign(document.createElement('span'), { className: 'ci-tag', textContent: project.name }));
-  if (s.mode === 'code') b.insertAdjacentHTML('afterbegin', icon('code', { size: 14 }));
   b.append(Object.assign(document.createElement('span'), { className: 'ci-state' })); // filled by syncStates
+  if (s.mode === 'code') b.append(Object.assign(document.createElement('span'), { className: 'ci-kind', title: 'Code session', innerHTML: icon('code', { size: 14 }) })); // always the last thing in the row, so every row ends the same way
   b.title = s.name;
   b.addEventListener('click', () => openSession(s));
   b.addEventListener('dblclick', () => rename(b, s));

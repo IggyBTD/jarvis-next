@@ -1,5 +1,10 @@
-// Custom title-bar buttons (the native frame is off: decorations=false in tauri.conf.json).
-// Outside Tauri (plain browser during development) the buttons simply do nothing.
+// Custom title-bar buttons, for the Windows and Linux desktop app only (its native frame is off: decorations=false in tauri.conf.json).
+// A Mac has its own title bar whatever app it runs in (tauri.macos.conf.json turns the frame on there), and a browser or an installed web
+// app has the browser's own, so in those the buttons are not shown at all (shell.css reads html[data-shell] and html[data-os]).
+const tauri = !!window.__TAURI_INTERNALS__;
+const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+document.documentElement.dataset.shell = tauri ? 'tauri' : 'browser';
+document.documentElement.dataset.os = mac ? 'mac' : 'other';
 const minBtn = document.getElementById('win-min');
 const maxBtn = document.getElementById('win-max');
 const closeBtn = document.getElementById('win-close');
@@ -35,4 +40,4 @@ closeBtn.addEventListener('click', () => run((w) => w.close()));
 // Double-clicking the drag region maximizes in Tauri; the window also changes size from the
 // keyboard (Win+Up) or snapping, so re-sync the icon whenever the window is resized.
 // Belt and braces: the config already turns the native title bar off; this makes sure of it for any window it did not reach.
-appWindow().then((win) => { win?.setDecorations(false).catch(() => {}); win?.onResized(syncMaximized); syncMaximized(); });
+appWindow().then((win) => { if (!mac) win?.setDecorations(false).catch(() => {}); win?.onResized(syncMaximized); syncMaximized(); });

@@ -5,7 +5,11 @@ body.side-off #app { grid-template-columns: 0 minmax(0, 1fr); }
 body.side-off #sidebar { visibility: hidden; }
 
 /* ---- window controls: three buttons of 40 by 40, glyph 16 -------------------------------------- */
-#titlebar { position: fixed; top: 0; right: 0; z-index: 60; display: flex; user-select: none; }
+#titlebar { position: fixed; top: 0; right: 0; z-index: 60; display: none; user-select: none; }
+/* Our own window buttons exist only in the Windows and Linux desktop app; everywhere else the window already has them (see window-controls.js). --wc-w is the room the strips leave for them. */
+:root { --wc-w: 0px; }
+html[data-shell="tauri"]:not([data-os="mac"]) { --wc-w: 120px; }
+html[data-shell="tauri"]:not([data-os="mac"]) #titlebar { display: flex; }
 .window-controls-cluster { display: flex; height: var(--strip-h); }
 .win-control-btn { width: var(--h-lg); height: var(--h-lg); display: grid; place-items: center; background: none; border: 0; color: var(--text-2); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .win-control-btn:hover { background: var(--surface-3); color: var(--text); }
@@ -64,6 +68,8 @@ body.side-off .page-inner { padding-top: calc(var(--strip-h) + var(--s-5)); }
 .chat-item .ci-name.typing::after { content: ""; display: inline-block; width: 1px; height: 1em; margin-left: 1px; /* optical: caret gap */ vertical-align: text-bottom; background: var(--accent); }
 .chat-item .ci-tag { flex: none; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--text-3); }
 .chat-item .icon { flex: none; color: var(--text-3); }
+.chat-item .ci-kind { display: inline-flex; flex: none; }
+.chat-row:hover .ci-kind { visibility: hidden; } /* the more button takes its place */
 .chat-row { position: relative; flex: none; display: flex; }
 .chat-row.in-folder .chat-item { padding-left: var(--s-6); }
 .ci-more { position: absolute; right: var(--s-1); top: 2px; /* optical: centres the 28 button in the 32 row */ width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
@@ -214,7 +220,6 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
 @media (max-height: 640px) { .nav-item { height: var(--h-sm); } #chat-list { min-height: var(--s-8); } }
 #mode-wrap { position: relative; flex: none; }
 #mode-menu { right: auto; left: 0; width: 300px; }
-body:not([data-page="code"]) #mode-wrap { display: none; }
 
 /* Installed as an app in Edge or Chrome (manifest.webmanifest): the browser's own title bar is gone and it paints the window
    buttons over the page's top-right corner, so ours step aside, the strips keep clear of the browser's buttons, and the strips drag the window. */

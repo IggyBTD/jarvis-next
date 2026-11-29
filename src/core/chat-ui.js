@@ -367,19 +367,29 @@ function renderAssistant(el, content, { done, quiet = false }) {
   syncCards(el);
 }
 
-// Collapsible reasoning block above the answer.
+// The model's reasoning, the way Claude shows it: a quiet "Thinking" row with a chevron above the reply, folded; a click opens all of it.
+// The text is only written into the page while the row is open, so a long stream costs nothing while it is closed.
+function thoughtBlock(before, lines) {
+  const line = document.createElement('div');
+  line.className = 'chat-line thought-line';
+  line.innerHTML = '<details class="thought"><summary><span class="icon t-chev" data-icon="chevron-down" data-size="16" aria-hidden="true"></span><span class="t-label">Thinking</span></summary><div class="thought-body"></div></details>';
+  const box = line.querySelector('details');
+  box.addEventListener('toggle', () => { if (box.open) line.querySelector('.thought-body').textContent = line._text ?? ''; });
+  before.before(line);
+  hydrateIcons(line);
+  lines?.push(line);
+  return line;
+}
+function setThought(line, text, { secs = 0 } = {}) {
+  line._text = text;
+  if (line.querySelector('details').open) line.querySelector('.thought-body').textContent = text;
+  line.querySelector('.t-label').textContent = secs ? `Thought for ${secs}s` : 'Thinking';
+}
+// Local mode: the reasoning of this reply, above its line.
 function renderThought(el, reasoning, { startedAt, answered }) {
   if (!reasoning) return;
-  let box = el.querySelector('.thought');
-  if (!box) {
-    box = document.createElement('details');
-    box.className = 'thought';
-    box.innerHTML = '<summary></summary><div class="thought-body"></div>';
-    el.prepend(box);
-  }
-  const secs = Math.max(1, Math.round((performance.now() - startedAt) / 1000));
-  box.querySelector('summary').textContent = answered ? `Thought for ${secs}s` : 'Thinking...';
-  box.querySelector('.thought-body').textContent = reasoning;
+  const line = (el._thought ??= thoughtBlock(el, turn?.lines));
+  setThought(line, reasoning, { secs: answered ? Math.max(1, Math.round((performance.now() - startedAt) / 1000)) : 0 });
 }
 
 // The message in flight, so that a voice message that only sounded finished can be taken back when
@@ -443,6 +453,8 @@ async function sendViaServer(text) {
   let steps = null; // the row that holds this stretch of tool calls
   let frame = 0;
   const paint = (final) => { if (latest) renderAssistant(pending, latest, { done: final }); };
+  let thought = null; // { line, text, start }: this round's reasoning, closed (with its time) when the answer or a tool call starts
+  const settleThought = () => { if (thought) { setThought(thought.line, thought.text, { secs: Math.max(1, Math.round((performance.now() - thought.start) / 1000)) }); thought = null; } };
   const stamp = (line, stats = null) => {
     const m = document.createElement('span');
     m.className = 'chat-meta';
@@ -454,13 +466,20 @@ async function sendViaServer(text) {
   output.scrollTop = output.scrollHeight;
 
   await new Promise((finish) => {
-    const end = () => { cancelAnimationFrame(frame); steps?.settle(); settleLogo(); off(); serverTurn = null; setThinking(false); busy = false; setWorking(false); document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')); finish(); };
+    const end = () => { cancelAnimationFrame(frame); settleThought(); steps?.settle(); settleLogo(); off(); serverTurn = null; setThinking(false); busy = false; setWorking(false); document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')); finish(); };
     serverTurn = { end };
     const fail = (message, kind = 'error') => { pending.className = `chat-line ${kind}`; pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
     const off = onLink((e) => {
       switch (e.type) {
+        case 'chat.reasoning':
+          if (!e.text) break;
+          if (!thought) { thought = { line: thoughtBlock(pending), text: '', start: performance.now() }; pending.querySelector('.think-label')?.replaceChildren(); } // the row says Thinking now, so the orb stands alone
+          thought.text += e.text;
+          setThought(thought.line, thought.text);
+          break;
         case 'chat.delta':
           if (!e.text) break; // an empty chunk is not a letter yet: the line stays "Thinking..."
+          settleThought();
           if (afterTool) { paint(true); pending = addLine('assistant pending', '', { meta: '' }); latest = ''; afterTool = false; }
           pending.className = 'chat-line assistant';
           latest += e.text;
@@ -475,6 +494,7 @@ async function sendViaServer(text) {
           paint(false);
           break;
         case 'tool.call':
+          settleThought();
           if (latest) { cancelAnimationFrame(frame); frame = 0; paint(true); stamp(pending); steps = null; pending.querySelector(':scope > .orb')?.remove(); } else if (pending.classList.contains('pending')) pending.remove();
           steps ??= stepsGroup();
           steps.add(e.name, link.machines[e.target]?.label ?? e.target, 'running', e.args);
@@ -580,7 +600,7 @@ async function send() {
     return;
   }
 
-  // Images only work on a model with vision: the Qwen 3.8 27B.
+  // Images only work on a model with vision: the Ternary Bonsai 2.5 27B.
   if (hasImages() && getMode() !== 'coding') selectMode('coding');
   const { content, names } = takeAsContent(skillText ?? text);
   lastSent = text;

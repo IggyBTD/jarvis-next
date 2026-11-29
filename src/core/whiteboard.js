@@ -1,6 +1,5 @@
-// Panel: the tabs beside the chat. Six fixed info tabs (PC, LLM, outputs, changes, background tasks, environment;
-// icons, never closed), then the System and Server views and one tab per artifact (live preview or
-// source); those close with their x, and System reopens from the sidebar. Replaces the old floating-panel whiteboard but keeps its public API, because
+// Panel: the tabs beside the chat. Three fixed info tabs (Overview, System, Server; icons, never closed), then one tab per
+// artifact (live preview or source) that closes with its x. Replaces the old floating-panel whiteboard but keeps its public API, because
 // chat-ui, actions, commands, shortcuts and native-chrome call it. On the Code page there is no
 // workspace column, so an artifact opens as a floating panel there (cli-page.js listens).
 import { getArtifact, onArtifactsChange } from './artifacts.js';
@@ -13,15 +12,13 @@ const $ = (id) => document.getElementById(id);
 const tabsEl = $('ws-tabs'); // the seven info tabs, in the strip beside the window buttons
 const docsEl = $('ws-docs'); // the artifact, System and Server tabs, in a row of their own that exists only while one is open
 const bodyEl = $('ws-body');
-const sysPane = $('ws-system');
 
 const PREVIEWABLE = new Set(['html', 'svg', 'mermaid', 'chart', 'markdown', 'table']);
 const EXTENSIONS = { html: 'html', svg: 'svg', mermaid: 'mmd', chart: 'json', markdown: 'md', table: 'json' };
 const SYSTEM = 'system';
 const SERVER = 'server';
-const serverPane = $('ws-server');
 // [id, label, icon]: the pane of each is #ws-<id>
-export const INFO_TABS = [['overview', 'Overview', 'layers']];
+export const INFO_TABS = [['overview', 'Overview', 'layers'], ['system', 'System', 'system'], ['server', 'Server', 'wifi']];
 const INFO = new Map(INFO_TABS.map(([id, label, ic]) => [id, { id, label, icon: ic, pane: $(`ws-${id}`) }]));
 const isWidgetId = (id) => id === SYSTEM || id === SERVER || INFO.has(id);
 
@@ -193,7 +190,6 @@ export function artifactView(id) {
 // --- tabs --------------------------------------------------------------------
 const tabs = new Map(); // id -> { id, label, pane, dispose? }, in tab order
 let active = null;
-const stored = (() => { try { return localStorage.getItem('jarvis.ws.system') === 'on'; } catch { return false; } })();
 const savedTab = (() => { try { return localStorage.getItem('jarvis.ws.tab'); } catch { return null; } })();
 
 export const isArtifactOpen = (id) => tabs.has(id) && active === id && isWhiteboardMode() && ['chat', 'code'].includes(currentPage());
@@ -252,12 +248,9 @@ function closeTab(id) {
   const t = tabs.get(id);
   if (!t || INFO.has(id)) return; // the info tabs stay
   t.dispose?.();
-  if (t.id === SYSTEM || t.id === SERVER) {
-    t.pane.hidden = true;
-    if (t.id === SYSTEM) { try { localStorage.setItem('jarvis.ws.system', 'off'); } catch { /* storage blocked */ } }
-  } else t.pane.remove();
+  t.pane.remove();
   tabs.delete(id);
-  if (active === id) active = [...tabs.keys()].pop() ?? null;
+  if (active === id) active = [...tabs.keys()].filter((k) => !INFO.has(k)).pop() ?? 'overview'; // the last artifact tab, else Overview (System and Server are not where closing one should land)
   paint();
 }
 
@@ -276,20 +269,16 @@ function ensureArtifactTab(id) {
 onArtifactsChange((a) => { const t = tabs.get(a.id); if (t && t.label !== a.title) { t.label = a.title; paint(); } });
 
 // --- public API (names kept from the floating-panel whiteboard) -------------------------------
-export const isWidgetOpen = (id) => isWidgetId(id) && tabs.has(id);
+export const isWidgetOpen = (id) => isWidgetId(id) && active === id && isWhiteboardMode();
 
-// Any of the panel's built-in tabs: the info tabs, System, Server.
+// Any of the panel's built-in tabs: Overview, System, Server (always there, never closed). Closing one hides the panel.
 export function openWidget(id) {
   if (!isWidgetId(id)) return;
   if (!['chat', 'code'].includes(currentPage())) setPage('chat');
   setWorkspaceShown(true);
-  if (!tabs.has(id)) {
-    tabs.set(id, { id, label: id === SYSTEM ? 'System' : 'Server', pane: id === SYSTEM ? sysPane : serverPane });
-    if (id === SYSTEM) { try { localStorage.setItem('jarvis.ws.system', 'on'); } catch { /* storage blocked */ } }
-  }
   activate(id);
 }
-export function closeWidget(id) { if (id === SYSTEM || id === SERVER) closeTab(id); }
+export function closeWidget(id) { if (isWidgetOpen(id)) setWorkspaceShown(false); }
 export const toggleWidget = (id) => (isWidgetOpen(id) ? closeWidget(id) : openWidget(id));
 
 // The conversation is always visible next to the workspace now, so these are only kept for callers.
@@ -381,6 +370,5 @@ split.addEventListener('keydown', (e) => {
 });
 
 INFO.forEach((t) => tabs.set(t.id, t));
-if (stored) tabs.set(SYSTEM, { id: SYSTEM, label: 'System', pane: sysPane });
 active = INFO.has(savedTab) ? savedTab : 'overview';
 paint();

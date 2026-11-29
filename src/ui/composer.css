@@ -14,7 +14,7 @@
 .composer-bar .grow { flex: 1; min-width: 0; }
 .tool-btn { position: relative; flex: none; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .tool-btn:hover { background: var(--surface-3); color: var(--text-2); }
-.tool-btn.is-off#dock-web, .tool-btn.is-off#dock-link { color: var(--warm); }
+.tool-btn.is-off#dock-web { color: var(--warm); }
 #dock-mic[data-active], #dock-mic.is-on { background: var(--warm-wash); }
 #dock-mic[data-active] .icon, #dock-mic.is-on .icon { color: var(--warm); }
 #dock-mic.is-on::after { border-color: var(--warm); }
@@ -29,9 +29,8 @@
 #ctx-meter[data-level="mid"]::before { background: conic-gradient(var(--warm) calc(var(--ctx, 0) * 1turn), var(--surface-4) 0); }
 #ctx-meter[data-level="high"]::before { background: conic-gradient(var(--danger) calc(var(--ctx, 0) * 1turn), var(--surface-4) 0); }
 .send-btn, .stop-btn { position: relative; flex: none; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); transition: background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
-.send-btn { background: var(--accent); }
-.send-btn:hover { opacity: 0.88; }
-.send-btn .icon, .send-btn:hover .icon, .send-btn:active .icon { color: var(--on-accent); }
+.send-btn { background: transparent; color: var(--text-3); } /* no container until hovered: the same squircle as the microphone beside it */
+.send-btn:hover { background: var(--surface-3); color: var(--text-2); }
 .stop-btn { background: var(--surface-3); border: 1px solid var(--border); }
 .stop-btn:hover { background: var(--surface-4); }
 .stop-btn .icon { color: var(--text-2); }
@@ -41,7 +40,7 @@ body:has(#dock-stop:not([hidden])) #send-btn { display: none; }
 
 /* a narrow row gives up its least important parts first: the counter and the computer tag, then the model's name shortens */
 @container (max-width: 560px) { #ctx-meter, #target-tag { display: none; } #model-chip { max-width: 160px; } }
-@container (max-width: 420px) { #dock-link, #dock-web { display: none; } #model-chip { max-width: 112px; } }
+@container (max-width: 420px) { #dock-web { display: none; } #model-chip { max-width: 112px; } }
 
 /* attachments and the voice wave sit above the text, inside the card */
 #attach-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }

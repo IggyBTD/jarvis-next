@@ -97,7 +97,7 @@ test('a new chat shows the greeting and the input card together, in the middle; 
   assert.match(await page.textContent('#chat-output .chat-line.assistant .chat-stats'), /\d+ tokens/);
   await page.click('.p-more > summary');
   await waitFor(async () => /Replies\s*1/.test(await page.textContent('#llm-speed-rows')));
-  assert.equal((await page.textContent('#llm-name')).trim(), 'Qwen 3.8 27B'); // the title is the name, not the file name
+  assert.equal((await page.textContent('#llm-name')).trim(), 'Ternary Bonsai 2.5 27B'); // the title is the name, not the file name
   await page.click('#env-reset');
   await waitFor(async () => /shows here/.test(await page.textContent('#llm-speed-rows')));
 });
@@ -149,14 +149,15 @@ test('the title menu and the row\'s more button open the chat menu', async () =>
   await page.keyboard.press('Escape');
 });
 
-test('the panel: one Overview tab that cannot be closed, with cards that fold; outputs lists files by type and a click shows the raw code', async () => {
-  assert.equal(await page.locator('#ws-tabs .ws-tab[data-kind="info"]').count(), 1);
+test('the panel: the Overview, System and Server tabs cannot be closed, with cards that fold; outputs lists files by type and a click shows the raw code', async () => {
+  await page.click('#ws-tabs [data-id="overview"] .t-label'); // an earlier test may have left System or Server on screen
+  assert.equal(await page.locator('#ws-tabs .ws-tab[data-kind="info"]').count(), 3); // Overview, System, Server
   assert.deepEqual(await page.locator('details.p-card').evaluateAll((d) => d.map((x) => x.dataset.card)), ['pc', 'model', 'env', 'changes', 'outputs', 'tasks']);
   await page.click('[data-card="pc"] > summary'); // a card folds and opens again
   assert.equal(await page.isHidden('#pc-meters'), true);
   assert.match(await page.innerText('#pc-sub'), /^GPU: \S+C\s+CPU: \S+C$/); // folded, the card shows its one line
   await page.evaluate(() => document.querySelectorAll('details.p-card').forEach((d) => { d.open = false; }));
-  assert.equal((await page.innerText('#llm-sum')).trim(), 'Qwen 3.8 27B');
+  assert.equal((await page.innerText('#llm-sum')).trim(), 'Ternary Bonsai 2.5 27B');
   assert.match(await page.innerText('#cli-changes-count'), /^\+\d+\s+-\d+$/);
   assert.match(await page.innerText('#out-count'), /^\d+$/);
   assert.match(await page.innerText('#bg-count'), /^\d+ running$/);
@@ -187,8 +188,9 @@ test('the panel: one Overview tab that cannot be closed, with cards that fold; o
   assert.match(await page.textContent('#env-pc'), /pc-host/);
 });
 
-test('Code: the permission mode shows only there (five modes, first under the input), plus is left of the input and the mic right of it; the changes and tasks cards are in the panel', async () => {
-  assert.equal(await page.isVisible('#mode-chip'), false);
+test('Chat and Code: the permission mode shows under the input on both (five modes, Auto first), plus is left of the input and the mic right of it; the changes and tasks cards are in the panel', async () => {
+  assert.equal(await page.isVisible('#mode-chip'), true);
+  assert.equal((await page.textContent('#mode-chip')).trim(), 'Auto'); // the default
   await page.click('.mode-btn[data-page="code"]');
   assert.equal(await page.isVisible('#mode-chip'), true);
   const box = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; });

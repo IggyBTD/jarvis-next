@@ -61,6 +61,17 @@ export async function api(path, init = {}) {
   return res.json();
 }
 
+// Settings > Prompts, as on the desktop: the system prompt (read only) and your own personalisation text, both kept on the PC.
+export const getPrompt = () => api('/prompt');
+export async function savePersonal(text) {
+  try {
+    const res = await fetch(`${origin()}/api/prompt/personal`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ text }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true, personal: body.personal ?? text };
+    return { ok: false, error: res.status === 403 ? 'This phone is not allowed to change settings.' : body.error ?? `HTTP ${res.status}` };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
 // The model menu, as on the desktop: what LM Studio on the PC has installed, and picking one (the PC loads it and unloads the others).
 export const listModels = () => api('/models');
 export async function chooseModel(model, { vision, context } = {}) { // vision: true or false, context: tokens; either one reloads the model
@@ -133,7 +144,7 @@ function handle(m) {
     case 'agent.status': state.agentTasks = [...state.agentTasks.filter((t) => t.taskId !== m.taskId), m]; emit({ type: 'agent.status', task: m }); return;
     case 'agent.step': emit(m); return;
     case 'chat.title': if (m.convId === convId) { state.conv.title = m.title; emit({ type: 'title', title: m.title }); } return;
-    case 'chat.delta': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result': case 'chat.note':
+    case 'chat.delta': case 'chat.reasoning': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result': case 'chat.note':
       if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
       return;
     case 'error': emit({ type: 'server-error', reason: m.reason }); return;

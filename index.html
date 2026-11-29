@@ -60,20 +60,12 @@
     </div>
     <input type="search" id="chat-search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" spellcheck="false" hidden>
     <div class="nav-group nav-more">
-      <button type="button" class="nav-item" data-page="projects" aria-pressed="false"><span class="icon" data-icon="folder"></span>Projects</button>
       <button type="button" class="nav-item" data-page="artifacts" aria-pressed="false"><span class="icon" data-icon="artifacts"></span>Artifacts</button>
       <button type="button" class="nav-item" data-page="accounts" aria-pressed="false"><span class="icon" data-icon="plug"></span>Accounts</button>
       <button type="button" class="nav-item" data-page="scheduled" aria-pressed="false"><span class="icon" data-icon="clock"></span>Scheduled</button>
-      <button type="button" class="nav-item" id="nav-system" aria-pressed="false"><span class="icon" data-icon="system"></span>System</button>
-      <button type="button" class="nav-item" id="nav-server" aria-pressed="false" hidden><span class="icon" data-icon="wifi"></span>Server</button>
     </div>
     <div id="chat-list" role="list"></div>
     <div id="side-foot">
-      <div id="mini-sys" aria-label="Live system readout">
-        <div class="mini-row"><span>CPU</span><div class="mini-bar"><i id="mini-cpu-bar"></i></div><span class="mono-data" id="mini-cpu">N/A</span></div>
-        <div class="mini-row"><span>GPU</span><div class="mini-bar"><i id="mini-gpu-bar"></i></div><span class="mono-data" id="mini-gpu">N/A</span></div>
-        <div class="mini-row"><span>RAM</span><div class="mini-bar"><i id="mini-ram-bar"></i></div><span class="mono-data" id="mini-ram">N/A</span></div>
-      </div>
       <div id="mini-services"></div>
       <button type="button" class="nav-item" data-page="settings" aria-pressed="false"><span class="icon" data-icon="settings"></span>Settings</button>
     </div>
@@ -117,7 +109,7 @@
                   <textarea id="hud-chat-input" class="chat-input" rows="1" placeholder="Message JARVIS" aria-label="Message JARVIS. Enter sends, Shift and Enter start a new line." autocomplete="off" spellcheck="false"></textarea>
                   <button id="dock-mic" class="tool-btn" type="button" title="Microphone" aria-label="Microphone"><span class="icon" data-icon="mic"></span></button>
                   <button id="dock-stop" class="stop-btn" type="button" hidden title="Stop (Ctrl+.)" aria-label="Stop the reply"><span class="icon" data-icon="stop"></span></button>
-                  <button id="send-btn" class="send-btn" type="button" title="Send (Enter)" aria-label="Send"><span class="icon" data-icon="send"></span></button>
+                  <button id="send-btn" class="send-btn" type="button" title="Send (Enter)" aria-label="Send"><span class="icon" data-icon="arrow-up"></span></button>
                 </div>
               </div>
               <div class="composer-bar">
@@ -126,7 +118,6 @@
                   <div id="mode-menu" hidden role="menu"></div>
                 </div>
                 <button id="dock-web" class="tool-btn" type="button" title="Internet access" aria-label="Internet access"><span class="icon" data-icon="globe"></span></button>
-                <button id="dock-link" class="tool-btn" type="button" title="Network link" aria-label="Network link"><span class="icon" data-icon="wifi"></span></button>
                 <button id="dock-vision" class="tool-btn" type="button" title="Vision" aria-label="Vision" aria-pressed="true" hidden><span class="icon" data-icon="eye"></span></button>
                 <button id="think-btn" class="tool-btn" type="button" aria-pressed="false" aria-label="Think before answering"><span class="icon" data-icon="spark"></span></button>
                 <span class="grow"></span>
@@ -135,7 +126,7 @@
                 <div id="model-wrap">
                   <button type="button" class="chip-btn" id="model-chip" aria-haspopup="true" aria-expanded="false" title="Model"><span id="model-chip-label" class="val">General</span></button>
                   <div id="model-menu" hidden role="menu">
-                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Qwen 3.8 27B</span><span class="m-sub">q3_k_xl, with vision</span></button>
+                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Ternary Bonsai 2.5 27B</span><span class="m-sub">ternary 2-bit, with vision</span></button>
                     <button type="button" id="btn-abliterated" class="matrix-btn" data-preset="abliterated" role="menuitem"><span class="m-name">Qwen 3.8 27B Abliterated</span><span class="m-sub">iq3_s, no refusals</span></button>
                     <button type="button" id="btn-general" class="matrix-btn" data-preset="general" role="menuitem"><span class="m-name">Qwen 3 14B</span><span class="m-sub">q6_k</span></button>
                   </div>
@@ -146,12 +137,6 @@
                 </div>
               </div>
               <input type="file" id="attach-input" multiple hidden>
-            </div>
-            <div id="starters" aria-label="Ways to start">
-              <button type="button" class="starter" data-fill="Make a chart of ">Make a chart</button>
-              <button type="button" class="starter" data-fill="/project ">Work in a folder</button>
-              <button type="button" class="starter" data-fill="Explain step by step: ">Explain something</button>
-              <button type="button" class="starter" data-fill="Search the web for " data-needs="web">Search the web</button>
             </div>
             <div class="machine" id="machine"></div>
           </div>
@@ -263,6 +248,17 @@
           <h2>Models</h2>
           <p>Every model on the PC. A ticked model is listed in the model switcher.</p>
           <div id="set-models-list"></div>
+        </div>
+        <div class="set-card" id="set-prompts">
+          <h2>Prompts</h2>
+          <p>Two separate texts go to the model before every chat. The system prompt is written by the app. Personalisation is your own: who you are and how you want replies.</p>
+          <h3 class="set-sub" id="prompt-system-h">System prompt</h3>
+          <p class="hint" id="prompt-system-note">Read only.</p>
+          <pre id="prompt-system" class="set-pre" tabindex="0" aria-labelledby="prompt-system-h">Loading</pre>
+          <h3 class="set-sub" id="prompt-personal-h">Personalisation</h3>
+          <p class="hint" id="prompt-personal-note">Sent after the system prompt in every chat.</p>
+          <textarea id="prompt-personal" class="set-area" rows="6" aria-labelledby="prompt-personal-h" placeholder="For example: I am a student. Keep answers short. Call me Ignacio." spellcheck="true"></textarea>
+          <div class="set-row"><span id="prompt-status" class="does" aria-live="polite"></span><button type="button" class="av-btn" id="prompt-save">Save</button></div>
         </div>
         <div class="set-card" id="set-server">
           <h2>JARVIS server</h2>

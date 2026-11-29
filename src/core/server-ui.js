@@ -150,7 +150,7 @@ function paintTarget() {
   paintModelChip(on);
   sw.hidden = !on;
   tag.hidden = !on;
-  navServer.hidden = !on;
+  if (navServer) navServer.hidden = !on; // classic only: the nodes design has a Server tab in the panel
   if (!on) return;
   sw.dataset.link = isOnline() ? 'on' : 'off';
   sw.querySelectorAll('button').forEach((b) => {
@@ -322,7 +322,7 @@ let pollTimer = 0;
 new MutationObserver(() => {
   if (!pane.hidden) { paint(); refreshTab(); pollTimer ||= setInterval(refreshTab, 10_000); } else { clearInterval(pollTimer); pollTimer = 0; }
 }).observe(pane, { attributes: true, attributeFilter: ['hidden'] });
-navServer.addEventListener('click', () => openWidget('server'));
+navServer?.addEventListener('click', () => openWidget('server'));
 
 // ---- reminders -------------------------------------------------------------------------------------------------------
 let audio = null;

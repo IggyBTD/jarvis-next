@@ -40,7 +40,7 @@ const titlebar = $('titlebar');
 new ResizeObserver(() => document.documentElement.style.setProperty('--wc-w', `${Math.ceil(titlebar.getBoundingClientRect().width) + 8}px`)).observe(titlebar);
 
 // A control that is on (pressed, listening) carries data-active; its icon then uses the set's filled variant.
-const isOn = (b) => !['dock-web', 'dock-link', 'dock-attach'].includes(b.id) && (b.getAttribute('aria-pressed') === 'true' || (b.id === 'dock-mic' && b.classList.contains('is-on')) || b.classList.contains('recording'));
+const isOn = (b) => !['dock-web', 'dock-attach'].includes(b.id) && (b.getAttribute('aria-pressed') === 'true' || (b.id === 'dock-mic' && b.classList.contains('is-on')) || b.classList.contains('recording'));
 function syncActive(b) {
   if (b.closest('#cli-float, .cli-float-panel')) return;
   const was = b.hasAttribute('data-active');
@@ -61,7 +61,7 @@ pageButtons.forEach((b) => b.addEventListener('click', () => {
   setPage(b.dataset.page);
   if (toCode) run('/clear');
 }));
-$('nav-system').addEventListener('click', () => openWidget('system'));
+$('nav-system')?.addEventListener('click', () => openWidget('system')); // the nodes sidebar has no System button: it is a tab in the panel
 
 // The one conversation lives in the chat page (Chat and Code share it), or beside the browser on the Intel page.
 function placeChat() {

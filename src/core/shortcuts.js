@@ -12,19 +12,19 @@ const PRESETS = ['btn-code', 'btn-abliterated', 'btn-general']; // the model men
 
 export const SHORTCUTS = [
   { keys: 'Ctrl+B', does: 'Show or hide the workspace beside the chat' },
-  { keys: 'Ctrl+I', does: 'Open or close the System tab' },
+  { keys: 'Ctrl+I', does: 'Show the System tab (again to hide the panel)' },
   { keys: 'Ctrl+1 to 9', does: 'Open or close the tab of the 1st to 9th artifact of this session' },
   { keys: 'Ctrl+\\', does: 'Hide or show the sidebar' },
   { keys: 'Ctrl+K', does: 'Search the chats in the sidebar' },
   { keys: 'Ctrl+,', does: 'Open Settings' },
   { keys: 'Ctrl+ + / Ctrl+ - / Ctrl+0', does: 'Zoom the app in, out, or back to 100% (Ctrl and the mouse wheel too)' },
-  { keys: 'Ctrl+L', does: 'Type maths and get LaTeX (a pad: x^2/2 or words, Enter copies)' },
+  { keys: 'Ctrl+L', does: 'Type maths and get LaTeX (a pad: x^2/2, 6rt(x) for a 6th root, or words; Enter copies)' },
   { keys: 'Ctrl+J', does: 'Jump to the message field' },
   { keys: 'Ctrl+.', does: 'Stop the reply that is running' },
   { keys: 'Ctrl+M', does: 'Microphone on or off' },
   { keys: 'F8 (hold)', does: 'Talk while held, release to send (keys are in config/voice.json)' },
   { keys: 'F9', does: 'Press to start talking, press again to send' },
-  { keys: 'Ctrl+Shift+1 to 3', does: 'Model: Qwen 3.8 27B, Qwen 3.8 27B Abliterated, Qwen 3 14B' },
+  { keys: 'Ctrl+Shift+1 to 3', does: 'Model: Ternary Bonsai 2.5 27B, Qwen 3.8 27B Abliterated, Qwen 3 14B' },
   { keys: 'Shift+Tab (in the message field)', does: 'Permission mode: normal, careful (asks before every change), plan' },
   ];
 

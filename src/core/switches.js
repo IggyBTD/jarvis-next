@@ -17,7 +17,7 @@ let micStream = null;
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   if (typeof saved.internet === 'boolean') state.internet = saved.internet;
-  if (typeof saved.link === 'boolean') state.link = saved.link;
+  // the network link is always on: there is no button to cut it any more, so an old saved "cut" is ignored
 } catch { /* storage unavailable: defaults */ }
 
 const persist = () => {

@@ -116,6 +116,15 @@
     "lucide": "send",
     "ref": "lucide:send"
   },
+  "arrow-up": {
+    "phosphor": "arrow-up",
+    "tabler": "arrow-up",
+    "iconoir": "arrow-up",
+    "remix": "arrow-up",
+    "solar": "arrow-up",
+    "lucide": "arrow-up",
+    "ref": "lucide:arrow-up"
+  },
   "stop": {
     "phosphor": "stop",
     "tabler": "player-stop",

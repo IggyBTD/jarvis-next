@@ -20,6 +20,7 @@ import '../core/usage.js';
 import '../core/code-home.js';
 import '../core/server-link.js';
 import '../core/server-ui.js';
+import '../core/prompts-settings.js';
 import '../core/server-voice.js';
 import './ui.js';
 import { saveShell } from '../sw-register.js';

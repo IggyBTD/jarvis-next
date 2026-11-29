@@ -296,30 +296,30 @@ test('chat settings: computer and effort are segmented controls (44 pt), the cho
 
 test('the model sheet: the three everyday models only, and for the one in use a vision row and its context sizes, each a 44 pt reload', async () => {
   const native = rig.model.native;
-  native.installed.add('qwen3.8-27b-text'); native.vision.add('unsloth/qwen3.8-27b'); // LM Studio lists the vision model and its text-only twin
+  native.installed.add('ternary-bonsai-2.5-27b-text'); native.vision.add('ternary-bonsai-2.5-27b'); // LM Studio lists the vision model and its text-only twin
   native.log.length = 0;
   await page.focus('#m-input'); // the model pill shows while the field has the keyboard
   await page.click('#m-model');
   await page.waitForSelector('.m-sheet.open .m-row');
   assert.equal(await page.locator('.m-sheet.open .m-list .m-row:not(.m-vision)').count(), 1, 'the Coder is not one of the three, the twin is not a model');
-  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-title'), /Qwen 3\.8 27B/);
+  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-title'), /Ternary Bonsai 2\.5 27B/);
   const vision = page.locator('.m-sheet.open .m-vision');
   assert.equal(await vision.getAttribute('aria-pressed'), 'true');
   assert.match(await vision.textContent(), /Vision on/);
   const chips = await page.locator('.m-sheet.open .m-ctx-chip').evaluateAll((cs) => cs.map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, over: c.dataset.over ?? null })));
-  assert.deepEqual(chips.map((c) => c.text), ['16K', '32K', '32K', '48K', '64K', '80K', '96K', '128K']); // the second 32K is 32896, the vision-on default
+  assert.deepEqual(chips.map((c) => c.text), ['32K', '64K', '96K', '128K', '160K', '192K']);
   assert.ok(chips.every((c) => c.h >= 44), 'every size is a 44 pt target');
-  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['48K', '64K', '80K', '96K', '128K'], 'sizes past what fits with vision on are dashed');
+  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['128K', '160K', '192K'], 'sizes past what fits with vision on are dashed');
   await shot('models-sheet-dark');
   await vision.tap();
   await page.waitForSelector('.m-sheet', { state: 'detached' });
   await waitFor(() => native.log.some((x) => x.path.endsWith('/load')));
-  assert.deepEqual(native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`), ['qwen3.8-27b-text 49280']);
+  assert.deepEqual(native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`), ['ternary-bonsai-2.5-27b-text 131072']);
   await page.focus('#m-input');
   await page.click('#m-model');
   await page.waitForSelector('.m-sheet.open .m-vision');
   assert.match(await page.textContent('.m-sheet.open .m-vision'), /Vision off/);
-  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-sub'), /48k context/); // vision off loads 49280, which is not one of the chips
+  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-sub'), /128k context/); // vision off loads 131072
   await page.goBack(); // the Back swipe closes the sheet
   await page.waitForSelector('.m-sheet', { state: 'detached' });
   await page.evaluate(() => document.activeElement?.blur());
@@ -340,8 +340,9 @@ test('the keyboard: the composer rides on top of it and the conversation stays i
 test('thinking and streaming: the line says so with the mesh in front, send turns into stop, and stop ends the reply', async () => {
   rig.model.script({ reasoning: 'Working out what to say. '.repeat(4), content: 'A slow reply that keeps on coming. '.repeat(14), delayMs: 70 });
   await typeAndSend('write something slow');
+  await page.waitForSelector('.m-thought');
+  assert.match(await page.textContent('.m-thought summary'), /Thinking/); // the model's reasoning, folded above the reply
   await page.waitForSelector('.m-think');
-  assert.match(await page.textContent('.m-think'), /Thinking/);
   assert.equal(await page.locator('.m-think canvas.m-logo').count(), 1, 'the mesh is the loading icon');
   assert.equal(await page.getAttribute('#m-send', 'aria-label'), 'Stop');
   assert.equal(await page.getAttribute('#m-send', 'aria-disabled'), 'false');
@@ -351,6 +352,10 @@ test('thinking and streaming: the line says so with the mesh in front, send turn
   const before = await page.locator('.m-msg.assistant').count();
   await waitFor(async () => (await page.locator('.m-msg.assistant').count()) === before + 1 && (await page.locator('.m-msg.assistant').last().textContent()).length > 30);
   await page.waitForTimeout(500);
+  assert.match(await page.textContent('.m-thought summary'), /Thought for [0-9]+s/); // closed with its time once the reply began
+  await page.click('.m-thought summary');
+  await waitFor(async () => /Working out what to say/.test(await page.textContent('.m-thought-body'))); // the text is written when the row has opened
+  await page.click('.m-thought summary');
   await shot('streaming-dark');
   await page.dispatchEvent('#m-send', 'click'); // stop
   await waitFor(async () => (await page.locator('#m-app[data-busy]').count()) === 0);

@@ -109,7 +109,7 @@
                   <textarea id="hud-chat-input" class="chat-input" rows="1" placeholder="Message JARVIS" aria-label="Message JARVIS. Enter sends, Shift and Enter start a new line." autocomplete="off" spellcheck="false"></textarea>
                   <button id="dock-mic" class="tool-btn" type="button" title="Microphone" aria-label="Microphone"><span class="icon" data-icon="mic"></span></button>
                   <button id="dock-stop" class="stop-btn" type="button" hidden title="Stop (Ctrl+.)" aria-label="Stop the reply"><span class="icon" data-icon="stop"></span></button>
-                  <button id="send-btn" class="send-btn" type="button" title="Send (Enter)" aria-label="Send"><span class="icon" data-icon="send"></span></button>
+                  <button id="send-btn" class="send-btn" type="button" title="Send (Enter)" aria-label="Send"><span class="icon" data-icon="arrow-up"></span></button>
                 </div>
               </div>
               <div class="composer-bar">
@@ -118,7 +118,6 @@
                   <div id="mode-menu" hidden role="menu"></div>
                 </div>
                 <button id="dock-web" class="tool-btn" type="button" title="Internet access" aria-label="Internet access"><span class="icon" data-icon="globe"></span></button>
-                <button id="dock-link" class="tool-btn" type="button" title="Network link" aria-label="Network link"><span class="icon" data-icon="wifi"></span></button>
                 <button id="dock-vision" class="tool-btn" type="button" title="Vision" aria-label="Vision" aria-pressed="true" hidden><span class="icon" data-icon="eye"></span></button>
                 <span class="grow"></span>
                 <span id="target-tag" class="target-tag" hidden title="The computer JARVIS controls"></span>
@@ -126,7 +125,7 @@
                 <div id="model-wrap">
                   <button type="button" class="chip-btn" id="model-chip" aria-haspopup="true" aria-expanded="false" title="Model"><span id="model-chip-label" class="val">General</span></button>
                   <div id="model-menu" hidden role="menu">
-                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Qwen 3.8 27B</span><span class="m-sub">q3_k_xl, with vision</span></button>
+                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Ternary Bonsai 2.5 27B</span><span class="m-sub">ternary 2-bit, with vision</span></button>
                     <button type="button" id="btn-abliterated" class="matrix-btn" data-preset="abliterated" role="menuitem"><span class="m-name">Qwen 3.8 27B Abliterated</span><span class="m-sub">iq3_s, no refusals</span></button>
                     <button type="button" id="btn-general" class="matrix-btn" data-preset="general" role="menuitem"><span class="m-name">Qwen 3 14B</span><span class="m-sub">q6_k</span></button>
                   </div>

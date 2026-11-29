@@ -44,12 +44,19 @@
 .chat-line:hover .chat-edit, .chat-edit:focus-visible { opacity: 1; }
 .chat-edit:hover { color: var(--text); }
 
-/* the reasoning line: 24 high, 8 above the prose */
-.thought { margin-bottom: var(--s-2); font: 400 var(--fs-3)/var(--lh-md) var(--sans); color: var(--text-3); }
-.thought summary { cursor: pointer; user-select: none; height: var(--lh-md); }
-.thought summary::before { content: "\25B8"; display: inline-block; width: var(--s-4); transition: rotate var(--dur-fast) var(--ease-out); }
-.thought[open] summary::before { rotate: 90deg; }
-.thought-body { margin-top: var(--s-2); padding: var(--s-2) var(--s-4); background: var(--surface-1); border-radius: var(--r-md); white-space: pre-wrap; }
+/* the model's reasoning, as Claude shows it: a quiet "Thinking" row with a chevron above the reply, folded; a click opens the whole text.
+   The chevron turns over (transform, 150 ms, ease-out) and does not move with reduced motion. */
+.chat-line.thought-line { align-self: stretch; content-visibility: visible; margin-bottom: var(--s-1); }
+.thought { color: var(--text-3); font: 400 var(--fs-3)/var(--lh-md) var(--sans); }
+.thought summary { display: inline-flex; align-items: center; gap: var(--s-1); height: var(--lh-md); border-radius: var(--r-sm); cursor: pointer; user-select: none; list-style: none; }
+.thought summary::-webkit-details-marker { display: none; }
+.thought summary:hover { color: var(--text-2); }
+.thought summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.thought .t-chev { flex: none; transition: transform var(--dur-fast) var(--ease-out); }
+.thought[open] .t-chev { transform: rotate(180deg); }
+.thought-body { margin: var(--s-2) 0 var(--s-2) var(--s-2); padding-left: var(--s-4); border-left: 2px solid var(--border); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.thought-line + .chat-line.pending .think-label { display: none; } /* the row above already says Thinking: the orb stands alone */
+@media (prefers-reduced-motion: reduce) { .thought .t-chev { transition: none; } }
 
 /* ---- the logo: the node mesh as a still picture (node-mesh.js mountLogos); the same mesh moves as the loading icon and rests under the newest reply ---- */
 @keyframes core-breathe { 0%, 100% { transform: scale(0.8); } 50% { transform: scale(1); } }

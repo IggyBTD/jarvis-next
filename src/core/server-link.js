@@ -182,7 +182,7 @@ function handle(m) {
     case 'agent.status': state.agentTasks = [...state.agentTasks.filter((t) => t.taskId !== m.taskId), m]; emit({ type: 'agent.status', task: m }); emit({ type: 'chat-states' }); return;
     case 'digest.ready': state.digest = { date: m.date, ...(state.digest ?? {}) }; emit({ type: 'digest.ready', date: m.date }); return;
     case 'chat.title': if (m.convId === convId) { state.conversation.title = m.title; emit({ type: 'title', title: m.title }); } return;
-    case 'chat.delta': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result':
+    case 'chat.delta': case 'chat.reasoning': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result':
       if (m.convId === convId) emit(m);
       else if (m.type === 'chat.done') { unseen.add(m.convId); emit({ type: 'chat-states' }); } // finished in a chat that is not open
       return;

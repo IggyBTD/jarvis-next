@@ -1,5 +1,5 @@
-// Bottom dock: microphone, attach files, internet access, network link.
-import { getSwitches, onSwitchChange, setMic, setInternet, setLink } from './switches.js';
+// Bottom dock: microphone, attach files, internet access.
+import { getSwitches, onSwitchChange, setMic, setInternet } from './switches.js';
 import { addFile, removeAttachment, onAttachmentsChange } from './attachments.js';
 import { setIcon } from '../icons/index.js';
 import { getThink, setThink, onEvent } from './llm-client.js';
@@ -9,7 +9,6 @@ const $ = (id) => document.getElementById(id);
 const micBtn = $('dock-mic');
 const attachBtn = $('dock-attach');
 const webBtn = $('dock-web');
-const linkBtn = $('dock-link');
 const fileInput = $('attach-input');
 const attachRow = $('attach-row');
 
@@ -25,7 +24,6 @@ function paint(btn, on, glyphOn, glyphOff, titleOn, titleOff) {
 function renderSwitches(s) {
   paint(micBtn, s.mic, 'mic', 'mic_off', 'Microphone on (click to turn off)', 'Microphone off (click to turn on)');
   paint(webBtn, s.internet, 'language', 'public_off', 'Internet access on (click to block)', 'Internet access blocked (click to allow)');
-  paint(linkBtn, s.link, 'wifi', 'wifi_off', 'Network link on (click to cut all connections)', 'Network link cut: nothing can connect (click to restore)');
 }
 
 micBtn.addEventListener('click', async () => {
@@ -37,7 +35,6 @@ micBtn.addEventListener('click', async () => {
   }
 });
 webBtn.addEventListener('click', () => setInternet(!getSwitches().internet));
-linkBtn.addEventListener('click', () => setLink(!getSwitches().link));
 
 // --- attachments ---------------------------------------------------------
 // Files that could not be read are shown in the attach row (in red) until clicked or until

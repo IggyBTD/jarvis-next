@@ -185,6 +185,7 @@ onLink((e) => {
       break;
     case 'resume': chat.onResume(e.text); refreshSend(); break;
     case 'conversation': chat.clearConversation(); renderBar(); refreshSend(); break;
+    case 'chat.reasoning': chat.onReasoning(e.text); break;
     case 'chat.delta': chat.onDelta(e.text); break;
     case 'tool.call': chat.onToolCall(e); break;
     case 'tool.result': chat.onToolResult(e); break;

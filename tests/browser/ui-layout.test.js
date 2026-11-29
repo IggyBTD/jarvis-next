@@ -63,7 +63,7 @@ const goto = async (p) => {
 for (const [w, h] of SIZES) {
   test(`${w}x${h}: every page, sidebar and panel shown or hidden`, async () => {
     await setSize(w, h);
-    for (const p of ['chat', 'code', 'intel', 'projects', 'artifacts', 'scheduled', 'accounts', 'customize', 'settings'].filter((x) => x !== 'intel' || hasIntel)) {
+    for (const p of ['chat', 'code', 'intel', 'artifacts', 'scheduled', 'accounts', 'customize', 'settings'].filter((x) => x !== 'intel' || hasIntel)) {
       await goto(p);
       for (const side of [true, false]) {
         for (const pan of p === 'chat' || p === 'code' ? [true, false] : [true]) {
@@ -82,9 +82,8 @@ test('chat page: every panel tab, the System tab, the Server tab', async () => {
     await page.click('#ws-tabs [data-id="overview"] .t-label');
     await page.evaluate(() => document.querySelectorAll('details.p-card, details.p-more').forEach((d) => { d.open = true; })); // every card open: the most there is to lay out
     await check(`${w}x${h} overview`);
-    await page.click('#nav-system'); await check(`${w}x${h} tab system`);
-    await page.click('#nav-server'); await check(`${w}x${h} tab server`);
-    await page.click('#workspace [data-id="system"] .t-x'); await page.click('#workspace [data-id="server"] .t-x');
+    await page.click('#ws-tabs [data-id="system"] .t-label'); await check(`${w}x${h} tab system`);
+    await page.click('#ws-tabs [data-id="server"] .t-label'); await check(`${w}x${h} tab server`);
   }
 });
 

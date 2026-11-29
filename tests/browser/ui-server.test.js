@@ -48,15 +48,15 @@ test('connects, shows the switcher with the PC active and both computers reachab
 });
 
 test('the model chip and the context meter come from the server, not from an LM Studio on this computer', async () => {
-  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Qwen 3.8 27B');
+  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Ternary Bonsai 2.5 27B');
   assert.equal(await page.isDisabled('#model-chip'), false);
   assert.equal(await page.getAttribute('#model-chip', 'data-loaded'), 'yes'); // the dot: this model is loaded on the PC
   assert.equal(await page.locator('#model-menu:not([hidden])').count(), 0);
-  await page.click('#nav-system');
+  await page.click('#ws-tabs [data-id="system"] .t-label');
   await waitFor(async () => /server/.test(await page.textContent('#model-info-body')));
   assert.equal(await page.locator('#model-info-body .model-eject').count(), 0);
   assert.match(await page.textContent('#model-info-body'), new RegExp(rig.cfg.models.modelId.split('/').pop().replace('.', '\\.')));
-  await page.click('#nav-server');
+  await page.click('#ws-tabs [data-id="server"] .t-label');
 });
 
 test('the switcher lists only the ticked models; Settings lists all of them with their full names and a checkbox each', async () => {
@@ -65,7 +65,7 @@ test('the switcher lists only the ticked models; Settings lists all of them with
   await page.keyboard.press('Escape');
   await page.click('#sidebar [data-page="settings"]');
   await page.waitForSelector('#set-models-list input[type="checkbox"]');
-  assert.match(await page.textContent('#set-models-list'), /unsloth\/qwen3\.8-27b[\s\S]*qwen\/qwen3-coder-30b/);
+  assert.match(await page.textContent('#set-models-list'), /ternary-bonsai-2\.5-27b[\s\S]*qwen\/qwen3-coder-30b/);
   assert.deepEqual(await page.locator('#set-models-list input').evaluateAll((i) => i.map((x) => x.checked)), [true, false]);
   await page.locator('#set-models-list input').nth(1).check();
   await page.click('.mode-btn[data-page="chat"]');
@@ -119,7 +119,7 @@ test('the effort level is plain text beside the model name; hovering outlines it
 });
 
 test('the model menu lists the PC\'s models with the loaded one marked; picking one loads it on the PC and renames the chip', async () => {
-  rig.model.native.loaded.clear(); rig.model.native.loaded.set('unsloth/qwen3.8-27b', 65536); rig.model.native.log.length = 0;
+  rig.model.native.loaded.clear(); rig.model.native.loaded.set('ternary-bonsai-2.5-27b', 98304); rig.model.native.log.length = 0;
   await page.click('#model-chip');
   await page.waitForSelector('#model-server-list button:not(#model-claude)');
   assert.equal(await page.locator('#model-menu [data-preset]:visible').count(), 0); // the preset buttons are for the computer's own LM Studio
@@ -127,7 +127,7 @@ test('the model menu lists the PC\'s models with the loaded one marked; picking 
   assert.equal(rows.length, 2);
   const active = rows.find((r) => r.current === 'true');
   assert.equal(active.loaded, 'true');
-  assert.match(active.sub, /active, loaded · 64k context/);
+  assert.match(active.sub, /active, loaded · 96k context/);
   assert.match(rows.find((r) => r.current !== 'true').sub, /^not loaded$/);
   await page.screenshot({ path: path.join(SHOTS, 'server-model-menu.png'), clip: { x: 0, y: 0, width: 520, height: 320 } });
   await page.click('#model-server-list button:not(#model-claude)[data-loaded="false"]');
@@ -139,7 +139,7 @@ test('the model menu lists the PC\'s models with the loaded one marked; picking 
 
 test('the eye: only a model with vision shows it; a click reloads that model without vision and with more context, the sizes in the menu reload it too', async () => {
   const native = rig.model.native;
-  native.installed.add('qwen3.8-27b-text'); native.vision.add('unsloth/qwen3.8-27b'); // LM Studio lists the vision model and its text-only twin
+  native.installed.add('ternary-bonsai-2.5-27b-text'); native.vision.add('ternary-bonsai-2.5-27b'); // LM Studio lists the vision model and its text-only twin
   native.log.length = 0;
   const loads = () => native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`);
   const eye = page.locator('#dock-vision');
@@ -147,41 +147,41 @@ test('the eye: only a model with vision shows it; a click reloads that model wit
   assert.equal(await eye.isVisible(), false);
   await page.click('#model-chip');
   await page.click('#model-server-list button:not(#model-claude)'); // the 27B is the first row
-  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Qwen 3.8 27B');
+  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Ternary Bonsai 2.5 27B');
   await waitFor(() => eye.isVisible());
   assert.equal(await eye.getAttribute('aria-pressed'), 'true');
   assert.match(await eye.getAttribute('aria-label'), /Vision on/); // the title is moved into a tooltip by native-chrome.js, the label stays
   assert.equal(await eye.locator('.icon svg').count(), 1);
-  assert.deepEqual(loads(), ['unsloth/qwen3.8-27b 65536']);
+  assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 98304']);
   // the eye sits with the other switches, in the same row
-  const rows = await page.evaluate(() => ['dock-web', 'dock-link', 'dock-vision'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top)));
+  const rows = await page.evaluate(() => ['dock-web', 'dock-vision'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top)));
   assert.equal(new Set(rows).size, 1, 'one row');
 
   // off: the text-only twin, with the bigger context
   await eye.click();
   await waitFor(async () => (await eye.getAttribute('aria-pressed')) === 'false');
-  assert.deepEqual(loads(), ['unsloth/qwen3.8-27b 65536', 'qwen3.8-27b-text 81920']);
+  assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 98304', 'ternary-bonsai-2.5-27b-text 131072']);
   assert.match(await eye.getAttribute('aria-label'), /Vision off/);
-  assert.equal((await page.textContent('#model-chip-label')).trim(), 'Qwen 3.8 27B'); // still the one model
+  assert.equal((await page.textContent('#model-chip-label')).trim(), 'Ternary Bonsai 2.5 27B'); // still the one model
 
   // the menu: the active model's sizes, the loaded one pressed, one past what fits dashed
   await page.click('#model-chip');
   await page.waitForSelector('#model-context .ctx-chip');
   const chips = await page.locator('#model-context .ctx-chip').evaluateAll((cs) => cs.map((c) => ({ text: c.textContent, on: c.getAttribute('aria-pressed'), over: c.dataset.over ?? null })));
-  assert.deepEqual(chips.map((c) => c.text), ['16K', '32K', '48K', '64K', '80K', '96K', '128K']);
-  assert.deepEqual(chips.filter((c) => c.on === 'true').map((c) => c.text), ['80K']);
-  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['96K', '128K']);
-  assert.match(await page.textContent('#model-server-list'), /loaded · 80k context · vision off/);
+  assert.deepEqual(chips.map((c) => c.text), ['32K', '64K', '96K', '128K', '160K', '192K']);
+  assert.deepEqual(chips.filter((c) => c.on === 'true').map((c) => c.text), ['128K']);
+  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['160K', '192K']);
+  assert.match(await page.textContent('#model-server-list'), /loaded · 128k context · vision off/);
   await page.screenshot({ path: path.join(SHOTS, 'server-model-menu-vision.png'), clip: { x: 0, y: 0, width: 1440, height: 900 } });
   await page.locator('#model-context .ctx-chip', { hasText: '96K' }).click();
   await waitFor(async () => loads().length === 3);
-  assert.equal(loads()[2], 'qwen3.8-27b-text 98304'); // vision stays off
+  assert.equal(loads()[2], 'ternary-bonsai-2.5-27b-text 98304'); // vision stays off
   assert.equal(await eye.getAttribute('aria-pressed'), 'false');
 
   // on again: the model itself, with its own context
   await eye.click();
   await waitFor(async () => (await eye.getAttribute('aria-pressed')) === 'true');
-  assert.equal(loads().at(-1), 'unsloth/qwen3.8-27b 65536');
+  assert.equal(loads().at(-1), 'ternary-bonsai-2.5-27b 98304');
 
   // a model with no vision: the eye goes
   await page.click('#model-chip');
@@ -273,7 +273,7 @@ test('switching to the Mac moves the tag and the next tool runs there', async ()
 });
 
 test('the Server tab shows the connection, the model and both computers', async () => {
-  await page.click('#nav-server');
+  await page.click('#ws-tabs [data-id="server"] .t-label');
   await page.waitForSelector('#ws-server:not([hidden]) .sys-card');
   const text = await page.textContent('#ws-server');
   assert.match(text, /Connected/);

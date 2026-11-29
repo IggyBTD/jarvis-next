@@ -33,15 +33,17 @@ body { background: var(--bg); }
 #sidebar .nav-item[aria-pressed="true"] .icon { color: var(--rail-teal); }
 #sidebar .nav-item:active { transform: scale(0.985); }
 /* New chat: the plus sits in an atom */
-#sidebar .nav-new { color: var(--rail-ink-1); font-weight: 600; }
-#sidebar .nav-new .icon { width: 24px; height: 24px; margin-left: -3px; padding: 4px; border-radius: 50%; color: #06201C; background: var(--rail-atom); box-shadow: inset 1.5px 1.5px 0 var(--rail-shine), inset 0 0 0 1.5px var(--rail-atom-rim); } /* optical: atom and bond geometry of the nodes design */
+#sidebar .nav-new { color: var(--rail-ink-1); font-weight: 400; }
+#sidebar .nav-new .icon { color: var(--rail-teal); } /* a plain plus like the other rows, no circle */
 #sidebar #chat-search { border-color: var(--rail-line); background: var(--rail-hover); color: var(--rail-ink-1); }
 #sidebar #chat-search::placeholder { color: var(--rail-ink-3); }
 #sidebar #chat-search:focus { border-color: var(--rail-teal); outline: none; }
 #sidebar .target-switch { background: var(--rail-active); }
 #sidebar .target-switch button { color: var(--rail-ink-2); }
 #sidebar .target-switch button:hover:not([aria-pressed="true"]) { background: var(--rail-hover); color: var(--rail-ink-1); }
-#sidebar .target-switch button[aria-pressed="true"] { background: var(--rail-atom); color: #06201C; }
+#sidebar .target-switch button[aria-pressed="true"] { background: var(--rail-line); color: var(--rail-ink-1); }
+#sidebar .target-switch button[aria-pressed="true"] .dot { border-color: var(--rail-teal); }
+#sidebar .target-switch button[aria-pressed="true"][data-online="true"] .dot { background: var(--rail-teal); }
 
 /* the list: the open chat carries a small atom */
 #sidebar .list-label { color: var(--rail-ink-3); }
@@ -50,7 +52,8 @@ body { background: var(--bg); }
 #sidebar .chat-item .icon, #sidebar .folder-item .icon, #sidebar .list-label .icon { color: var(--rail-ink-3); }
 #sidebar .chat-item:hover, #sidebar .folder-item:hover { background: var(--rail-hover); color: var(--rail-ink-1); }
 #sidebar .chat-item.current { background: var(--rail-active); color: var(--rail-ink-1); }
-#sidebar .chat-item.current::before { content: ""; flex: none; width: 8px; height: 8px; margin-left: -2px; border-radius: 50%; background: var(--rail-atom); box-shadow: inset 0 0 0 1px var(--rail-atom-rim); } /* optical: atom and bond geometry of the nodes design */
+/* the open chat is marked by its background alone: a mark on the left would push its name out of line with the others */
+#sidebar .chat-item.current::before { content: none; } /* optical: atom and bond geometry of the nodes design */
 #sidebar .chat-item .ci-tag, #sidebar .folder-item .ci-count { color: var(--rail-ink-3); }
 #sidebar .ci-more { background: var(--rail-active); color: var(--rail-ink-2); }
 #sidebar .ci-more .icon { color: inherit; }
@@ -64,15 +67,8 @@ body { background: var(--bg); }
 #sidebar #chat-list { scrollbar-color: var(--rail-line) transparent; }
 #sidebar #chat-list::-webkit-scrollbar-thumb { background: var(--rail-line); }
 
-/* foot: the live readout, the services molecule, Settings */
+/* foot: the services molecule, Settings */
 #sidebar #side-foot { gap: var(--s-2); border-top-color: var(--rail-line); }
-#mini-sys { display: flex; flex-direction: column; gap: 6px; padding: var(--s-1) var(--s-2) 0; } /* optical: atom and bond geometry of the nodes design */
-#mini-sys .mini-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 64px; align-items: center; gap: var(--s-2); font-size: var(--fs-2); line-height: var(--lh-xs); color: var(--rail-ink-3); }
-#mini-sys .mini-row .mono-data { text-align: right; color: var(--rail-ink-2); }
-#mini-sys .mini-bar { background: var(--rail-active); }
-#mini-sys .mini-bar > i { background: var(--rail-ink-3); transition-duration: 600ms; }
-#mini-sys .mini-bar > i[data-level="mid"] { background: var(--rail-atom); }
-#mini-sys .mini-bar > i[data-level="high"] { background: var(--rail-danger); }
 /* services: one atom per service on a single horizontal bond */
 #sidebar #mini-services { position: relative; display: flex; flex-wrap: nowrap; gap: 0; min-height: 0; padding: var(--s-2) 0 var(--s-1); }
 #sidebar #mini-services::before { content: ""; position: absolute; top: 14px; left: 16.67%; right: 16.67%; height: 2px; border-radius: 1px; background: var(--rail-rod); } /* optical: atom and bond geometry of the nodes design */
@@ -136,9 +132,6 @@ li[data-state="queued"] > .step > .step-line, li[data-state="queued"] .step-flag
 .chat-meta .chat-edit:hover { background: var(--surface-3); color: var(--text); }
 #chat-output > .chat-line.assistant:last-child .chat-meta, #chat-output > .chat-line.assistant:last-child .chat-edit { opacity: 1; }
 
-/* reasoning: a quiet fold with a drawn chevron, no glyph */
-.thought summary::before { content: ""; width: 6px; height: 6px; margin: 0 var(--s-3) 2px 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: -45deg; } /* optical: atom and bond geometry of the nodes design */
-.thought[open] summary::before { rotate: 45deg; }
 
 /* ---- element tiles: an artifact's type as a symbol from the kit's periodic table -------------------------------------------------- */
 .artifact-card { grid-template-columns: var(--h-lg) minmax(0, 1fr); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); }
@@ -158,16 +151,12 @@ li[data-state="queued"] > .step > .step-line, li[data-state="queued"] .step-flag
 /* ---- the message box: flat, focus is a teal line ------------------------------------------------------------------------------- */
 #composer-card { border-color: var(--border-strong); box-shadow: 0 1px 2px rgba(19, 24, 25, 0.05); }
 #composer-card:focus-within { border-color: var(--accent-mid); box-shadow: 0 1px 2px rgba(19, 24, 25, 0.05); }
-.send-btn { border-radius: 50%; background: var(--accent-mid); }
-.send-btn:hover { opacity: 1; background: var(--accent); }
 .stop-btn { border-radius: 50%; border: 0; background: var(--text); }
 .stop-btn .icon, .stop-btn:hover .icon { color: var(--bg); }
 .stop-btn::after { display: none; } /* no looping ring: the button itself says a reply is running */
 .send-btn:active, .stop-btn:active, .tool-btn:active { transform: scale(0.94); }
 .tool-btn[aria-pressed="true"] { background: var(--accent-wash); }
 .tool-btn[aria-pressed="true"] .icon { color: var(--accent); }
-.tool-btn.is-off#dock-link { background: var(--danger-wash); }
-.tool-btn.is-off#dock-link .icon { color: var(--danger); }
 .tool-btn.is-off#dock-web, .tool-btn.is-off#dock-web .icon { color: var(--text-3); }
 .tool-btn.recording { background: var(--accent-mid); }
 /* the context meter: an atom ring, teal past 75 %, red past 90 % (no conic fill) */
@@ -175,12 +164,6 @@ li[data-state="queued"] > .step > .step-line, li[data-state="queued"] .step-flag
 #ctx-meter[data-level="mid"]::before { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--accent-mid); }
 #ctx-meter[data-level="high"]::before { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--danger); }
 
-/* starters on a new chat */
-#starters { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); width: min(var(--measure), calc(100% - 2 * var(--chat-gutter))); margin: 0 auto var(--s-4); }
-#chat-stack:has(.chat-line) #starters, body[data-page="code"] #starters { display: none; }
-.starter { height: var(--h-md); padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: transparent; color: var(--text-2); font-size: var(--fs-3); transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); } /* optical: atom and bond geometry of the nodes design */
-.starter:hover { background: var(--surface-2); border-color: var(--rod); color: var(--text); }
-.starter:active { transform: scale(0.97); }
 #chat-empty h2 { font: 400 32px/1.15 var(--display); letter-spacing: -0.015em; text-wrap: balance; }
 #chat-empty h2 b { color: var(--accent-mid); }
 #chat-empty p { color: var(--text-3); text-wrap: pretty; }
@@ -223,7 +206,6 @@ input[type="checkbox"] { width: 24px; height: 24px; margin: 0; accent-color: var
 
 /* ---- short windows: the rail keeps Settings in view. The readout steps aside first (the panel's PC card has the same numbers),
    then the services shrink to their atoms (the name stays in the tooltip and is read aloud) ---------------------------------------- */
-@media (max-height: 780px) { #mini-sys { display: none; } }
 @media (max-height: 660px) {
   #sidebar #mini-services { padding: var(--s-1) 0; }
   #sidebar #mini-services::before { top: 10px; }
@@ -237,3 +219,37 @@ input[type="checkbox"] { width: 24px; height: 24px; margin: 0; accent-color: var
 /* round atoms in the usage map (the grid cells are wider than tall), and the services' atoms on one line when a name wraps */
 .ch-cell { width: var(--s-3); justify-self: center; }
 #sidebar #mini-services { align-items: flex-start; }
+
+/* ---- air (spacing pass, 2026-11-29): 12 px gutters, 4 px between rows, 24 px between groups, rows inset 12 so every name and icon starts on one line ---- */
+#sidebar .side-top { padding: 0 var(--s-3); }
+#sidebar .target-switch { margin: var(--s-3) var(--s-3) 0; }
+#sidebar .nav-group { padding: 0 var(--s-3); gap: var(--s-1); }
+#sidebar .nav-main { margin-top: var(--s-3); }
+#sidebar .nav-more { margin-top: var(--s-5); }
+#sidebar .nav-item, #sidebar .chat-item, #sidebar .folder-item { padding: 0 var(--s-3); }
+#sidebar .chat-row.in-folder .chat-item { padding-left: var(--s-6); }
+#sidebar #chat-list { margin-top: var(--s-5); padding: 0 var(--s-3); gap: var(--s-1); }
+#sidebar .list-label { margin-top: var(--s-4); padding: 0 var(--s-3); }
+#sidebar .list-label:first-child { margin-top: 0; }
+#sidebar .list-label.with-action { padding-right: var(--s-1); }
+#sidebar #chat-search { margin: var(--s-2) var(--s-3) 0; }
+#sidebar #side-foot { padding: var(--s-3); gap: var(--s-1); }
+#sidebar #mini-services { padding: var(--s-2) var(--s-3) var(--s-3); }
+
+/* ---- air for pages and the panel (same pass): 32 around a page, cards padded 24 and 24 apart, nothing tighter than 16 between cards ---- */
+.page-inner { max-width: 720px; padding: calc(var(--strip-h) + var(--s-6)) var(--s-6) var(--s-8); }
+.page-inner h1 { margin-bottom: var(--s-6); }
+.set-card { padding: var(--s-5) var(--s-5) var(--s-3); margin-bottom: var(--s-5); }
+.set-card h2 { margin-bottom: var(--s-2); }
+.set-card p, .set-card .hint { margin-bottom: var(--s-4); }
+.art-grid, .acct-grid { gap: var(--s-5); }
+.acct-card { padding: var(--s-5); min-height: 240px; }
+.info-pane:not([hidden]) { gap: var(--s-4); padding: var(--s-5); }
+.p-card > summary { padding: 0 var(--s-5); }
+.p-body { padding: 0 var(--s-5) var(--s-5); }
+/* the facts under the greeting: quiet small print, no outlines */
+.machine { gap: var(--s-5); margin-top: var(--s-2); }
+.machine .fact { padding: 0; border: 0; color: var(--text-3); }
+body[data-page="code"] #code-home { padding: var(--s-5); gap: var(--s-5); }
+.ch-tiles { gap: var(--s-4); }
+.ch-tile { padding: var(--s-4); }

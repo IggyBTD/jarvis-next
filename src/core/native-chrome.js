@@ -134,7 +134,7 @@ function itemsFor(target) {
     if (preview) items.push(['Show preview', () => preview.click(), true]);
   }
 
-  items.push([isWidgetOpen('system') ? 'Close System tab' : 'Open System tab', () => toggleWidget('system'), true]);
+  items.push([isWidgetOpen('system') ? 'Hide System tab' : 'Open System tab', () => toggleWidget('system'), true]);
   items.push(isWhiteboardMode()
     ? ['Hide workspace', exitWhiteboardMode, true]
     : ['Show workspace', enterWhiteboardMode, true]);

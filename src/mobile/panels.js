@@ -1,6 +1,6 @@
 // What the sheets hold: the chat list, the chat settings (computer, effort, model, connection) and the approval prompt.
 import { openSheet } from './sheets.js';
-import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, forget, replyGate, getConvId, isOnline, listModels, chooseModel } from './link.js';
+import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, forget, replyGate, getConvId, isOnline, listModels, chooseModel, getPrompt, savePersonal } from './link.js';
 import { EFFORTS, EFFORT_LABELS, EFFORT_HINTS } from '../../shared/effort.js';
 import { describeCall } from '../../shared/steps.js';
 import { prettyModelName } from '../core/model-name.js';
@@ -158,10 +158,23 @@ export function openSettings() {
   paintModes();
   modeBox.append(modeSeg, pin, modeHint);
 
+  // the two texts that go to the model before a chat: the app's own (read only) and yours (kept on the PC, used on every device)
+  const sysBox = el('details', 'm-sysprompt');
+  const sysText = el('pre', 'm-sysprompt-text', 'Loading');
+  sysBox.append(el('summary', '', 'System prompt (read only)'), sysText);
+  const personal = el('textarea', 'm-personal'); Object.assign(personal, { rows: 5, placeholder: 'For example: I am a student. Keep answers short.', maxLength: 3000 }); personal.setAttribute('aria-label', 'Personalisation');
+  const saveRow = el('div', 'm-pad m-saverow'); const saveNote = el('span', 'm-hint', ''); const save = el('button', 'm-text-btn', 'Save'); save.type = 'button';
+  let savedText = '';
+  personal.addEventListener('input', () => { saveNote.textContent = personal.value === savedText ? '' : 'Unsaved'; });
+  save.addEventListener('click', async () => { const r = await savePersonal(personal.value); if (r.ok) { savedText = r.personal; personal.value = savedText; saveNote.textContent = 'Saved. It applies to the next message.'; } else saveNote.textContent = r.error; });
+  saveRow.append(saveNote, save);
+  getPrompt().then((p) => { sysText.textContent = p.system; savedText = p.personal ?? ''; personal.value = savedText; }).catch(() => { sysText.textContent = 'The server did not answer.'; });
+
   content.append(
     group('Computer', comp),
     group('Effort', eff),
     group('Approvals', modeBox, el('p', 'm-hint', 'Anything that asks shows up here as a sheet, on every computer, with the exact request. Destructive actions always ask and need your PIN.')),
+    group('Prompts', (() => { const w = el('div', 'm-pad'); w.append(personal); return w; })(), saveRow, sysBox),
     group('Model', staticRow('Running', modelId ? prettyModelName(modelId) : 'No model loaded'), el('p', 'm-hint', 'Choose a different model on the desktop.')),
     group('Connection', staticRow('Server', location.host), staticRow('Status', isOnline() ? 'Connected' : 'Not connected'), forgetBtn),
   );

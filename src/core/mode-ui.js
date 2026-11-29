@@ -1,4 +1,4 @@
-// The permission mode of the coding agent, as plain text under the input (Code only): Auto, Manual, Accept edits, Plan, Bypass
+// The permission mode, as plain text under the input (every page): Auto, Manual, Accept edits, Plan, Bypass
 // permissions. It looks like text until you hover it (then a button outline); a click opens the five modes. With the JARVIS server on, the
 // server holds and enforces the mode (opencode-bridge.js) and tells every app; without it the choice is only kept here (Plan still
 // switches the old local plan mode).

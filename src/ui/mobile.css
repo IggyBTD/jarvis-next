@@ -361,3 +361,20 @@ button.m-art-card:active { transform: scale(0.98); background: var(--surface-3);
 .m-appr-prompt { margin-right: var(--s-2); color: var(--accent); }
 .m-appr-warn { margin-top: var(--s-2); color: var(--warm); font: 500 var(--fs-3)/var(--lh-sm) var(--sans); }
 .m-appr-buttons { grid-template-columns: 1fr 1fr; }
+
+/* the model's reasoning: a folded "Thinking" row with a chevron above the reply (a 44 pt tap), the whole text when open */
+.m-thought { color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
+.m-thought summary { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap); list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.m-thought summary::-webkit-details-marker { display: none; }
+.m-thought-chev { display: inline-flex; flex: none; transition: transform var(--dur-fast) var(--ease-out); }
+.m-thought[open] .m-thought-chev { transform: rotate(180deg); }
+.m-thought-body { margin: 0 0 var(--s-2) var(--s-2); padding-left: var(--s-4); border-left: 2px solid var(--border); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-thought + .m-think .m-think-label { display: none; }
+@media (prefers-reduced-motion: reduce) { .m-thought-chev { transition: none; } }
+/* settings > prompts */
+.m-personal { display: block; width: 100%; min-height: 128px; padding: var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); color: var(--text); font: 400 var(--fs-5)/var(--lh-md) var(--sans); resize: vertical; }
+.m-saverow { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.m-saverow .m-hint { margin: 0; }
+.m-sysprompt { padding: var(--s-3) var(--s-4); color: var(--text-2); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
+.m-sysprompt summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
+.m-sysprompt-text { max-height: 280px; overflow: auto; margin: var(--s-2) 0 0; padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

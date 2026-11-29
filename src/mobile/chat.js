@@ -6,6 +6,7 @@ import { cardHtml, register, openArtifact } from './artifacts.js';
 import { meshIcon, feedMesh, resetMeshFeed, restMesh } from '../core/node-mesh.js';
 import { createSteps, agentEvent } from './steps.js';
 import { state } from './link.js';
+import { hydrateIcons } from '../icons/index.js';
 
 // Copy on a code block. The clipboard API needs a secure page; over plain http (the home network) the old way still works from a tap.
 function copyText(text) {
@@ -152,6 +153,36 @@ function addThinking() {
   syncEmpty();
   return t;
 }
+// The model's reasoning, as on the desktop: a quiet "Thinking" row with a chevron above the reply, folded; a tap opens all of it.
+// The text is written into the page only while the row is open.
+function thoughtRow(before) {
+  const d = document.createElement('details');
+  d.className = 'm-thought';
+  d.innerHTML = `<summary><span class="m-thought-chev"><span class="icon" data-icon="chevron-down" data-size="16" aria-hidden="true"></span></span><span class="m-thought-label">Thinking</span></summary><div class="m-thought-body"></div>`;
+  d.addEventListener('toggle', () => { if (d.open) d.querySelector('.m-thought-body').textContent = d._text ?? ''; });
+  if (before) before.before(d); else log.append(d);
+  hydrateIcons(d);
+  return d;
+}
+function setThought(t, secs = 0) {
+  t.box._text = t.text;
+  if (t.box.open) t.box.querySelector('.m-thought-body').textContent = t.text;
+  t.box.querySelector('.m-thought-label').textContent = secs ? `Thought for ${secs}s` : 'Thinking';
+}
+function settleThought() {
+  if (!turn?.thought) return;
+  setThought(turn.thought, Math.max(1, Math.round((performance.now() - turn.thought.start) / 1000)));
+  turn.thought = null;
+}
+export function onReasoning(text) {
+  if (!text) return;
+  if (!turn) beginTurn();
+  if (!turn.thought) { turn.thought = { box: thoughtRow(turn.thinking), text: '', start: performance.now() }; turn.thinking?.querySelector('.m-think-label')?.replaceChildren(); }
+  turn.thought.text += text;
+  setThought(turn.thought);
+  syncEmpty();
+  follow();
+}
 export function beginTurn() {
   if (turn) return;
   turn = { thinking: addThinking(), live: null, steps: null, groups: [], text: '', frame: 0 };
@@ -168,6 +199,7 @@ function paint() {
 export function onDelta(text) {
   if (!text) return;
   if (!turn) beginTurn();
+  settleThought();
   if (!turn.live) { // the first letters: the thinking line is replaced by the reply (the logo stays under it)
     turn.thinking?.remove();
     turn.thinking = null;
@@ -188,6 +220,7 @@ export function onResume(text) { // coming back to a reply that was still being 
 }
 export function onToolCall(e) {
   if (!turn) beginTurn();
+  settleThought();
   if (turn.live) { cancelAnimationFrame(turn.frame); paint(); turn.live = null; turn.text = ''; if (turn.steps) { turn.groups.push(turn.steps); turn.steps = null; } }
   turn.thinking?.remove();
   turn.thinking = null;
@@ -205,6 +238,7 @@ export function onToolResult(e) {
 }
 function endTurn() {
   if (!turn) return;
+  settleThought();
   cancelAnimationFrame(turn.frame);
   turn.thinking?.remove();
   for (const g of [...turn.groups, turn.steps]) g?.settle();
