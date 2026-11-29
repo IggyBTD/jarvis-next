@@ -1,5 +1,5 @@
 // Ctrl+L: LaTeX mode. A "LaTeX" chip beside the input shows it is on. The input is swapped for a maths editor (MathLive): typing "^" opens
-// the exponent slot right away with the caret inside it, "/" makes a fraction, "sqrt" a root, and everything is typeset as you type.
+// the exponent slot right away with the caret inside it, "/" makes a fraction, "sqrt" a root, "6rt" a 6th root, and everything is typeset as you type.
 // The ordinary input stays underneath as the message the chat reads: while the editor is on it holds "$latex$". Turning the mode off
 // puts that text back in the ordinary input.
 import { MathfieldElement } from 'mathlive';

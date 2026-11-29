@@ -65,6 +65,7 @@ export function toLatex(input) {
   function atom() {
     const t = take();
     if (t === undefined) { complete = false; return { s: '' }; }
+    if (/^\d+$/.test(t) && peek() === 'rt') { take(); return root(t); } // 6rt(x) is the 6th root
     if (/^[\d.]/.test(t)) return { s: t };
     if (t === '(') { const inner = group(); return { s: `\\left(${inner}\\right)`, p: inner }; }
     if (t === '|') { const was = closing; closing = true; const inner = expr(); closing = was; if (peek() === '|') take(); else complete = false; return { s: `\\left|${inner}\\right|` }; }
@@ -72,7 +73,14 @@ export function toLatex(input) {
     complete = false;
     return { s: t };
   }
+  function root(index) { // after "6rt": the argument is a group or one atom, like sqrt
+    let arg;
+    if (peek() === '(') { take(); arg = group(); } else arg = atom().s;
+    return { s: `\\sqrt[${index}]{${arg}}` };
+  }
   function word(w) {
+    const nth = w.match(/^([A-Za-z])rt$/); // nrt(x): the nth root
+    if (nth) return root(nth[1]);
     if (GREEK.has(w)) return { s: `\\${w}` };
     if (w === 'inf' || w === 'infinity') return { s: '\\infty' };
     if (w === 'sqrt' || w === 'abs') {

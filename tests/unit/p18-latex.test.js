@@ -13,6 +13,8 @@ const cases = [
   ['|x-1| >= abs(y)', r`\left|x-1\right| \ge \left|y\right|`],
   ['x_1 + x_2 = inf', r`x_{1}+x_{2} = \infty`],
   ['xy/z', r`\frac{x y}{z}`],
+  ['6rt(x+1)', r`\sqrt[6]{x+1}`],
+  ['3rt x + nrt(y)', r`\sqrt[3]{x}+\sqrt[n]{y}`],
 ];
 test('toLatex turns Desmos-style typing into LaTeX', () => {
   for (const [typed, want] of cases) { const out = toLatex(typed); assert.deepEqual([typed, out.latex, out.complete], [typed, want, true]); }
