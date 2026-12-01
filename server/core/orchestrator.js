@@ -83,7 +83,7 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
         const messages = [{ role: 'system', content: system }, ...history];
         streamed = '';
         const res = await queue.run('interactive', (signal) => llm.chat({
-          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', signal,
+          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, signal,
           onDelta: (d) => { if (d.content) { streamed += d.content; emit('chat.delta', { text: d.content }); } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 

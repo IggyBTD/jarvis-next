@@ -280,3 +280,14 @@ test('with no server at all the model chip says so and its menu explains it inst
 });
 
 test('no script errors on the page', () => { assert.deepEqual(errors.filter((e) => !/transformCallback/.test(e)), []); });
+
+test('diagrams: a diagram still being written is a skeleton, and only the last diagram of a reply is drawn', async () => {
+  const r = await page.evaluate(async () => {
+    const m = await import('/src/core/markdown.js');
+    const svg = (t) => `${'`'.repeat(3)}svg\n<svg viewBox="0 0 680 100"><text x="10" y="20" class="t">${t}</text></svg>\n${'`'.repeat(3)}`;
+    const open = m.renderBlocks(`In words first.\n\n${'`'.repeat(3)}svg\n<svg viewBox="0 0 680 100"><rect`);
+    const two = m.renderBlocks(`First.\n\n${svg('one')}\n\nActually, better:\n\n${svg('two')}\n\nDone.`).join('');
+    return { skeleton: open.some((x) => x.includes('diagram-pending')), rawCode: open.some((x) => x.includes('<pre')), drawn: (two.match(/class="diagram"/g) ?? []).length, last: two.includes('>two<') && !two.includes('>one<') };
+  });
+  assert.deepEqual(r, { skeleton: true, rawCode: false, drawn: 1, last: true });
+});

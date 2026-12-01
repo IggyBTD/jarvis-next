@@ -4,6 +4,7 @@
 // tool-call deltas accumulated, and a health check. Nothing else in the repo may use the backend address (see
 // scripts/check-chokepoint.js); llm-proxy reaches the model through raw() and prepareProxyBody() below.
 import { sleep } from '../../shared/util.js';
+import { THINK_BY_EFFORT, DEFAULT_EFFORT } from '../../shared/effort.js';
 
 export class LlmError extends Error {
   constructor(message, { status = null, retryable = false } = {}) { super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; }
@@ -97,8 +98,21 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   const flags = (use) => ({ thinking: config.thinking?.[use] ?? false });
 
   // Thinking switch, by the method in models.json (see docs/decisions.md D-07).
-  function applyThinking(body, use) {
+  // plan: { level, budget } for a profile whose thinking is "effort": the level is always sent, so nothing is left to the model's default.
+  const thinkPlan = (use, effort, force = null) => {
+    if (flags(use).thinking !== 'effort') return null;
+    const t = THINK_BY_EFFORT[effort] ?? THINK_BY_EFFORT[DEFAULT_EFFORT];
+    return force ? { level: force, budget: 0 } : t;
+  };
+  function applyThinking(body, use, plan = null) {
     const { thinking } = flags(use);
+    if (plan) {
+      if (config.thinkingMethod === 'request_field') body.reasoning_effort = plan.level;
+      else if (config.thinkingMethod === 'chat_template_kwargs') body.chat_template_kwargs = { ...(body.chat_template_kwargs ?? {}), enable_thinking: plan.level !== 'none' };
+      else if (plan.level === 'none') { const msgs = body.messages ?? []; const i = msgs.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string'); if (i !== -1 && !msgs[i].content.endsWith('/no_think')) msgs[i] = { ...msgs[i], content: `${msgs[i].content} /no_think` }; }
+      return body;
+    }
+    if (thinking === 'effort') return body; // no plan given (an internal caller): left to the model
     if (thinking === 'auto') return body; // not forced either way: the model thinks (or not) as its template says
     if (config.thinkingMethod === 'chat_template_kwargs') body.chat_template_kwargs = { ...(body.chat_template_kwargs ?? {}), enable_thinking: thinking };
     else if (config.thinkingMethod === 'request_field') body.reasoning_effort = typeof thinking === 'string' ? thinking : thinking ? 'medium' : 'none'; // true = medium, or an effort name from models.json
@@ -170,13 +184,17 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
-  async function chat({ messages, tools = null, signal, use = 'chat', maxTokens = flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens, onDelta }) { // thinking counts against max_tokens, so a model that may think gets room for the answer too
+  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, forceLevel = null, notes = null, maxTokens, onDelta }) {
+    const plan = thinkPlan(use, effort, forceLevel);
+    // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
+    maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
+    if (notes) { const i = messages.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string'); if (i !== -1) messages = messages.map((m, k) => (k === i ? { ...m, content: `${m.content}\n\n${notes}` } : m)); } // thinking counts against max_tokens, so a model that may think gets room for the answer too
     const body = applyThinking({
       model: config.requestModel ?? config.modelId, messages: cleanMessages(messages), stream: true, stream_options: { include_usage: true },
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
       ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
       ...config.sampling, // temperature, top_p, top_k, min_p, presence_penalty, repeat_penalty from models.json; absent = LM Studio's preset
-    }, use);
+    }, use, plan);
     const t0 = now();
     const { res, ctl, arm, done } = await open(body, { signal });
     const splitter = new StreamSplitter({ toolCalls: !!tools?.length && !structured });
@@ -195,6 +213,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     let tFirst = null;
     let sawDone = false;
     let bad = 0;
+    let overBudget = false;
 
     const emit = (parts) => {
       for (const p of parts) {
@@ -218,7 +237,9 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       if (!choice) return;
       if (choice.finish_reason) finishReason = choice.finish_reason;
       const d = choice.delta ?? {};
-      if (d.reasoning_content || d.reasoning) { tFirst ??= now(); const t = d.reasoning_content ?? d.reasoning; reasoning += t; onDelta?.({ reasoning: t }); }
+      if (d.reasoning_content || d.reasoning) { tFirst ??= now(); const t = d.reasoning_content ?? d.reasoning; reasoning += t; onDelta?.({ reasoning: t });
+        // thought for longer than this effort allows and not started the answer: cut it here, the retry below answers from the notes
+        if (plan?.budget && !content && !acc.size && !overBudget && reasoning.length > plan.budget * 3.6) { overBudget = true; ctl.abort(new Error('thinking budget')); } }
       if (typeof d.content === 'string' && d.content) { tFirst ??= now(); emit(splitter.push(d.content)); }
       for (const tc of d.tool_calls ?? []) {
         tFirst ??= now();
@@ -239,10 +260,17 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       }
       for (const ev of sse.end()) handle(ev);
     } catch (e) {
-      if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' });
-      if (ctl.signal.aborted && ctl.signal.reason instanceof LlmError) throw ctl.signal.reason;
-      throw e instanceof LlmError ? e : new LlmError(`stream failed: ${e.message}`);
+      if (!overBudget || signal?.aborted) {
+        if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' });
+        if (ctl.signal.aborted && ctl.signal.reason instanceof LlmError) throw ctl.signal.reason;
+        throw e instanceof LlmError ? e : new LlmError(`stream failed: ${e.message}`);
+      }
     } finally { done(); }
+    // Over its thinking budget, or the output cap used up by thinking with no answer: ask again with thinking off, from the notes so far.
+    if (plan && plan.level !== 'none' && !forceLevel && (overBudget || (finishReason === 'length' && !content.trim() && !acc.size))) {
+      const second = await chat({ messages, tools, signal, use, effort, forceLevel: 'none', notes: `<thinking-notes>\nYour reasoning so far (cut off because it ran too long):\n${reasoning.slice(-4000)}\n</thinking-notes>\nStop reasoning. Write the answer now, directly, from these notes. Decide once: do not revise it afterwards.`, onDelta });
+      return { ...second, reasoning: `${reasoning}\n\n[Thinking cut off at the budget.]` };
+    }
     emit(splitter.flush());
     if (acc.size) structured = true;
 

@@ -29,6 +29,8 @@ A chart artifact whose JSON has `"functions"` (`{"type":"function","functions":[
 
 ## Models, vision and context
 
+Thinking (Bonsai): the effort chip fixes the level sent on every request (THINK_BY_EFFORT in shared/effort.js: Low none, Medium low, High medium, Max high), with a token budget per level; past it the server cuts the thought and has the model answer from its notes. Diagrams: one per reply (the last is drawn), a skeleton while one streams, and the prompt only asks for one when needed. Findings: docs/overthinking-2026-11-30.md.
+
 The switcher lists Qwen 3.8 27B, Qwen 3.8 27B Abliterated and Qwen 3 14B (`shared/shown-models.js`; local-mode presets match). The eye in the composer row (`#dock-vision`, server mode, only on a model with vision) turns vision on or off, and the model menu has the context sizes of the active model; each is a model reload because LM Studio cannot change either on a loaded model. Vision off loads a hard-linked twin of the GGUF without its mmproj (`npm run vision-twin`, `profiles.*.vision` in `config/server/models.json`). Reasons and numbers: docs/decisions.md M-01 to M-04. Not load-tested on the real LM Studio (it would have unloaded the model in use); fake LM Studio tests in `tests/integration/p2-model.test.js`, `tests/browser/ui-server.test.js`, `tests/browser/mobile.test.js`.
 
 ## iPhone app

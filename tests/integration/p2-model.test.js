@@ -425,3 +425,29 @@ test('thinking is per model: "auto" sends no switch and leaves room for the thou
     assert.equal(qwen.max_tokens, 4096);
   } finally { await r.close(); }
 });
+
+test('thinking follows the effort: the level is always sent, and a thought past its budget is cut and answered from the notes', async () => {
+  const r = await rig();
+  try {
+    const cfg = { ...r.config, thinkingMethod: 'request_field', thinking: { chat: 'effort', tools: 'effort', digest: false, agent: 'none' }, maxOutputTokens: 4096 };
+    const llm = createLlmClient({ config: cfg, sleepFn: noSleep });
+    for (const [effort, level] of [['low', 'none'], ['medium', 'low'], ['high', 'medium'], ['max', 'high']]) {
+      r.fake.script({ content: 'ok' });
+      await llm.chat({ messages: user('q'), effort });
+      assert.equal(r.fake.requests.at(-1).body.reasoning_effort, level, effort);
+    }
+    assert.equal(r.fake.requests[0].body.max_tokens, 4096); // no thinking: the normal cap
+    assert.equal(r.fake.requests[1].body.max_tokens, 2500 + 8192); // the budget plus room for the answer
+    // medium may think about 2500 tokens: a longer thought is cut and the answer comes from a second request with thinking off
+    r.fake.requests.length = 0;
+    r.fake.script({ reasoning: 'thinking about it again. '.repeat(1200), content: 'this must not be used' }, { content: 'The real answer.' });
+    const seen = [];
+    const out = await llm.chat({ messages: user('explain how it works'), effort: 'medium', onDelta: (d) => seen.push(d) });
+    assert.equal(out.content, 'The real answer.');
+    assert.equal(r.fake.requests.length, 2);
+    assert.equal(r.fake.requests[1].body.reasoning_effort, 'none');
+    assert.match(r.fake.requests[1].body.messages.at(-1).content, /thinking-notes[\s\S]*Write the answer now/);
+    assert.match(out.reasoning, /Thinking cut off at the budget/);
+    assert.ok(seen.some((d) => d.content));
+  } finally { await r.close(); }
+});

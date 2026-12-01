@@ -32,5 +32,10 @@
 .diagram text.c-coral { fill: var(--diagram-coral); }
 
 /* while the closing fence has not arrived, and when the SVG could not be drawn */
-.diagram-pending { margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); border: 1px dashed var(--border-strong); border-radius: var(--r-md); color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
+/* the skeleton shown while a diagram streams: the frame of the finished one, the boxes and links of a typical flow, a caption; nothing moves */
+.diagram-pending { position: relative; display: grid; place-items: center; min-height: 192px; margin: 0 0 var(--s-4); padding: var(--s-5) var(--s-4) var(--s-6); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
+.dp-row { display: flex; align-items: center; width: 100%; max-width: 420px; }
+.dp-box { flex: none; width: 24%; height: 56px; border-radius: var(--r-sm); background: var(--surface-3); }
+.dp-link { flex: 1; height: 2px; /* optical: a hairline link, like a diagram line */ background: var(--border-strong); }
+.dp-cap { position: absolute; left: var(--s-4); bottom: var(--s-3); font-size: var(--fs-2); line-height: var(--lh-xs); }
 .diagram-note { margin: calc(-1 * var(--s-3)) 0 var(--s-4); color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--sans); }

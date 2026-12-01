@@ -1,13 +1,21 @@
-// Effort: how much work the model is asked to put into an answer. It is only a note on the newest user message (the system prompt
-// stays the same, so the model server keeps its cache). Medium is the default and adds nothing. It does not change thinking length.
+// Effort: how much work the model is asked to put into an answer. It is a note on the newest user message (the system prompt stays the
+// same, so the model server keeps its cache), and for a model that is allowed to think (a profile whose thinking is "effort") it also
+// fixes how much it may think: the level sent to the model server on every request and the most thinking, in tokens, before the
+// server cuts it off and has the model answer from its notes (server/core/llm-client.js).
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 export const DEFAULT_EFFORT = 'medium';
 export const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
+export const THINK_BY_EFFORT = {
+  low: { level: 'none', budget: 0 },
+  medium: { level: 'low', budget: 2500 },
+  high: { level: 'medium', budget: 6000 },
+  max: { level: 'high', budget: 12000 },
+};
 export const EFFORT_HINTS = {
-  low: 'Short answers, little deliberation',
-  medium: 'The default',
-  high: 'Researches what could use it, then checks its work',
-  max: 'Researches everything, plans, then checks thoroughly',
+  low: 'Answers at once, without thinking',
+  medium: 'The default: a short think, then the answer',
+  high: 'Thinks longer, researches what could use it, checks its work',
+  max: 'Thinks the longest, researches everything, plans, checks thoroughly',
 };
 const NOTES = {
   low: '[Effort: low. Answer briefly and directly, without overthinking.]',
