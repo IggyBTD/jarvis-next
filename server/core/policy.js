@@ -81,7 +81,7 @@ export function createPolicy(cfg, { getMode = () => 'auto' } = {}) {
     if (t === 'T3' && mode === 'auto') mode = 'ask';
     return { mode, queueable: false, reason };
   }
-  return { decide };
+  return { decide, wide: () => ['accept-edits', 'bypass'].includes(getMode()) };
 }
 
 const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');

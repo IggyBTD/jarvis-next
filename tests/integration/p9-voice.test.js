@@ -170,3 +170,47 @@ test('a client that disconnects mid-utterance is forgotten: nothing it said is t
     assert.ok(!r.sent.some((m) => m.type === 'voice.transcript'));
   } finally { r.close(); }
 });
+
+test('the open chat: a turn runs in the chat the window has open; cancel throws the words away; a busy chat and a service that is off are said', async () => {
+  const r = rig();
+  try {
+    r.voice.start(r.c, { convId: 'c-open', effort: 'low', think: false }); r.voice.onBinary(r.c, frame(MIC, loud(400))); r.voice.stop(r.c);
+    await waitFor(() => r.turns.length === 1 && r.voice.state(r.c) === 'idle');
+    assert.deepEqual([r.turns[0].convId, r.turns[0].source, r.turns[0].effort, r.turns[0].think], ['c-open', 'voice', 'low', false]);
+    assert.deepEqual(r.sent.find((m) => m.type === 'voice.turn'), { type: 'voice.turn', convId: 'c-open', text: 'hello there' });
+    r.voice.start(r.c, {}); r.voice.onBinary(r.c, frame(MIC, loud(400))); r.voice.stop(r.c, { cancel: true });
+    await new Promise((ok) => setTimeout(ok, 40));
+    assert.equal(r.turns.length, 1); assert.equal(r.voice.state(r.c), 'idle');
+    // a typed message whose answer is spoken, and one that was stopped before the answer came
+    const before = r.bin.length;
+    r.voice.reply(r.c, async () => ({ ok: true, text: 'Aloud.' })); await waitFor(() => r.bin.length > before);
+    await waitFor(() => r.voice.state(r.c) === 'idle'); const spoken = r.bin.length;
+    r.voice.reply(r.c, () => new Promise((ok) => setTimeout(() => ok({ ok: true, text: 'Not this.' }), 30))); r.voice.stop(r.c, { cancel: true });
+    await new Promise((ok) => setTimeout(ok, 80)); assert.equal(r.bin.length, spoken);
+  } finally { r.close(); }
+  const got = [];
+  const make = (over) => createVoice({ voiceCfg: cfg, vad: createVad(cfg.vad), targetState: { get: () => 'pc' }, orchestrator: { isBusy: () => true, runTurn: () => assert.fail('a busy chat takes no turn') }, labelOf: String, stt: async () => ({ text: 'hi', language: 'en' }), tts: null, send: (c, o) => got.push(o), sendBinary() {}, ...over });
+  const busy = make({}); const c = { id: 'b' };
+  busy.start(c, {}); busy.onBinary(c, frame(MIC, loud(400))); busy.stop(c);
+  await waitFor(() => got.some((m) => m.type === 'voice.error' && /still being answered/.test(m.reason)) && busy.state(c) === 'idle');
+  got.length = 0;
+  const off = make({ ready: async () => false }); off.start(c, {});
+  await waitFor(() => got.some((m) => m.type === 'voice.error' && /speech-to-text/.test(m.reason)) && off.state(c) === 'idle');
+});
+
+test('a reply is spoken while it is written: the first sentence sounds before the last is there, and stopping ends it', async () => {
+  const sent = [], langs = []; let write, end;
+  const orchestrator = { isBusy: () => false, abort() {}, runTurn: ({ onText, effort, think }) => { assert.deepEqual([effort, think], ['low', false]); write = onText; return new Promise((ok) => { end = ok; }); } };
+  const voice = createVoice({ voiceCfg: cfg, vad: createVad(cfg.vad), targetState: { get: () => 'pc' }, orchestrator, labelOf: String, stt: async () => ({ text: 'how are you', language: 'en' }), tts: async (t, l) => { langs.push(l); return Buffer.alloc(200, 1); }, send: (_c, o) => sent.push(o), sendBinary() {} });
+  const c = { id: 'c9' }, spoken = () => sent.filter((m) => m.type === 'voice.speech').map((m) => m.text);
+  const ask = async () => { write = null; voice.start(c, {}); voice.onBinary(c, frame(MIC, loud(400))); voice.stop(c); await waitFor(() => write); };
+  await ask();
+  write('Good evening, sir. All is', false); await waitFor(() => spoken().length === 1);
+  assert.deepEqual([spoken(), voice.state(c)], [['Good evening, sir.'], 'speaking']);
+  write('Good evening, sir. All is well.', true); write('Buenas noches, señor. Todo está en orden por aquí.', true); end({ ok: true, text: 'x' });
+  await waitFor(() => voice.state(c) === 'idle');
+  assert.deepEqual(spoken(), ['Good evening, sir.', 'All is well.', 'Buenas noches, señor.', 'Todo está en orden por aquí.']);
+  assert.equal(langs.at(-1), 'es', 'the voice follows the language of the reply');
+  await ask(); const n = spoken().length; voice.stop(c); write('This is not said any more. Nor this.', true); end({ ok: true, text: 'x' });
+  await new Promise((k) => setTimeout(k, 60)); assert.equal(spoken().length, n);
+});

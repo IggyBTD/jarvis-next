@@ -5,7 +5,7 @@
 
 // Results that are only this machine's own readings or JARVIS's own data. Anything not named here taints the chat.
 const CLEAN = new Set([
-  'list_action_categories',
+  'list_action_categories', 'set_tasks',
   'get_volume', 'set_volume', 'mute', 'unmute', 'media_play_pause', 'media_next', 'media_previous',
   'turn_off_display', 'set_brightness', 'toggle_dark_mode', 'night_light', 'show_desktop', 'tile_windows',
   'get_power_plan', 'set_power_plan', 'lock_screen', 'sleep', 'hibernate', 'keep_awake', 'cancel_keep_awake', 'caffeinate',
@@ -19,11 +19,13 @@ const CLEAN = new Set([
 // Tools whose text arguments go nowhere an outsider can read: reads of the person's own accounts, reads of local files, and
 // names that are checked against a config file. Every other tool asks, once the chat is tainted, when it carries any text.
 const QUIET = new Set([
-  'list_action_categories',
+  'list_action_categories', 'set_tasks', // the checklist: shown to the person in this chat and nowhere else
   'google_calendar_events', 'google_gmail_search', 'google_gmail_read', 'google_drive_search', 'google_drive_read',
   'microsoft_calendar_events', 'microsoft_mail_search', 'microsoft_mail_read', 'microsoft_onedrive_search',
+  'apple_calendar_events', 'apple_mail_search', 'apple_mail_read', 'github_repos', 'github_search', 'github_read_issue', 'github_read_file', 'notion_search', 'notion_read',
   'read_file', 'list_dir', 'search_files', 'file_info', 'find_duplicates', 'git_status', 'git_diff', 'spotlight_search',
   'open_app', 'focus_app', 'open_workspace', 'set_audio_output',
+  'browser_read', 'browser_scroll', 'browser_history', 'browser_tabs', 'browser_wait', 'browser_hover', // looking around in the page that is open
 ]);
 
 const SEEN = 'This chat has read outside content (mail, web, files or a task result)';
@@ -37,6 +39,7 @@ const ADDRESS = new Set(['browser_navigate', 'open_url']);
 // Tools that always ask in a tainted chat, with or without text in the arguments.
 const ALWAYS = {
   browser_click: REASON.page, browser_type: REASON.page, browser_press: REASON.page,
+  browser_select: REASON.page, browser_dialog: REASON.page, browser_upload: REASON.page, browser_save_download: REASON.page,
   agent_task: `${SEEN}. This starts a coding task.`,
   remember: `${SEEN}. This saves a note that the model is shown in every later chat.`,
   write_file: `${SEEN}. This writes a file.`,
@@ -75,9 +78,11 @@ export function taintOf(name, result) {
 // `const taintAsk = ctx.tainted ? askWhenTainted(call.name, args, { allowDomains: cfg.policy.browser.allowDomains }) : null`,
 // pass `taintAsk` to policy.decide and, when set, build the approval summary from reason and show instead of brief(args).
 // Policy: a set taintAsk turns 'auto' into 'ask' for every tier and source, and into 'deny' (not queueable) for 'scheduled'.
-export function askWhenTainted(name, args, { allowDomains = [] } = {}) {
+// webOnly: the chat holds nothing but web pages the model opened, and the person's mode runs everything that is not T3 (tool-router.js).
+export function askWhenTainted(name, args, { allowDomains = [], webOnly = false } = {}) {
   try {
     if (!plain(args)) return { reason: REASON.other, show: visible(json(args)) };
+    if (webOnly === true && typeof name === 'string' && /^browser_[a-z_]+$/.test(name) && (name !== 'browser_navigate' || /^https?:$/.test(parseUrl(args.url)?.protocol ?? ''))) return null;
     if (ADDRESS.has(name)) {
       const u = parseUrl(args.url);
       const host = u?.hostname.toLowerCase() || null;
@@ -104,8 +109,11 @@ export const isTainted = (state) => !valid(state) || state.tainted;
 
 // The state after outside content came in. The first cause and time are kept; nothing here ever turns tainted into clean.
 // Also call it where a task note or a coding-agent reply is appended to a chat (agent-tasks.js finish): reason 'agent task note'.
-export const markTainted = (state, reason, at) => (valid(state) && state.tainted ? state
-  : { tainted: true, reason: typeof reason === 'string' && reason ? reason.slice(0, 120) : 'unknown', at: typeof at === 'string' ? at : null });
+// web: true while every cause so far was a page of the model's own browser. Anything else that comes in ends that for good.
+const fromWeb = (reason) => typeof reason === 'string' && /^browser_[a-z_]+ (result|error)$/.test(reason);
+export const isWebOnly = (state) => valid(state) && state.tainted && state.web === true;
+export const markTainted = (state, reason, at) => (valid(state) && state.tainted ? (state.web && !fromWeb(reason) ? { ...state, web: false } : state)
+  : { tainted: true, reason: typeof reason === 'string' && reason ? reason.slice(0, 120) : 'unknown', at: typeof at === 'string' ? at : null, ...(fromWeb(reason) ? { web: true } : {}) });
 
 // A clean state, for one thing only: the person pressing a control that says they trust this chat again. Never call it from a
 // tool, a turn, a timer or anything the model can reach. Without such a control, a new chat is the only reset.

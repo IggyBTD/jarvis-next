@@ -7,6 +7,7 @@ import { wrapUntrusted, clip } from '../../shared/util.js';
 import { createAgentClient, AgentUnreachable } from './agent-client.js';
 import { selectTools, allCategories, categoryScores } from './tool-select.js';
 import { askWhenTainted } from './taint.js';
+import { describeCall } from '../../shared/steps.js';
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,48}$/;
 const FORBIDDEN_KEYS = /^(target|targets|host|hostname|machine|machineid|computer|device_target)$/i;
@@ -35,13 +36,16 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
   const contract = new Map(cfg.actions.actions.map((a) => [a.name, a]));
   const scriptTier = (args) => cfg.scripts.scripts.find((s) => s.name === args?.name)?.tier ?? 'T3';
 
-  // definition: { name, description, category, tier | tierOf(args), params, handler(args, ctx), alwaysOn?, dryRun?(args) }
+  // definition: { name, description, category, tier | tierOf(args), params, handler(args, ctx), alwaysOn?, dryRun?(args), available?() }
+  // dryRun: what the approval card shows under "What it would do"; it may ask the service what an id stands for, and must change nothing
+  // available: false while the service behind the tool is not connected; it is then not offered to the model (a short list keeps it sharp)
   function register(def) {
     if (!NAME_RE.test(def.name) && !/^browser_[a-z_]+$/.test(def.name)) throw new Error(`bad tool name ${def.name}`);
     internal.set(def.name, def);
   }
 
   const osOf = (target) => machines[target].os;
+  const offerable = (a, os) => a.enabled && !a.system && a.platforms.includes(os) && (!a.internal || (internal.has(a.name) && internal.get(a.name).available?.() !== false));
 
   function lookup(name, target) {
     const os = osOf(target);
@@ -61,7 +65,9 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
   // Tools for one model request. Registry tools are capped; the always-on extras sit on top of the cap.
   function toolDefs(target, { text = '', recent = [], unlocked = new Set(), max = cfg.actions.maxToolsPerRequest } = {}) {
     const os = osOf(target);
-    const regDefs = cfg.actions.actions.filter((a) => a.enabled && !a.system && a.platforms.includes(os) && (!a.internal || internal.has(a.name))).map((a) => ({ ...a }));
+    const scripts = cfg.scripts.scripts.filter((s) => s.platform === os).map((s) => `${s.name} (${s.description ?? ''} Arguments: ${Object.keys(s.params.properties ?? {}).join(', ') || 'none'}.)`).join('; ');
+    const regDefs = cfg.actions.actions.filter((a) => offerable(a, os))
+      .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} Listed now: ${scripts}. args is a JSON object written as text.` } : { ...a }));
     const { tools, categories } = selectTools({ defs: regDefs, text, recent, unlocked, max });
     const wantBrowser = categoryScores(text).browser > 0 || unlocked.has('browser') || recent.some((n) => n.startsWith('browser_'));
     const extras = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && (d.alwaysOn || (d.category === 'browser' && wantBrowser)));
@@ -75,7 +81,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     params: { type: 'object', properties: { category: { type: 'string', maxLength: 40 } }, required: [], additionalProperties: false },
     handler(args, ctx) {
       const os = osOf(ctx.target);
-      const defs = cfg.actions.actions.filter((a) => a.enabled && !a.system && a.platforms.includes(os) && (!a.internal || internal.has(a.name)));
+      const defs = cfg.actions.actions.filter((a) => offerable(a, os));
       const cats = allCategories(defs);
       if (args.category) {
         if (!cats.includes(args.category)) return { error: `unknown category. Available: ${cats.join(', ')}` };
@@ -88,6 +94,11 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
 
   const envelope = (ok, target, name, content, extra = {}) => ({ ok, target, name, content, ...extra });
   const tag = (target) => machines[target].label;
+
+  // A chat whose only outside content is web pages the model opened itself, in a mode the person chose to have everything but T3 run: there the
+  // browser may be used without asking at every click (the browser itself still asks before anything is sent, paid or deleted). Once mail,
+  // files or anything else of the person's was read, or in the other modes, every step on a page asks (docs/security/taint-design.md).
+  const webOnly = (ctx) => ctx.taintWeb === true && (ctx.source ?? 'user') === 'user' && policy.wide?.() === true;
 
   // ---- the call ---------------------------------------------------------------------------------------------------------
   async function invoke(call, ctx) {
@@ -120,9 +131,10 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     tier = def.tierOf ? def.tierOf(args) : def.tier;
     // A chat that has read outside content (ctx.tainted, server/core/taint.js) asks before calls that can carry data out, and the card
     // then shows the arguments whole (brief() clips them, which would hide the data being sent).
-    const taintAsk = ctx.tainted ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [] }) : null;
+    const taintAsk = ctx.tainted ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx) }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
-    const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;
+    // a tool with a preview says in words what it does; the arguments themselves are on the card in full either way
+    const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : def.dryRun ? `${describeCall(call.name, args).doing}.` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;
 
     let how = 'auto';
     if (verdict.mode === 'deny' && !verdict.queueable) return refuse(verdict.reason, 'deny');
@@ -132,8 +144,8 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     }
     if (verdict.mode === 'ask') {
       let dryRun = null;
-      try { dryRun = def.dryRun ? def.dryRun(args) : def.kind === 'agent' ? (await agent.call(target, call.name, args, { dryRun: true, signal: ctx.signal, timeoutMs: 8000 })).data ?? null : null; } catch { /* the preview is a courtesy */ }
-      const answer = await gate.requestApproval({ action: call.name, args, tier, target, source, taskId: ctx.taskId, summary, dryRun });
+      try { dryRun = def.dryRun ? await Promise.race([def.dryRun(args), new Promise((_, no) => { setTimeout(() => no(new Error('no answer in time')), 10_000).unref(); })]).catch((e) => ({ note: `This could not be looked up first: ${clip(e.message, 200)}` })) : def.kind === 'agent' ? (await agent.call(target, call.name, args, { dryRun: true, signal: ctx.signal, timeoutMs: 8000 })).data ?? null : null; } catch { /* the preview is a courtesy */ }
+      const answer = await gate.requestApproval({ action: call.name, args, tier, target, source, taskId: ctx.taskId, summary, why: taintAsk?.reason, dryRun });
       if (!answer.approved) {
         await audit.append({ ...base, action: call.name, args, tier, decision: answer.decision, outcome: 'not_run', reason: answer.reason, durationMs: now() - started }).catch(() => {});
         return envelope(false, target, name, `[${tag(target)}] The user did not approve ${call.name} (${answer.decision}). Do not retry it or look for a way around it.`, { denied: true });
@@ -160,7 +172,9 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
         error = r.error ?? null;
       } else {
         const caps = capabilities(target, ctx);
-        data = await def.handler(args, { ...ctx, caps, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
+        // runsUnasked: whether a T2 step inside a tool (the first typing on a site) runs in this mode, by the same rules as a T2 tool
+        const runsUnasked = (step, t) => policy.decide({ name: step, tier: t, source: ctx.source ?? 'user', job: ctx.job, taintAsk: ctx.tainted ? { reason: 'the chat has read outside content' } : null }).mode === 'auto';
+        data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
         if (data && typeof data === 'object' && data.error && Object.keys(data).length === 1) { ok = false; error = data.error; }
       }
     } catch (e) {
@@ -171,7 +185,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     const durationMs = now() - started;
     await audit.append({ ...base, action: name, args, tier, decision: how, outcome: ok ? 'ok' : `error: ${clip(error, 120)}`, durationMs }).catch(() => {}); // it already ran; the started line is on record
     const label = tag(target);
-    const body = ok ? wrapUntrusted(`${name} result from ${label}`, JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
+    const body = ok ? wrapUntrusted(`${name} result from ${label}`, def.render ? def.render(data ?? null) : JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
     return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs });
   }
 
@@ -181,6 +195,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
       opencode: (method, sub, body, o) => agent.opencode(target, method, sub, body, { signal: ctx.signal, ...o }),
       claude: (method, sub, body, o) => agent.claude(target, method, sub, body, { signal: ctx.signal, ...o }),
       browser: (method, sub, body, o) => agent.browser(target, method, sub, body, { signal: ctx.signal, ...o }),
+      browserStream: (o) => agent.browserStream(target, o),
       events: (onEvent, o) => agent.events(target, onEvent, o),
       // system actions only (git snapshots and changes for tasks, path resolution for the bridge): never offered to the model, no side
       // effect a person would approve. Every other action goes through invoke, with policy, the gate and the audit.
@@ -207,6 +222,8 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
   return {
     invoke, register, toolDefs, runApproved,
     capabilities: (target, ctx) => capabilities(target, ctx),
+    // the person's own terminal (terminals.js), never a tool: the model cannot name it and nothing it writes reaches it
+    terminal: { open: (target, size, o) => agent.terminal(target, size, o), send: (target, term, what, body) => agent.terminalSend(target, term, what, body) },
     info: (target) => agent.info(target),
     health: (target) => agent.health(target),
     has: (name, target) => !!lookup(name, target),

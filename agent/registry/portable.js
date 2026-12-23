@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { action, safePath, writablePath, dirPath, expandHome, spawnTracked, realPathOf } from './common.js';
 import { sendWol } from '../../shared/wol.js';
 import { parseLhm } from '../../shared/lhm.js';
-import { gitSnapshot, gitChanges } from './git.js';
+import { gitSnapshot, gitChanges, projectChanges, projectDiff } from './git.js';
 import { validate } from '../../shared/schema.js';
 
 const GiB = 1024 ** 3;
@@ -252,6 +252,8 @@ export const portable = {
 
   git_snapshot: action({ run: ({ path: p, name }, ctx) => gitSnapshot(p, name, ctx) }),
   git_changes: action({ run: ({ path: p, name }, ctx) => gitChanges(p, name, ctx) }),
+  project_changes: action({ maxResult: 400_000, run: (_a, ctx) => projectChanges(ctx) }),
+  project_diff: action({ maxResult: 400_000, run: ({ file }, ctx) => projectDiff(file, ctx) }),
   // system: the permission bridge asks this machine what the coding agent's paths really are (links, junctions, short names)
   // system: anchors of the other machine's audit chain (F1-5). Appended, never rewritten or removed here.
   audit_anchor: action({ run({ count, hash }, ctx) { fs.mkdirSync(ctx.dataDir, { recursive: true }); fs.appendFileSync(path.join(ctx.dataDir, 'audit-anchors.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), count, hash })}\n`); return { kept: true }; } }),
@@ -274,7 +276,7 @@ export const portable = {
       if (bad.length) throw new Error(`bad script arguments: ${bad.join('; ')}`);
       const env = Object.fromEntries(Object.entries(params).map(([k, v]) => [`JARVIS_ARG_${k.replace(/\W/g, '_').toUpperCase()}`, String(v)]));
       const ext = path.extname(entry.file).toLowerCase();
-      const spec = { '.ps1': ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]], '.sh': ['/bin/sh', [file]], '.js': [process.execPath, [file]], '.applescript': ['osascript', [file]] }[ext];
+      const spec = { '.ps1': ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]], '.sh': ['/bin/sh', [file]], '.js': [process.execPath, [file]], '.py': [ctx.os === 'win32' ? 'python' : 'python3', ['-I', '-X', 'utf8', file]], '.applescript': ['osascript', [file]] }[ext];
       if (!spec) throw new Error(`unsupported script type ${ext}`);
       const r = await ctx.runProgram({ file: spec[0], args: spec[1], env, timeoutMs: 60_000, cwd: ctx.workspaceDir });
       return { exitCode: r.code, stdout: r.stdout.slice(0, 4000), stderr: r.stderr.slice(0, 1000) };

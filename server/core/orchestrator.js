@@ -2,10 +2,10 @@
 // Limits per turn (models.json): 100 model calls and 200 tool calls by default, a runaway guard only, and at most maxCallsPerTool (20) calls
 // of any one tool, whatever its arguments (F5-1: an injected loop that varies its arguments stops there). The target is bound when the turn starts and
 // stays for the whole turn. The user can abort at any time; the conversation never keeps a tool call without a result.
-import { fit, estimateTokens } from './conversations.js';
+import { fit, estimateTokens, NO_VISION } from './conversations.js';
 import { effortNote, DEFAULT_EFFORT } from '../../shared/effort.js';
 import { summarizeResult } from '../../shared/steps.js';
-import { isTainted, markTainted, stateOf, taintOf } from './taint.js';
+import { isTainted, markTainted, stateOf, taintOf, isWebOnly } from './taint.js';
 
 // The same tool with the same arguments three times in one message is a loop, not progress.
 const key = (c) => `${c.name}\u0000${JSON.stringify(c.args)}`;
@@ -27,6 +27,22 @@ export async function reportBack({ orchestrator, conversations, convId, note, wa
   return false;
 }
 
+// Every browser step brings the whole page back. The request to the model keeps the newest version of the last three pages, enough to compare
+// things from different sites; of the others it keeps the first line (where it was). The chat itself keeps them all.
+const PAGE = /^browser_/, BIG = 1200, PAGES = 3;
+const isPage = (m) => m.role === 'tool' && PAGE.test(m.name ?? '') && m.content.length > BIG;
+export function onlyLastPages(messages) {
+  const kept = new Set(), out = [...messages];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (!isPage(m)) continue;
+    const url = /"url":"([^"?#]*)/.exec(m.content)?.[1] ?? '';
+    if (!kept.has(url) && kept.size < PAGES) { kept.add(url); continue; }
+    out[i] = { ...m, content: `${m.content.slice(0, 400).split('\n\n')[0]}\n[The page as it was then is left out.]` };
+  }
+  return out;
+}
+
 export class BusyError extends Error { constructor() { super('This conversation is still answering the last message.'); this.name = 'BusyError'; } }
 
 export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, now = () => new Date() }) {
@@ -35,7 +51,15 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
 
   const budgetFor = (system, tools) => models.contextLength - (models.maxOutputTokens ?? 4096) - estimateTokens({ content: system }) - Math.ceil(JSON.stringify(tools).length / 3.5) - 512;
 
-  async function runTurn({ convId, text, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, resume = false }) {
+  // A message keeps the names of its images and the request gets the files. When the model cannot see now, it is told so.
+  const withImages = (convId, m, sees) => {
+    const urls = sees === false ? [] : m.images.map((name) => conversations.imageUrl(convId, name)).filter(Boolean);
+    const hidden = m.images.length - urls.length;
+    return { ...m, images: urls, content: hidden ? `${m.content}\n\n[${hidden} image(s) attached here cannot be shown to you now.]` : m.content };
+  };
+
+  // images: names of files already saved for this chat (conversations.saveImage)
+  async function runTurn({ convId, text, images, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
     const conv = conversations.ensure(convId);
     if (active.has(conv.id)) throw new BusyError();
     const ctl = new AbortController();
@@ -45,12 +69,16 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
     const emit = (type, payload = {}) => bus.publish(type, { convId: conv.id, target, ...payload });
     let streamed = '';
     try {
+      const sees = images?.length || conv.messages.some((m) => m.images) ? await llm.canSee() : null;
+      // an image the model cannot get is refused before anything is written, never dropped
+      const refusal = !images?.length ? null : sees === false ? NO_VISION : images.some((n) => !conversations.imageUrl(conv.id, n)) ? 'an attached image is not on the server. Attach it again.' : null;
+      if (refusal) { emit('chat.error', { reason: `Not sent: ${refusal}` }); return { ok: false, error: refusal }; }
       if (conv.lastTarget && conv.lastTarget !== target) {
         conversations.append(conv, { role: 'system', content: prompts.switchNotice({ from: conv.lastTarget, to: target, now: now() }), target });
       }
       conv.lastTarget = target;
       // resume: no new user message; the system note already last in the history (a finished background task) is what the model answers
-      if (!resume) conversations.append(conv, { role: 'user', content: text, target });
+      if (!resume) conversations.append(conv, { role: 'user', content: text, target, ...(images?.length ? { images } : {}) });
       if (!resume && !conv.title) { conv.title = text.replace(/\s+/g, ' ').slice(0, 60); conversations.save(conv); emit('chat.title', { title: conv.title }); }
 
       const built = await prompts.build(target, { now: now() });
@@ -76,17 +104,20 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         const lastUser = [...conv.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
         const recent = conv.messages.filter((m) => m.role === 'tool').slice(-8).map((m) => m.name);
         const sel = wrapUp ? { tools: [] } : router.toolDefs(target, { text: `${lastUser}\n${conv.messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n')}`, recent, unlocked: conv.unlocked });
-        const history = fit(conv.messages, budgetFor(system, sel.tools));
+        const history = fit(onlyLastPages(conv.messages), budgetFor(system, sel.tools));
         const lastUserAt = history.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
         if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now())}${effortNote(effort) ? `
 ${effortNote(effort)}` : ''}` }; // request only, never stored
-        const messages = [{ role: 'system', content: system }, ...history];
+        const messages = [{ role: 'system', content: system }, ...history.map((m) => (m.images ? withImages(conv.id, m, sees) : m))];
         streamed = '';
+        if (queue.active() >= (models.concurrency ?? 1)) emit('chat.phase', { phase: 'queued' });
         const res = await queue.run('interactive', (signal) => llm.chat({
-          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, signal,
-          onDelta: (d) => { if (d.content) { streamed += d.content; emit('chat.delta', { text: d.content }); } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
+          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think, signal,
+          onDelta: (d) => { if (d.phase) emit('chat.phase', { phase: d.phase, model: d.model, tool: d.tool }); if (d.content) { streamed += d.content; emit('chat.delta', { text: d.content }); onText?.(streamed, false); } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 
+        ctl.signal.throwIfAborted(); // stop pressed as the reply ended: run none of its tools
+        onText?.(res.content, true);
         turn.requests += 1;
         turn.completionTokens += res.stats.completionTokens ?? 0;
         if (res.stats.tokensPerSec) turn.genSeconds += (res.stats.completionTokens ?? 0) / res.stats.tokensPerSec;
@@ -106,11 +137,13 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
           tool_calls: res.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } })),
         });
         let capped = 0;
+        streamed = ''; // saved with the message above: a stop from here on must not save it twice
         for (const c of res.toolCalls) {
+          ctl.signal.throwIfAborted(); // stopped: the rest of this batch does not run
           let content;
           if (calls >= maxToolCalls) content = 'Skipped: the limit of tool calls for this message was reached.';
           else if ((perTool.get(c.name) ?? 0) >= maxCallsPerTool) { capped += 1; content = `Skipped: ${c.name} already ran ${maxCallsPerTool} times in this message, the most one tool may. Answer from what you have, and say what is left.`; }
-          else if (c.args === null) { malformed += 1; content = `Your arguments for ${c.name} were not a valid JSON object. Send a JSON object that matches the tool's parameters.`; }
+          else if (c.args === null) { malformed += 1; content = `Your arguments for ${c.name} were not a valid JSON object (a long call can arrive cut off). Send it again with a JSON object that matches the tool's parameters${c.name === 'write_file' ? ', saving a long text in shorter parts: the first as it is, every next one with `append` true' : ''}.`; }
           else if (repeated(seen, c) >= 3) content = `You already made this exact ${c.name} call ${seen.get(key(c)) - 1} times in this message. Do not repeat it: try something different, or answer from what you have.`;
           else {
             calls += 1;
@@ -118,15 +151,16 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
             emit('tool.call', { name: c.name, args: c.args });
             // the chat's taint is read fresh for every call (a mail read earlier in this same batch counts), and set by any result that
             // carries someone else's text (server/core/taint.js); it is saved with the chat and lasts as long as the chat
-            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), offered: new Set(sel.names ?? []) });
+            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
             const why = taintOf(c.name, r);
             if (why) conv.taint = markTainted(stateOf(conv), why, now().toISOString());
             const shown = r.ok ? summarizeResult(c.name, r.data, null) : summarizeResult(c.name, null, r.error ?? (r.queued ? 'waiting for your approval' : r.denied ? 'you did not approve this' : 'did not run')); // what the steps row shows; never sent to the model
             emit('tool.result', { name: c.name, ok: r.ok, queued: !!r.queued, denied: !!r.denied, ms: r.durationMs ?? null, summary: shown.summary, detail: shown.detail, taskId: c.name === 'agent_task' ? r.data?.taskId ?? null : null });
             content = r.content;
             // All tool output of one message together stays under a budget, so a long loop cannot grow the prompt without limit.
-            if (turnChars + content.length > turnToolChars()) content = `[${c.name}] The result was left out: this message already brought in ${turnChars} characters of tool output. Use fewer items or a narrower query, or answer from what you have.`;
-            turnChars += content.length;
+            const page = isPage({ role: 'tool', name: c.name, content }); // pages take each other's place in the request (onlyLastPages), so they do not add up
+            if (!page && turnChars + content.length > turnToolChars()) content = `[${c.name}] The result was left out: this message already brought in ${turnChars} characters of tool output. Use fewer items or a narrower query, or answer from what you have.`;
+            if (!page) turnChars += content.length;
           }
           conversations.append(conv, { role: 'tool', tool_call_id: c.id, name: c.name, content, target });
         }
@@ -137,8 +171,9 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
       }
 
       if (truncated) finalText += '\n\n[The reply was cut off by the output limit.]';
-      conversations.append(conv, { role: 'assistant', content: finalText, target });
-      emit('chat.done', { text: finalText, stats: { requests: turn.requests, tools: calls, completionTokens: turn.completionTokens, promptTokens: turn.promptTokens, ttftMs: turn.ttftMs, tokensPerSec: turn.genSeconds ? Number((turn.completionTokens / turn.genSeconds).toFixed(1)) : null, totalMs: Date.now() - turn.startedAt } });
+      const stats = { requests: turn.requests, tools: calls, completionTokens: turn.completionTokens, promptTokens: turn.promptTokens, ttftMs: turn.ttftMs, tokensPerSec: turn.genSeconds ? Number((turn.completionTokens / turn.genSeconds).toFixed(1)) : null, totalMs: Date.now() - turn.startedAt };
+      conversations.append(conv, { role: 'assistant', content: finalText, target, stats }); // the numbers are for the app; fit() keeps them out of the request
+      emit('chat.done', { text: finalText, stats });
       return { ok: true, text: finalText, target };
     } catch (e) {
       const aborted = ctl.signal.aborted || e.name === 'AbortError';

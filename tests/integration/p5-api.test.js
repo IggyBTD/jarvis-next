@@ -71,7 +71,7 @@ test('websocket: hello first, snapshot contents, bad input keeps the connection 
     await waitFor(() => c.messages.filter((m) => m.type === 'error').length >= 4);
     c.send({ type: 'ping', id: 'p1' });
     assert.equal((await c.next((m) => m.type === 'pong')).id, 'p1');
-    c.send(JSON.stringify({ type: 'ping', pad: 'x'.repeat(300_000) }));
+    c.send(JSON.stringify({ type: 'ping', pad: 'x'.repeat(1_100_000) }));
     await new Promise((ok) => c.ws.once('close', ok)); // oversized frames close the socket
   } finally { await t.close(); }
 });
@@ -264,4 +264,18 @@ test('telemetry has no imports from the agent, OpenCode, browser or digest code'
     const text = fs.readFileSync(path.join('server/telemetry', f), 'utf8');
     for (const m of text.matchAll(/from '([^']+)'/g)) assert.ok(!/agent|opencode|browser|digest|router|gate/.test(m[1]), `${f} imports ${m[1]}`);
   }
+});
+
+test('websocket: a message carrying attached files is sent whole; a refused one is answered as that chat\'s error, so the app stops waiting', async () => {
+  const t = await rigApi();
+  try {
+    const c = await openClient(t.api);
+    t.r.model.script({ content: 'read' });
+    c.send({ type: 'chat.send', convId: 'pdfs', text: `read these\n\n<attached-file name="a.pdf">\n${'line of a pdf\n'.repeat(5000)}LAST LINE\n</attached-file>` });
+    await c.next((m) => m.type === 'chat.done' && m.convId === 'pdfs', 5000);
+    assert.match(t.r.model.requests[0].body.messages.at(-1).content, /LAST LINE/);
+    c.send({ type: 'chat.send', convId: 'pdfs', text: 'x'.repeat(300_001) });
+    assert.match((await c.next((m) => m.type === 'chat.error' && m.convId === 'pdfs')).reason, /^Not sent: .*300000/);
+    await c.close();
+  } finally { await t.close(); }
 });

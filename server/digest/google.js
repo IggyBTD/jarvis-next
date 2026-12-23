@@ -1,6 +1,5 @@
-// Read-only Google access for the digest: Gmail (gmail.readonly) and Calendar (calendar.readonly) over the REST APIs, with the
-// OAuth refresh token kept encrypted on disk (AES-256-GCM, key from JARVIS_TOKEN_KEY). JARVIS never sends, labels, trashes or
-// deletes mail. An expired or revoked grant is an AuthError, which the digest shows as a banner instead of an empty digest.
+// Google over its REST APIs, with the OAuth refresh token kept encrypted on disk (AES-256-GCM, key from JARVIS_TOKEN_KEY). The digest
+// below only reads; api() can also send a change, which only account-writes.js asks for, after the router's approval. An expired or revoked grant is an AuthError, which the digest shows as a banner instead of an empty digest.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { writeFileAtomic, readJson } from '../../shared/util.js';
@@ -27,12 +26,14 @@ export function loadToken(file) {
   return JSON.parse(Buffer.concat([d.update(Buffer.from(j.data, 'base64')), d.final()]).toString('utf8'));
 }
 
-const GOOGLE = { token: 'https://oauth2.googleapis.com/token', calendar: 'https://www.googleapis.com/calendar/v3', gmail: 'https://gmail.googleapis.com/gmail/v1', drive: 'https://www.googleapis.com/drive/v3' };
+const GOOGLE = { token: 'https://oauth2.googleapis.com/token', calendar: 'https://www.googleapis.com/calendar/v3', gmail: 'https://gmail.googleapis.com/gmail/v1', drive: 'https://www.googleapis.com/drive/v3',
+  upload: 'https://www.googleapis.com/upload/drive/v3', docs: 'https://docs.googleapis.com/v1', sheets: 'https://sheets.googleapis.com/v4' };
 
 export function createGoogle({ clientFile, tokenFile, fetchImpl = fetch, endpoints = GOOGLE, now = Date.now }) {
-  let access = null;
-  async function accessToken() {
-    if (access && access.exp > now() + 60_000) return access.token;
+  let access = null, asking = null;
+  // several calls at once share one request for a new access token
+  const accessToken = async () => (access && access.exp > now() + 60_000 ? access.token : (asking ??= newToken().finally(() => { asking = null; })));
+  async function newToken() {
     const client = readJson(clientFile);
     const c = client?.installed ?? client?.web;
     let saved;
@@ -47,9 +48,10 @@ export function createGoogle({ clientFile, tokenFile, fetchImpl = fetch, endpoin
     access = { token: j.access_token, exp: now() + (j.expires_in ?? 3600) * 1000 };
     return access.token;
   }
-  // as: 'json' or 'text'. A refusal carries Google's own reason (API not enabled, scope not granted) so the person can act on it.
-  async function api(base, path, as = 'json') {
-    const res = await fetchImpl(`${base}${path}`, { headers: { authorization: `Bearer ${await accessToken()}` } });
+  // as: 'json', 'text' or 'none' (an answer without a body). send: { method, body, type }: an object goes as JSON, text or bytes as they are. A refusal carries Google's own reason (API not enabled, scope not granted) so the person can act on it.
+  async function api(base, path, as = 'json', { method = 'GET', body, type } = {}) {
+    const raw = typeof body === 'string' || Buffer.isBuffer(body);
+    const res = await fetchImpl(`${base}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, ...(body === undefined ? {} : { 'content-type': type ?? 'application/json' }) }, body: body === undefined || raw ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
     if (res.status === 401 || res.status === 403) {
       access = null;
       let why = '';
@@ -57,7 +59,7 @@ export function createGoogle({ clientFile, tokenFile, fetchImpl = fetch, endpoin
       throw new AuthError(`Google refused the request (${res.status}${why ? `: ${why}` : ''})`);
     }
     if (!res.ok) throw Object.assign(new Error(`Google answered ${res.status}`), { status: res.status });
-    return as === 'text' ? res.text() : res.json();
+    return as === 'none' ? null : as === 'text' ? res.text() : res.json();
   }
   return {
     api, endpoints,

@@ -449,5 +449,71 @@ test('thinking follows the effort: the level is always sent, and a thought past 
     assert.match(r.fake.requests[1].body.messages.at(-1).content, /thinking-notes[\s\S]*Write the answer now/);
     assert.match(out.reasoning, /Thinking cut off at the budget/);
     assert.ok(seen.some((d) => d.content));
+    assert.equal(r.fake.requests[1].body.max_tokens, 8192); // the second send has as much room for the answer as the first
+    assert.deepEqual(seen.filter((d) => d.phase).map((d) => d.phase), ['processing', 'cut']); // and the app is told why it waits again
+  } finally { await r.close(); }
+});
+
+test('health says loaded only when LM Studio has it loaded, not because it is downloaded', async () => {
+  const r = await rig({ modelId: 'ternary-bonsai-2.5-27b' });
+  try {
+    let h = await r.llm.health(); // downloaded (it is in /v1/models), but the coder is what is loaded
+    assert.deepEqual([h.modelInstalled, h.modelPresent], [true, false]);
+    await r.llm.chat({ messages: user('q') });
+    assert.equal((await r.llm.health()).modelPresent, true);
+    r.fake.native.loaded.clear(); // ejected in LM Studio
+    assert.equal((await r.llm.health()).modelPresent, false);
+    r.fake.native.off = true; // llama-server: no model list, it serves what it has loaded
+    h = await r.llm.health();
+    assert.equal(h.modelPresent, true);
+    assert.equal((await r.llm.chat({ messages: user('still works') })).content, 'echo: still works');
+  } finally { await r.close(); }
+});
+
+test('a request loads the chosen model first, with the app\'s context, and says so', async () => {
+  const r = await rig({ modelId: 'ternary-bonsai-2.5-27b', contextLength: 65536 });
+  try {
+    const seen = [];
+    const log = () => r.fake.native.log.map((x) => `${x.path.split('/').pop()} ${x.body.model ?? x.body.instance_id} ${x.body.context_length ?? ''}`.trim());
+    await r.llm.chat({ messages: user('q'), onDelta: (d) => d.phase && seen.push(d.phase) });
+    assert.deepEqual(log(), ['unload qwen/qwen3-coder-30b', 'load ternary-bonsai-2.5-27b 65536']);
+    assert.deepEqual(seen, ['loading', 'processing']);
+    // loaded from LM Studio itself with another size: left alone, and the history budget follows it
+    r.fake.native.log.length = 0; seen.length = 0;
+    r.fake.native.loaded.set('ternary-bonsai-2.5-27b', 16384);
+    await r.llm.chat({ messages: user('q'), onDelta: (d) => d.phase && seen.push(d.phase) });
+    assert.deepEqual([log(), seen, r.llm.contextLength], [[], ['processing'], 16384]);
+    // ejected: loaded again with the app's size
+    r.fake.native.loaded.clear();
+    await r.llm.chat({ messages: user('q') });
+    assert.deepEqual(log(), ['load ternary-bonsai-2.5-27b 65536']);
+    assert.equal(r.llm.contextLength, 65536);
+  } finally { await r.close(); }
+});
+
+test('stop during a load ends the reply at once; the next message waits for that same load', async () => {
+  const r = await rig({ modelId: 'ternary-bonsai-2.5-27b' });
+  try {
+    r.fake.native.loadDelayMs = 200;
+    const ctl = new AbortController();
+    await assert.rejects(r.llm.chat({ messages: user('q'), signal: ctl.signal, onDelta: (d) => { if (d.phase === 'loading') ctl.abort(); } }), (e) => e.name === 'AbortError');
+    assert.equal(r.fake.requests.length, 0);
+    await r.llm.chat({ messages: user('again') });
+    assert.equal(r.fake.native.log.filter((x) => x.path.endsWith('/load')).length, 1);
+  } finally { await r.close(); }
+});
+
+test('a cut-off tool call in the history goes out as {}, so the chat keeps working; an HTML error page is shown as its words', async () => {
+  const r = await rig();
+  try {
+    const call = (args) => ({ role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'write_file', arguments: args } }] });
+    for (const [args, sent] of [['{"content":"abc', '{}'], ['[1]', '{}'], ['{"content":"abc"}', '{"content":"abc"}']]) {
+      r.fake.script({ content: 'ok' });
+      await r.llm.chat({ messages: [{ role: 'user', content: 'save' }, call(args), { role: 'tool', tool_call_id: 'c1', content: 'bad' }] });
+      assert.equal(r.fake.requests.at(-1).body.messages[1].tool_calls[0].function.arguments, sent);
+    }
+    const page = '<!DOCTYPE html><html><body><pre>Internal Server Error</pre></body></html>';
+    const html = createLlmClient({ config: r.config, sleepFn: noSleep, fetchImpl: async (url, o) => (String(url).endsWith('/chat/completions') ? new Response(page, { status: 500 }) : fetch(url, o)) });
+    await assert.rejects(html.chat({ messages: [{ role: 'user', content: 'x' }] }), { message: 'model server answered 500: Internal Server Error' });
   } finally { await r.close(); }
 });

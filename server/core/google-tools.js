@@ -1,7 +1,7 @@
 // Model-facing Google tools, read only: Calendar, Gmail and Drive for every account connected on the Accounts page. The
 // definitions (names, parameters, tier) are in config/server/actions.json; this file holds the handlers. Each call goes through
-// the router like any other tool (policy, audit, untrusted wrapping), uses the account's own encrypted refresh token and never
-// writes anything to Google. Without an `account` argument a call covers every connected account.
+// the router like any other tool (policy, audit, untrusted wrapping) and uses the account's own encrypted refresh token. These only
+// read; changes are in account-writes.js. Without an `account` argument a call covers every connected account.
 import { createGoogle, AuthError } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
 
@@ -10,7 +10,7 @@ const b64 = (s) => Buffer.from(s ?? '', 'base64url').toString('utf8');
 const HINT = ' If it keeps happening, remove the account on the Accounts page and connect it again.';
 const DOC = 'application/vnd.google-apps.';
 
-const stripHtml = (h) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, ' ')
+export const stripHtml = (h) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
   .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
 
@@ -41,7 +41,7 @@ const attachments = (payload) => { const out = []; const walk = (p) => { if (p?.
 
 export function registerGoogleTools(router, { accounts, clientFile, create = createGoogle, now = Date.now }) {
   const clients = new Map(); // account id -> client, which keeps that account's short-lived access token
-  const clientFor = (a) => { if (!clients.has(a.id)) clients.set(a.id, create({ clientFile, tokenFile: a.tokenFile })); return clients.get(a.id); };
+  const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile })); return clients.get(k); }; // new rights, new client
   const label = (a) => a.email || a.name;
   const why = (e) => e.message + (e instanceof AuthError ? HINT : '');
 
@@ -72,7 +72,7 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
     throw new Error(errors.join('; '));
   }
 
-  const reg = (name, handler) => router.register({ name, handler });
+  const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
 
   reg('google_calendar_events', ({ account, days = 7 }) => {
     const from = new Date(now());
@@ -80,7 +80,7 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
     return gather(account, async (g, a) => {
       // ponytail: each account's primary calendar only; add calendarList if shared or school calendars are needed
       const j = await g.api(g.endpoints.calendar, `/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=50&timeMin=${q(from.toISOString())}&timeMax=${q(to.toISOString())}`);
-      return (j.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({ account: label(a), start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, allDay: !e.start?.dateTime, title: e.summary ?? '(no title)', location: e.location ?? '' }));
+      return (j.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({ account: label(a), id: e.id, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, allDay: !e.start?.dateTime, title: e.summary ?? '(no title)', location: e.location ?? '' }));
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
 

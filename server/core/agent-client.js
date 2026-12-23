@@ -59,6 +59,21 @@ export function createAgentClient({ machines, tokens, fetchImpl = fetch, sleepFn
     async opencode(id, method, sub, body, o = {}) { return req(id, method, toSidecar('opencode', method, sub, body), { body, ...o }); },
     async claude(id, method, sub, body, o = {}) { return req(id, method, toSidecar('claude', method, sub, body), { body, ...o }); },
     async browser(id, method, sub, body, o = {}) { return req(id, method, toSidecar('browser', method, sub, body), { body, timeoutMs: 60_000, ...o }); },
+    // the browser's live picture: the response itself, read until the signal aborts
+    browserStream: (id, { signal }) => req(id, 'GET', toSidecar('browser', 'GET', '/view_stream'), { raw: true, signal, timeoutMs: 24 * 3600_000 }),
+    // The person's terminal: onLine gets {id}, {data} and {exit} until the shell ends or the signal aborts (which ends the shell).
+    async terminal(id, size, { onLine, signal }) {
+      const res = await req(id, 'POST', '/terminal/open', { body: size, raw: true, signal, timeoutMs: 24 * 3600_000 });
+      if (res.status !== 200) throw new Error(res.status === 404 ? `${machines[id].label}'s helper is older than this app: restart it` : (await res.json().catch(() => null))?.error ?? `agent answered ${res.status}`);
+      const dec = new TextDecoder();
+      let rest = '';
+      for await (const chunk of res.body) {
+        const lines = (rest + dec.decode(chunk, { stream: true })).split('\n');
+        rest = lines.pop();
+        for (const l of lines) onLine(JSON.parse(l));
+      }
+    },
+    terminalSend: (id, term, what, body) => req(id, 'POST', `/terminal/${term}/${what}`, { body, timeoutMs: 10_000 }),
     // Agent event stream (OpenCode permission requests, task events). Reconnects with backoff until the signal aborts.
     async events(id, onEvent, { signal, onState = () => {} } = {}) {
       let delay = 500;

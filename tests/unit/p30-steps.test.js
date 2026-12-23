@@ -1,8 +1,13 @@
 import { test } from 'node:test';
+import { previewLines } from '../../shared/reveal.js';
 import assert from 'node:assert/strict';
 import { summarizeKinds, describeCall, describeAgentTool, summarizeResult, summarizeSaved } from '../../shared/steps.js';
 
 test('describeCall: a sentence while it runs and another once done, from the arguments', () => {
+  assert.equal(describeCall('mail_send', { to: ['ana@x.example'], body: 'x' }).doing, 'Sending an email to ana@x.example');
+  assert.equal(describeCall('mail_send', { to: ['ana@x.example'], draft: true }).did, 'Saved a draft to ana@x.example');
+  assert.equal(describeCall('github_pull_request', { repo: 'o/r', number: 3, do: 'merge' }).doing, 'Merging o/r#3');
+  assert.equal(describeCall('notion_write', {}).doing, 'Changing Notion');
   assert.deepEqual(describeCall('google_gmail_search', { account: 'school', query: 'invoice' }), { doing: 'Searching Gmail (school) for "invoice"', did: 'Searched Gmail (school) for "invoice"' });
   assert.equal(describeCall('browser_navigate', { url: 'https://example.com/docs/page?x=1' }).doing, 'Opening example.com/docs/page');
   assert.equal(describeCall('set_volume', { level: 30 }).did, 'Set the volume to 30%');
@@ -53,4 +58,8 @@ test('summarizeKinds: one line for a stretch of steps, worded with counts like C
   assert.equal(summarizeKinds([{ name: 'read_file' }, { name: 'read_file' }, { name: 'read_file' }]), 'Read 3 files');
   assert.equal(summarizeKinds([{ name: 'agent_task' }, { name: 'frobnicate' }, { name: 'frobnicate', failed: true }]), 'Started the coding agent and used 2 tools, 1 failed');
   assert.equal(summarizeKinds([]), '');
+});
+
+test('the preview on an approval card: plain lines, and a line break inside a text never looks like another entry', () => {
+  assert.equal(previewLines({ dryRun: true, to: 'a@b.co', then: 'sent', event: { title: 'X' }, mails: ['one', 'two'], body: 'Hi\nto: boss@x.example' }), 'to: a@b.co\nthen: sent\nevent:\n  title: X\nmails:\n  one\n  two\nbody:\n  Hi\n  to: boss@x.example');
 });

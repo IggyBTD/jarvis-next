@@ -277,6 +277,10 @@
       "parameters": {
         "type": "object",
         "properties": {
+          "title": {
+            "type": "string",
+            "description": "One short sentence: what you are about to do. The same every time."
+          },
           "tasks": {
             "type": "array",
             "description": "The full list, in order. Each item: {\"text\": \"what to do\", \"status\": \"todo|doing|done\"}.",

@@ -61,7 +61,7 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     if (conv) conv.taint = markTainted(stateOf(conv), 'agent task note', t.endedAt);
     if (conv && t.direct) {
       // a Code-page message answered by Claude Code: its result is the assistant's reply
-      const text = state === 'done' ? (t.summary ?? '(no reply)') : `Claude Code ${state === 'aborted' ? 'was stopped' : 'did not finish'}${error ? `: ${error}` : ''}`;
+      const text = state === 'done' ? (t.summary ?? '(no reply)') : state === 'aborted' && t.summary ? `${t.summary}\n\n(Stopped.)` : `Claude Code ${state === 'aborted' ? 'was stopped' : 'did not finish'}${error ? `: ${error}` : ''}`;
       conversations.append(conv, { role: 'assistant', content: text, target: t.target, origin: 'claude-code' }); // shown as written; the local model gets it wrapped (conversations.js fit)
       bus.publish('chat.delta', { convId: t.convId, target: t.target, text });
       bus.publish('chat.done', { convId: t.convId, target: t.target, text, stats: { requests: 1, tools: 0 } });
@@ -149,6 +149,8 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
       next(t.target);
       return { taskId: t.id, state: t.state, note: t.state === 'queued' ? `Another task is running on ${t.target}; this one starts when it ends.` : 'Started. A summary is added to the conversation when it finishes.' };
     },
+    // Stop in a chat also stops the coding run that is that chat's reply (a Code-page message).
+    abortConv: (convId) => Promise.all(tasks.filter((t) => t.direct && t.convId === convId && ACTIVE.has(t.state)).map((t) => abort(t.id))),
     abort, list: () => tasks.slice(-20).map(view), get: byId,
     bySession: (machine, sessionID) => tasks.find((t) => t.target === machine && t.sessionID === sessionID && ACTIVE.has(t.state)),
     onClaudeEvent(machine, ev) {

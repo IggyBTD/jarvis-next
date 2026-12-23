@@ -36,7 +36,7 @@ export function createGate({ audit, bus, clientCount, dataDir, timeoutMs = 120_0
   }
 
   return {
-    // request: { action, args, tier, target, source, taskId?, summary?, screenshot?, dryRun?, queueable? }
+    // request: { action, args, tier, target, source, taskId?, summary?, why?, screenshot?, dryRun?, queueable? }
     requestApproval(input) {
       const request = { ...input, id: input.id ?? newId('g-'), expiresAt: now() + (input.timeoutMs ?? timeoutMs) };
       const unattended = request.source === 'scheduled' || clientCount() === 0;
@@ -61,7 +61,8 @@ export function createGate({ audit, bus, clientCount, dataDir, timeoutMs = 120_0
           input.signal.addEventListener('abort', () => finish(request.id, 'deny', null, 'cancelled'), { once: true });
         }
         // the person is asked only once the log holds the question: a request that cannot be written down is denied (F1-5)
-        audit.append({ component: 'gate', target: request.target, source: request.source, action: request.action, args: request.args, tier: request.tier, decision: 'asked', outcome: 'pending', reason: request.summary, taskId: request.taskId, id: request.id })
+        // The summary is for the card: it repeats the arguments, the text of a mail among them. The log has them in args, with the private ones taken out.
+        audit.append({ component: 'gate', target: request.target, source: request.source, action: request.action, args: request.args, tier: request.tier, decision: 'asked', outcome: 'pending', reason: Object.keys(request.args ?? {}).length ? request.why : request.summary, taskId: request.taskId, id: request.id })
           .then(() => { if (waiting.has(request.id)) bus.publish('gate.request', { request: view(request) }); }, () => finish(request.id, 'deny', null, 'the audit log could not be written, so this was not asked'));
       });
     },

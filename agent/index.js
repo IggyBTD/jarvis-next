@@ -1,6 +1,6 @@
 // The agent: runs on every machine, executes registry actions and hosts the OpenCode and browser sidecars. Only the JARVIS
 // server may call it: bearer token of this machine, caller address on the allowlist, no browser Origin, rate limit on failures.
-//   GET /health  GET /info  GET /actions  POST /action/:name {args, dryRun}  GET /events (SSE)  /opencode/*  /browser/*
+//   GET /health  GET /info  GET /actions  POST /action/:name {args, dryRun}  GET /events (SSE)  /opencode/*  /browser/*  /terminal/*
 // Start: node agent/index.js [--machine pc|mac]   (default: the machine whose os matches this computer)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -9,6 +9,8 @@ import { loadConfig, tokenPath, dataPath } from '../server/core/config.js';
 import { createAuth, loadTokens, createLimiter } from '../server/core/auth.js';
 import { createRegistry } from './registry/mod.js';
 import { getInfo } from './info.js';
+import { createTerminals } from './terminal.js';
+import { projectRoot } from './registry/git.js';
 import { ipAllowed, isLoopback, resolveBind, agentCallers } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
 import { checkProxy, isReplyRoute, replyBodyOk } from '../shared/proxy-routes.js';
@@ -29,7 +31,7 @@ const send = (res, status, obj) => { if (!res.headersSent) res.writeHead(status,
 /**
  * sidecars: { opencode?, browser? } each { status(), proxy(req, res, subpath), events? (EventEmitter emitting 'event') }.
  */
-export function createAgent({ cfg, machineId, registry, sidecars = {}, tokens, log = () => {}, version = '1' }) {
+export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals = createTerminals({ cwd: () => projectRoot(registry.ctx) }), tokens, log = () => {}, version = '1' }) {
   const machine = cfg.machines.machines[machineId];
   // the PC's tailnet address only (or loopback for the PC's own agent); never a private range, whatever an older config lists
   const callers = agentCallers(machine, cfg.machines.server?.url);
@@ -75,6 +77,10 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, tokens, l
         res.on('close', () => { clearInterval(beat); sseClients.delete(res); });
         return undefined;
       }
+      // the person's terminals (terminal.js): one streamed answer per shell
+      if (req.method === 'POST' && p === '/terminal/open') { await terminals.open(res, await readJson(req)); return undefined; }
+      const term = p.match(/^\/terminal\/([0-9a-f]{16})\/(input|resize)$/);
+      if (req.method === 'POST' && term) { const b = await readJson(req); return send(res, (term[2] === 'input' ? terminals.input(term[1], b.data) : terminals.resize(term[1], b)) ? 200 : 404, {}); }
       // Sidecars: the raw address (never decoded) must be one of the server's own routes with its method (shared/proxy-routes.js), and
       // a permission answer may only be once or reject.
       const side = String(req.url ?? '').match(/^\/(opencode|browser|claude)(\/[^]*)?$/);
@@ -102,7 +108,7 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, tokens, l
   return {
     server,
     listen: (port, host) => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => resolve(server.address())); }),
-    close: () => new Promise((resolve) => { for (const r of sseClients) r.end(); registry.stopBackground(); server.closeAllConnections?.(); server.close(resolve); }),
+    close: () => new Promise((resolve) => { for (const r of sseClients) r.end(); terminals.closeAll(); registry.stopBackground(); server.closeAllConnections?.(); server.close(resolve); }),
   };
 }
 

@@ -18,7 +18,7 @@ test('saved chats: list shows only chats with a message, open returns the spoken
       const list = (await request(url, { headers: h })).json.conversations;
       assert.deepEqual(list.map((c) => c.id), ['c-one']);
       const open = (await request(`${url}/c-one`, { headers: h })).json;
-      assert.deepEqual(open.messages.map((m) => m.role), ['user', 'assistant']);
+      assert.deepEqual(open.messages.map((m) => [m.role, m.content]), [['user', 'hello'], ['tool', ''], ['assistant', open.messages[2].content]]); // a step comes as a short account (result), never as its raw output
       await request(`${url}/c-one`, { method: 'PATCH', headers: h, body: { title: 'My name', pinned: true } });
       const after = (await request(url, { headers: h })).json.conversations[0];
       assert.equal(after.title, 'My name'); assert.equal(after.pinned, true);

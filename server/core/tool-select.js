@@ -18,10 +18,16 @@ const KEYWORDS = {
   dev: ['git', 'docker', 'terminal', 'editor', 'vscode', 'repo', 'repository', 'commit', 'branch', 'diff', 'repositorio', 'dépôt'],
   maintenance: ['update', 'updates', 'upgrade', 'backup', 'restore point', 'defender', 'antivirus', 'actualizar', 'actualización', 'copia de seguridad', 'mise à jour', 'sauvegarde'],
   mac: ['shortcut', 'applescript', 'spotlight', 'atajo', 'raccourci'],
-  browser: ['web', 'website', 'browse', 'browser', 'google', 'search online', 'look up', 'http', 'https', 'page', 'navegador', 'sitio', 'página', 'busca en internet', 'navigateur', 'cherche sur internet'],
+  browser: ['web', 'website', 'browse', 'browser', 'google', 'search online', 'look up', 'http', 'https', 'page', 'navegador', 'sitio', 'página', 'busca en internet', 'navigateur', 'cherche sur internet', 'online', 'internet', 'www', '.com', '.org', '.net', 'youtube', 'news', 'weather', 'price', 'latest', 'book a', 'sign up', 'noticias', 'el tiempo', 'precio', 'actualités', 'météo', 'prix'],
   scripts: ['script'],
-  google: ['gmail', 'email', 'mail', 'inbox', 'unread', 'calendar', 'event', 'meeting', 'appointment', 'agenda', 'upcoming', 'coming up', 'google drive', 'drive', 'outlook', 'onedrive', 'microsoft', 'school', 'google doc', 'google sheet', 'correo', 'calendario', 'reunión', 'reunion', 'cita', 'courriel', 'courrier', 'calendrier', 'réunion', 'rendez-vous'],
+  github: ['github', 'pull request', 'pr', 'issue', 'repo', 'repository', 'repositories', 'repositorio', 'dépôt'],
+  notion: ['notion', 'my notes', 'mis notas', 'mes notes'],
+  google: ['gmail', 'email', 'mail', 'inbox', 'unread', 'calendar', 'event', 'meeting', 'appointment', 'agenda', 'upcoming', 'coming up', 'google drive', 'drive', 'outlook', 'onedrive', 'microsoft', 'icloud', 'apple mail', 'apple calendar', 'school', 'google doc', 'google sheet', 'correo', 'calendario', 'reunión', 'reunion', 'cita', 'reply', 'invite', 'invitation', 'invitación', 'borrador', 'brouillon', 'courriel', 'courrier', 'calendrier', 'réunion', 'rendez-vous'],
 };
+// The tools of connected accounts come in larger families (read and change, for each service), and only when the chat is about them: they
+// may go this far over the cap, so asking about mail does not lose the tool that answers it. Machine tools keep to the cap itself.
+const ACCOUNTS = new Set(['google', 'github', 'notion']);
+const ACCOUNT_ROOM = 12;
 const DEFAULT_ORDER = ['system', 'apps', 'audio', 'power', 'time', 'workspaces', 'performance', 'scripts'];
 
 const re = (kw) => new RegExp(`(?<![\\p{L}\\p{N}])${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}(?:s|es)?(?![\\p{L}\\p{N}])`, 'iu');
@@ -40,7 +46,7 @@ export function selectTools({ defs, text, recent = [], unlocked = new Set(), max
   const order = [...new Set([...ranked, ...unlocked, ...(ranked.length || (!recent.length && !unlocked.size) ? [] : DEFAULT_ORDER)])].filter((c) => present.includes(c));
   const used = new Set(recent);
   const picked = [];
-  const add = (d) => { if (picked.length < max && !picked.includes(d)) picked.push(d); };
+  const add = (d) => { if (picked.length < max + (ACCOUNTS.has(d.category) ? ACCOUNT_ROOM : 0) && !picked.includes(d)) picked.push(d); };
   defs.filter((d) => used.has(d.name) && order.includes(d.category)).forEach(add);
   for (const cat of order) defs.filter((d) => d.category === cat).forEach(add);
   return { tools: picked, categories: order };

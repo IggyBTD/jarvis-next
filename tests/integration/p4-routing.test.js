@@ -279,7 +279,8 @@ test('orchestrator: tool call then answer; the model sees the system prompt, a t
     assert.match(toolMsg.content, /^\[PC\] get_volume finished/);
     assert.equal(second.messages.at(-2).tool_calls[0].function.name, 'get_volume');
     const types = r.events.filter((e) => e.convId === 'c1' && e.type !== 'chat.state').map((e) => e.type); // chat.state (running / not running) is for the chat list
-    assert.deepEqual(types.filter((t, i) => types.indexOf(t) === i), ['chat.title', 'tool.call', 'tool.result', 'chat.delta', 'chat.done']);
+    assert.deepEqual(types.filter((t, i) => types.indexOf(t) === i), ['chat.title', 'chat.phase', 'tool.call', 'tool.result', 'chat.delta', 'chat.done']);
+    assert.ok(r.events.some((e) => e.type === 'chat.phase' && e.phase === 'writing' && e.tool === 'get_volume'));
     const conv = r.conversations.get('c1');
     assert.deepEqual(conv.messages.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant']);
     assert.ok(conv.messages.every((m) => m.target === 'pc'));
@@ -368,6 +369,33 @@ test('orchestrator: tool output of one message stays under the turn budget; late
     const tool = r.conversations.get('b2').messages.find((m) => m.role === 'tool').content;
     assert.match(tool, /result was left out/);
     assert.doesNotMatch(tool, /<untrusted/);
+  } finally { await r.close(); }
+});
+
+test('orchestrator: stop during a batch of tool calls runs none of the rest', async () => {
+  const r = await makeRig();
+  try {
+    r.model.script({ toolCalls: [{ name: 'get_volume', arguments: {} }, { name: 'get_volume', arguments: { again: 1 } }] });
+    r.pc.result('get_volume', () => ({ ok: true, data: { volumePercent: 30 }, durationMs: 1 }));
+    r.bus.subscribe((m) => { if (m.type === 'tool.call') r.orchestrator.abort('c8'); });
+    const out = await r.orchestrator.runTurn({ convId: 'c8', text: 'volume twice' });
+    assert.equal(out.error, 'aborted');
+    assert.equal(r.events.filter((e) => e.type === 'tool.call').length, 1);
+    assert.equal(r.conversations.get('c8').messages.filter((m) => m.role === 'tool').length, 2); // both calls still have a result
+  } finally { await r.close(); }
+});
+
+test('orchestrator: a message that has to wait for the model says so', async () => {
+  const r = await makeRig();
+  try {
+    r.model.script({ content: 'first '.repeat(40), delayMs: 5 }, { content: 'second' });
+    const first = r.orchestrator.runTurn({ convId: 'q1', text: 'one' });
+    await waitFor(() => r.queue.active() === 1);
+    await r.orchestrator.runTurn({ convId: 'q2', text: 'two' });
+    await first;
+    const phases = (id) => r.events.filter((e) => e.type === 'chat.phase' && e.convId === id).map((e) => e.phase);
+    assert.equal(phases('q2')[0], 'queued');
+    assert.ok(!phases('q1').includes('queued'));
   } finally { await r.close(); }
 });
 

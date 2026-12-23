@@ -1,8 +1,10 @@
 // HTTP side of the server. Every route needs a bearer token (UI, machine or model token, per route); /v1 is the authenticated
 // OpenAI-compatible proxy for OpenCode. Browser pages may call the REST routes only from the configured origins.
 import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import path from 'node:path';
 import { ipAllowed, callerIp } from '../../shared/net.js';
+import { NO_VISION, MAX_IMAGE_BYTES } from '../core/conversations.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.map': 'application/json' };
 
@@ -48,9 +50,10 @@ export function createHealth({ llm, queue, router, machines, contextLength = nul
   };
 }
 
-const readBody = (req) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > 20_000) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => { try { resolve(c.length ? JSON.parse(Buffer.concat(c).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('body must be JSON'), { status: 400 })); } }); req.on('error', reject); });
+const readBytes = (req, max) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > max) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
+const readBody = async (req) => { const b = await readBytes(req, 20_000); try { return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { throw Object.assign(new Error('body must be JSON'), { status: 400 }); } };
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, buildState, promptInfo = null, setPersonal = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -95,7 +98,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       // model menu and the device list; admin (settings plus the desktop on the PC or the PIN) for the trusted project folder.
       const may = (what, opts = {}) => (devices ? devices.can(verdict.principal, what, { ip, ...opts }) : { ok: true });
       const refused = (r) => json(res, 403, { error: r.reason || 'this device may not do that' }, cors);
-      const settingsRoute = /^\/api\/(audit|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal';
+      const settingsRoute = /^\/api\/(audit|project\/|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal';
       const scope = may(settingsRoute ? 'settings' : 'chat');
       if (!scope.ok) return refused(scope);
       if (devices && p.startsWith('/api/devices/') && req.method === 'POST') {
@@ -123,6 +126,9 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       }
       if (environment && p === '/api/environment' && req.method === 'GET') return json(res, 200, await environment(), cors);
       if (setProject && p === '/api/project' && req.method === 'POST') { try { const b = await readBody(req); const ok = may('admin', { pin: b.pin }); if (!ok.ok) return refused(ok); return json(res, 200, setProject(b.folder), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      // the panel's Changes and Files tabs: the project folder, read only
+      const proj = project && req.method === 'GET' && p.match(/^\/api\/project\/(changes|diff|list|file)$/);
+      if (proj) { try { return json(res, 200, await project[proj[1]](url.searchParams.get('path') ?? ''), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } }
       if (req.method === 'GET' && p === '/api/audit') return json(res, 200, { entries: audit.tail(Math.min(200, Number(url.searchParams.get('n')) || 50)), verify: url.searchParams.get('verify') === '1' ? audit.verify() : undefined }, cors);
       if (osint && p === '/api/osint/aircraft' && req.method === 'GET') { const q = url.searchParams; return json(res, 200, await osint.aircraft({ force: q.get('force') === '1', since: q.get('since') ?? 0, mine: q.get('watch') !== '0' }), cors); }
       if (osint && p === '/api/osint/watch' && req.method === 'GET') return json(res, 200, osint.watch(), cors);
@@ -138,16 +144,35 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         return res.end(s.jpeg);
       }
       if (latex && p === '/api/latex' && req.method === 'POST') { try { return json(res, 200, await latex(String((await readBody(req)).text ?? '').slice(0, 500)), cors); } catch (e) { return json(res, e.status ?? 502, { error: 'the model could not be reached' }, cors); } }
-      const prov = p.match(/^\/api\/accounts\/(google|microsoft)(\/start|\/complete|\/([0-9a-f]{10}))?$/);
-      const acc = prov && (prov[1] === 'google' ? accounts : msAccounts);
-      if (acc && !prov[2] && req.method === 'GET') return json(res, 200, { accounts: acc.list() }, cors);
-      if (acc && prov[2] === '/start' && req.method === 'POST') { try { return json(res, 200, await acc.start(await readBody(req)), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
-      if (acc && prov[2] === '/complete' && req.method === 'POST') { try { return json(res, 200, await acc.complete((await readBody(req)).url), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      const prov = p.match(/^\/api\/accounts\/(google|microsoft|github|notion|apple)(\/start|\/complete|\/connect|\/([0-9a-f]{10}))?$/);
+      const acc = prov && { google: accounts, microsoft: msAccounts, github: tokenAccounts.github, notion: tokenAccounts.notion, apple: tokenAccounts.apple }[prov[1]];
+      if (acc && !prov[2] && req.method === 'GET') { if (url.searchParams.get('check') === '1') await acc.verify(); return json(res, 200, { accounts: acc.list(), setup: acc.setup() }, cors); }
+      // a token made on the service's own site (GitHub, Notion, Apple): checked with the service, kept encrypted, never sent back
+      if (acc?.connect && prov[2] === '/connect' && req.method === 'POST') { try { return json(res, 200, await acc.connect(await readBody(req)), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      if (acc?.start && prov[2] === '/start' && req.method === 'POST') { try { return json(res, 200, await acc.start(await readBody(req)), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      if (acc?.complete && prov[2] === '/complete' && req.method === 'POST') { try { return json(res, 200, await acc.complete((await readBody(req)).url), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
       if (acc && prov[3] && req.method === 'DELETE') return json(res, 200, { removed: await acc.remove(prov[3]) }, cors);
-      if (browserView && p === '/api/browser/do'&& req.method === 'POST') return json(res, 200, await browserView.act(await readBody(req)), cors);
+      if (browserView?.site && p === '/api/browser/site' && req.method === 'GET') return json(res, 200, await browserView.site(url.searchParams.get('have')), cors);
+      if (browserView?.stream && p === '/api/browser/stream' && req.method === 'GET') {
+        const gone = new AbortController();
+        res.on('close', () => gone.abort());
+        let body;
+        try { body = await browserView.stream(gone.signal); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); }
+        res.writeHead(200, { ...cors, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        Readable.fromWeb(body).on('error', () => res.end()).pipe(res);
+        return undefined;
+      }
+      if (browserView && p === '/api/browser/do' && req.method === 'POST') { try { return json(res, 200, await browserView.act(JSON.parse((await readBytes(req, 36_000_000)).toString('utf8') || '{}')), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } } // up to 25 MB of files for a page that asks for one
       if (projects && p === '/api/projects') {
         if (req.method === 'GET') return json(res, 200, { projects: projects.list() }, cors);
         if (req.method === 'PUT') { try { return json(res, 200, { projects: projects.set((await readBody(req)).projects) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      }
+      // An attached image travels on its own, as its bytes: far over the WebSocket frame limit. chat.send then names it.
+      const img = p.match(/^\/api\/conversations\/([\w-]{1,64})\/images$/);
+      if (img && req.method === 'POST') {
+        if ((await models?.canSee?.()) === false) return json(res, 409, { error: NO_VISION }, cors);
+        if (Number(req.headers['content-length']) > MAX_IMAGE_BYTES) return json(res, 413, { error: 'The image is over 10 MB.' }, cors);
+        try { return json(res, 200, { id: conversations.saveImage(img[1], await readBytes(req, MAX_IMAGE_BYTES)) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); }
       }
       if (req.method === 'GET' && p === '/api/conversations') return json(res, 200, { conversations: conversations.list() }, cors);
       const one = p.match(/^\/api\/conversations\/([\w-]{1,64})$/);
@@ -158,6 +183,8 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         if (req.method === 'PATCH') { conversations.patch(c.id, await readBody(req)); return json(res, 200, { ok: true }, cors); }
         if (req.method === 'DELETE') { conversations.remove(c.id); return json(res, 200, { ok: true }, cors); }
       }
+      // the greeting's facts from the calendars (server/core/day-facts.js): facts only, never the events
+      if (day && req.method === 'GET' && p === '/api/day') return json(res, 200, { facts: await day() }, cors);
       if (req.method === 'GET' && p === '/api/digest') {
         const date = url.searchParams.get('date');
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res, 400, { error: 'date must be YYYY-MM-DD' }, cors);

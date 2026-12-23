@@ -81,7 +81,7 @@ test('unknown tools taint, and ask when they carry text', () => {
 
 test('what taints: everything from outside, failures too; not a call that never ran', () => {
   for (const n of ['google_gmail_search', 'google_drive_read', 'microsoft_mail_read', 'microsoft_onedrive_search', 'browser_navigate', 'browser_read', 'browser_screenshot',
-    'agent_task', 'run_user_script', 'read_file', 'list_dir', 'search_files', 'git_diff', 'get_clipboard', 'list_windows', 'list_wifi']) {
+    'apple_mail_read', 'github_read_issue', 'notion_read', 'agent_task', 'run_user_script', 'read_file', 'list_dir', 'search_files', 'git_diff', 'get_clipboard', 'list_windows', 'list_wifi']) {
     assert.ok(taintOf(n, { ok: true }), `${n} taints`);
   }
   assert.equal(taintOf('browser_navigate', { ok: false, error: 'text from a page' }), 'browser_navigate error');
@@ -98,8 +98,8 @@ test('every clean or quiet name is a real action, so a typo cannot hide', () => 
   }
   // the complete list of actions that may carry text unasked in a tainted chat; every other action in actions.json asks
   const quiet = [...names].filter((n) => askWhenTainted(n, { x: 'text' }) === null);
-  assert.deepEqual(quiet.sort(), ['file_info', 'find_duplicates', 'focus_app', 'git_diff', 'git_status', 'google_calendar_events', 'google_drive_read', 'google_drive_search', 'google_gmail_read',
-    'google_gmail_search', 'list_dir', 'microsoft_calendar_events', 'microsoft_mail_read', 'microsoft_mail_search', 'microsoft_onedrive_search', 'open_app', 'open_workspace', 'read_file',
+  assert.deepEqual(quiet.sort(), ['apple_calendar_events', 'apple_mail_read', 'apple_mail_search', 'file_info', 'find_duplicates', 'focus_app', 'git_diff', 'git_status', 'github_read_file', 'github_read_issue', 'github_repos', 'github_search', 'google_calendar_events', 'google_drive_read', 'google_drive_search', 'google_gmail_read',
+    'google_gmail_search', 'list_dir', 'microsoft_calendar_events', 'microsoft_mail_read', 'microsoft_mail_search', 'microsoft_onedrive_search', 'notion_read', 'notion_search', 'open_app', 'open_workspace', 'read_file',
     'search_files', 'set_audio_output', 'spotlight_search']);
 });
 

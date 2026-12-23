@@ -12,8 +12,11 @@ const SNAP_NAME = /^[\w.-]{1,64}$/;
 export const dangerousKeys = (keys) => keys.filter((k) => DANGEROUS.test(k.trim()));
 
 // Validates the repository and returns a runner with every safety flag applied.
-async function gitContext(rawPath, ctx) {
-  const repo = dirPath(rawPath ?? ctx.workspaceDir, ctx);
+const gitContext = (rawPath, ctx) => openRepo(dirPath(rawPath ?? ctx.workspaceDir, ctx), ctx);
+// overridden: settings the -c flags below replace on every call, so what the repository says about them never counts. Only the panel's own
+// read-only calls on the project the person picked accept a repository that has them; for the model's calls any of the list is a refusal.
+const OVERRIDDEN = /^core\.(fsmonitor|hookspath|pager)$/i;
+async function openRepo(repo, ctx, { overridden = null } = {}) {
   const dotgit = path.join(repo, '.git');
   if (!fs.existsSync(dotgit) || !fs.statSync(dotgit).isDirectory()) throw new Error('not the root of a git repository (a .git folder is required)');
   const nul = ctx.os === 'win32' ? 'NUL' : '/dev/null';
@@ -23,7 +26,7 @@ async function gitContext(rawPath, ctx) {
 
   const cfg = await git(['config', '--local', '--list', '--name-only']);
   if (cfg.code !== 0) throw new Error(`cannot read the repository config: ${cfg.stderr.trim().slice(0, 200)}`);
-  const bad = dangerousKeys(cfg.stdout.split('\n').filter(Boolean));
+  const bad = dangerousKeys(cfg.stdout.split('\n').filter(Boolean)).filter((k) => !overridden?.test(k.trim()));
   if (bad.length) throw new Error(`refusing: this repository's config can start programs (${bad.slice(0, 4).join(', ')})`);
   return { repo, git };
 }
@@ -61,4 +64,41 @@ export async function gitChanges(rawPath, name, ctx) {
     ...fresh.stdout.split('\n').filter(Boolean).map((p) => ({ status: 'A', path: p })),
   ];
   return { repo, files: files.slice(0, 200), total: files.length };
+}
+
+// ---- the panel's Changes tab: what differs from the last commit in the project folder ------------------------------------------------------
+// The project may lie outside the folders in files.json, so its place never comes from the caller: this machine reads it from its own
+// data/project.json (the person picks it on the PC), else the working folder when it is a repository, else the folder JARVIS runs from.
+const isRepo = (p) => { try { return fs.statSync(path.join(p, '.git')).isDirectory(); } catch { return false; } };
+export function projectRoot(ctx) {
+  try { const f = JSON.parse(fs.readFileSync(path.join(ctx.dataDir, 'project.json'), 'utf8')).folder; if (typeof f === 'string' && fs.statSync(f).isDirectory()) return fs.realpathSync.native(f); } catch { /* none picked */ }
+  return isRepo(ctx.workspaceDir) || !ctx.jarvisDir ? ctx.workspaceDir : ctx.jarvisDir;
+}
+const plainGit = async (ctx) => { const c = await openRepo(projectRoot(ctx), ctx, { overridden: OVERRIDDEN }); return { ...c, git: (args) => c.git(ctx.os === 'win32' ? ['-c', 'core.autocrlf=input', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', ...args] : ['-c', 'core.quotepath=off', ...args]) }; }; // Windows line ends are not a change
+const base = async (git) => ((await git(['rev-parse', '--verify', 'HEAD'])).code === 0 ? 'HEAD' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904'); // no commit yet: against the empty tree
+const linesOf = (repo, f) => { try { const p = path.join(repo, f); const s = fs.lstatSync(p); if (!s.isFile() || s.size > 1024 * 1024) return null; const b = fs.readFileSync(p); if (b.subarray(0, 8000).includes(0)) return null; const t = b.toString('utf8'); return t ? t.split('\n').length - (t.endsWith('\n') ? 1 : 0) : 0; } catch { return null; } };
+async function changedList({ repo, git }) {
+  const from = await base(git);
+  const [stat, names, fresh] = [await git(['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', '-z', from]), await git(['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-status', '-z', from]), await git(['ls-files', '--others', '--exclude-standard', '-z'])];
+  if (stat.code !== 0) throw new Error(stat.stderr.trim().slice(0, 200) || 'git could not list the changes');
+  const kind = new Map(); const n = names.stdout.split('\0'); for (let i = 0; i + 1 < n.length; i += 2) kind.set(n[i + 1], n[i][0]);
+  const files = stat.stdout.split('\0').filter(Boolean).map((l) => { const [a, d, ...p] = l.split('\t'); const f = p.join('\t'); return { path: f, status: kind.get(f) ?? 'M', added: a === '-' ? null : Number(a), removed: d === '-' ? null : Number(d) }; });
+  for (const f of fresh.stdout.split('\0').filter(Boolean)) files.push({ path: f, status: 'A', fresh: true, added: files.length < 2000 ? linesOf(repo, f) : null, removed: 0 });
+  return { from, files: files.sort((x, y) => x.path.localeCompare(y.path)) };
+}
+export async function projectChanges(ctx) {
+  const c = await plainGit(ctx);
+  const { files } = await changedList(c);
+  const sum = (k) => files.reduce((t, f) => t + (f[k] ?? 0), 0);
+  return { repo: c.repo, added: sum('added'), removed: sum('removed'), total: files.length, files: files.slice(0, 400) };
+}
+export async function projectDiff(file, ctx) {
+  const c = await plainGit(ctx);
+  const { from, files } = await changedList(c);
+  const f = files.find((x) => x.path === file); // only a file git itself lists as changed: nothing ignored (logins, .env) and nothing outside
+  if (!f) throw new Error('that file has no changes');
+  const flags = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-color'];
+  const r = f.fresh ? await c.git([...flags, '--no-index', '--', ctx.os === 'win32' ? 'NUL' : '/dev/null', file]) : await c.git([...flags, from, '--', `:(literal)${file}`]);
+  if (r.code > 1) throw new Error(r.stderr.trim().slice(0, 200) || 'git could not show the change');
+  return { path: file, diff: clipText(r.stdout, 60_000) };
 }

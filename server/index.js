@@ -31,19 +31,31 @@ import { registerBrowserTools } from './core/browser-tools.js';
 import { registerGoogleTools } from './core/google-tools.js';
 import { createReminders, registerTimeTools } from './core/reminders.js';
 import { createMemory, registerMemoryTools } from './core/memory.js';
+import { registerTaskList } from './core/task-list.js';
 import { createScheduler } from './core/scheduler.js';
 import { createTelemetry, createLhmProvider, createMacProvider, createPcProvider } from './telemetry/index.js';
 import { summarize } from './telemetry/summary.js';
 import { createGoogle } from './digest/google.js';
 import { createGoogleAccounts } from './accounts/google-accounts.js';
 import { createMicrosoftAccounts } from './accounts/microsoft-accounts.js';
-import { registerMicrosoftTools } from './core/microsoft-tools.js';
+import { createTokenAccounts } from './accounts/token-accounts.js';
+import { registerGithubTools, registerGithubWrites, checkGithub, tidyGithub } from './core/github-tools.js';
+import { registerNotionTools, registerNotionWrites, checkNotion, tidyNotion } from './core/notion-tools.js';
+import { registerAppleTools, appleLogin, checkApple, tidyApple } from './core/apple-tools.js';
+import { registerAccountWrites } from './core/account-writes.js';
+import * as googleWrites from './core/writes/google.js';
+import * as microsoftWrites from './core/writes/microsoft.js';
+import * as appleWrites from './core/writes/apple.js';
+import { registerMicrosoftTools, createMicrosoft } from './core/microsoft-tools.js';
+import { createDayFacts, dayReaders } from './core/day-facts.js';
 import { createOpensky } from './osint/opensky.js';
 import { createDigest } from './digest/pipeline.js';
 import { createVoice } from './voice/session.js';
 import { createVad, createStt, createTts } from './voice/engines.js';
 import { createHttpHandler, createHealth } from './api/http.js';
 import { attachWs } from './api/ws.js';
+import { createTerminals } from './core/terminals.js';
+import { createProjectFiles } from './core/project-files.js';
 import { resolveBind, guardHost } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
 
@@ -84,7 +96,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const llm = createLlmClient({ config: cfg.models });
   // The model picked in the app's model menu outlives a restart; models.json names the one to start with.
   const choiceFile = path.join(cfg.dataDir, 'active-model.json');
-  try { const c = JSON.parse(fs.readFileSync(choiceFile, 'utf8')); if (typeof c.model === 'string' && c.model) llm.applyProfile(c.model, { vision: typeof c.vision === 'boolean' ? c.vision : undefined, context: Number.isFinite(c.context) ? c.context : undefined }); } catch { /* no choice saved yet */ }
+  try { const c = JSON.parse(fs.readFileSync(choiceFile, 'utf8')); if (typeof c.model === 'string' && c.model) llm.applyProfile(c.model, { vision: typeof c.vision === 'boolean' ? c.vision : undefined }); } catch { /* no choice saved yet */ }
   const queue = createQueue({ concurrency: cfg.models.concurrency, preempt: !!cfg.models.preemptInteractive });
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models });
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
@@ -118,6 +130,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   };
   const scheduler = createScheduler({ schedules: cfg.schedules, dataDir: cfg.dataDir, run: jobRun, log });
   registerMemoryTools(router, { memory, bus });
+  registerTaskList(router);
   registerTimeTools(router, { reminders, scheduler, timezone: cfg.schedules.timezone });
 
   // an action that is off on the Mac (battery_status by default) is skipped, not called: a call would only be refused and audited (F3-8)
@@ -129,6 +142,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   let voice = null;
   if (cfg.voice.enabled) {
     voice = createVoice({ voiceCfg: cfg.voice, vad: createVad(cfg.voice.vad), stt: createStt(cfg.voice.stt), tts: createTts(cfg.voice.tts), targetState, orchestrator, labelOf: (id) => machines[id].label, log,
+      ready: () => fetch(new URL('/health', cfg.voice.stt.url), { signal: AbortSignal.timeout(1500) }).then(() => true, () => false), // any answer will do
       send: (c, o) => c.ws.readyState === 1 && c.ws.send(JSON.stringify(o)), sendBinary: (c, b) => c.ws.readyState === 1 && c.ws.send(b) });
   }
 
@@ -138,11 +152,16 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   setInterval(() => { reload(); auth.reload(); }, 60_000).unref();
   const health = createHealth({ llm, queue, router, machines, contextLength: cfg.models.contextLength });
   const server = http.createServer();
-  wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, devices, log });
+  wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
   // The Intel page's browser view: the person's own page in the guarded browser of the active target (its own context, apart from the model's, F4-3). Reaches the
   // agent only through router.capabilities (allowlisted routes). Everything but looking is audited; typed text is never logged.
-  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close' };
+  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', input: 'view_input' };
+  const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy']); // the mouse and the keys: what the person types is not written down
   const browserView = {
+    // the live picture of the active computer's browser (sidecars/browser-guard/view.js), for as long as the signal lasts
+    async stream(signal) { const r = await router.capabilities(targetState.get()).browserStream({ signal }); if (r.status !== 200) throw Object.assign(new Error(r.status === 503 ? 'The browser is not running on this computer.' : 'The helper on this computer is older than this app. Restart it.'), { status: 409 }); return r.body; },
+    // the site JARVIS's own tab is on, with the site's icon unless the asker has it (have: a host); for the app only, the model never gets it
+    async site(have) { const r = await router.capabilities(targetState.get()).browser('GET', '/view_site').catch(() => null); const s = r?.status === 200 ? r.json : null; return { host: s?.host ?? null, icon: s?.host && s.host !== have ? s.icon ?? null : null, loading: !!s?.loading }; },
     async shot(ifNoneMatch) {
       const target = targetState.get();
       const caps = router.capabilities(target);
@@ -159,7 +178,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       if (!route) return { status: 'refused', reason: 'unknown action' };
       const target = targetState.get();
       const { type, ...args } = body;
-      if (type !== 'scroll') audit.append({ component: 'browser-view', source: 'user', target, action: `view_${type}`, args: type === 'type' ? { characters: String(args.text ?? '').length } : args, tier: 'T1', decision: 'auto', outcome: 'sent' }).catch(() => {});
+      const noted = type === 'type' ? { characters: String(args.text ?? '').length } : type === 'upload' ? { files: (args.files ?? []).map((f) => String(f?.name ?? '').slice(0, 100)) } : type === 'dialog' ? { accept: args.accept === true } : args;
+      if (!QUIET_VIEW.has(type)) audit.append({ component: 'browser-view', source: 'user', target, action: `view_${type}`, args: noted, tier: 'T1', decision: 'auto', outcome: 'sent' }).catch(() => {});
       const r = await router.capabilities(target).browser('POST', `/${route}`, args).catch((e) => ({ json: { status: 'error', reason: e.message } }));
       return r.json ?? { status: 'error', reason: 'the browser did not answer' };
     },
@@ -177,24 +197,37 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     try { const b = await buildMacBundle({ root: cfg.root, outDir: out }); bundleCache = { at: Date.now(), zip: fs.readFileSync(b.zip) }; } finally { fs.rmSync(out, { recursive: true, force: true }); }
     return bundleCache.zip;
   };
+  const pcProject = async (workspace) => { const picked = projectFolder(cfg.dataDir); return picked ?? (workspace && await gitInfo(workspace) ? workspace : cfg.root); };
+  // the panel's Changes tab asks the computer's agent (it runs git), the Files tab reads the PC's folder here
+  const projectFiles = createProjectFiles({ dataDir: cfg.dataDir });
+  const fromAgent = async (name, args) => { const r = await router.capabilities(targetState.get()).call(name, args); if (!r.ok) throw Object.assign(new Error(/unknown action/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 }); return r.data; };
+  const onPc = async () => { if (targetState.get() !== 'pc') throw Object.assign(new Error('The files of the Mac cannot be shown from here yet. Switch to the PC.'), { status: 409 }); return pcProject(prompts.facts('pc')?.workspace_dir ?? machines.pc?.workspaceDir ?? null); };
+  const projectView = { changes: () => fromAgent('project_changes', {}), diff: (file) => fromAgent('project_diff', { file }), list: async (p) => projectFiles.list(await onPc(), p), file: async (p) => projectFiles.read(await onPc(), p) };
   const accounts = createGoogleAccounts({ dataDir: cfg.dataDir, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
   registerGoogleTools(router, { accounts, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
   const msClientFile = path.join(cfg.dataDir, 'tokens', 'microsoft-client.json');
   const msAccounts = createMicrosoftAccounts({ dataDir: cfg.dataDir, clientFile: msClientFile });
   registerMicrosoftTools(router, { accounts: msAccounts, clientFile: msClientFile });
+  const tokenAccounts = Object.fromEntries([['github', checkGithub, tidyGithub], ['notion', checkNotion, tidyNotion], ['apple', checkApple, tidyApple]].map(([provider, check, tidy]) => [provider, createTokenAccounts({ provider, dataDir: cfg.dataDir, check, tidy })]));
+  registerGithubTools(router, { accounts: tokenAccounts.github });
+  registerNotionTools(router, { accounts: tokenAccounts.notion });
+  registerAppleTools(router, { accounts: tokenAccounts.apple });
+  registerGithubWrites(router, { accounts: tokenAccounts.github });
+  registerNotionWrites(router, { accounts: tokenAccounts.notion });
+  registerAccountWrites(router, { timezone: cfg.schedules.timezone, services: {
+    google: { accounts, clientFor: (a) => createGoogle({ clientFile: resolveData(cfg, cfg.digest.google.clientFile), tokenFile: a.tokenFile }), ...googleWrites },
+    microsoft: { accounts: msAccounts, clientFor: (a) => createMicrosoft({ clientFile: msClientFile, tokenFile: a.tokenFile, can: a.can }), ...microsoftWrites },
+    apple: { accounts: tokenAccounts.apple, clientFor: (a) => appleLogin(a), ...appleWrites },
+  } });
+  const day = createDayFacts({ timeZone: cfg.schedules.timezone, enabled: cfg.digest.calendar !== false, readers: dayReaders({ googleAccounts: accounts, googleClientFile: resolveData(cfg, cfg.digest.google.clientFile), msAccounts, msClientFile, appleAccounts: tokenAccounts.apple }) });
   const osint = createOpensky({ dataDir: cfg.dataDir, watchFile: path.join(cfg.root, 'config', 'osint-watch.json') });
   server.on('request', createHttpHandler({ cfg, auth: { check: (h, o) => auth.check(h, o) }, devices, devicesChanged: () => wsApi.sweep(), llmProxy, environment: async () => {
     const machine = targetState.get();
     const facts = prompts.facts(machine) ?? (await prompts.refresh(machine).then((e) => e.facts).catch(() => null)) ?? {};
     const workspace = facts.workspace_dir ?? machines[machine]?.workspaceDir ?? null;
     // the project the branch is read from: the one the person picked, else the working folder if it is a repository, else the folder JARVIS itself runs from
-    let project = machine === 'pc' ? projectFolder(cfg.dataDir) : null;
-    let git = null;
-    if (machine === 'pc') {
-      git = project ? await gitInfo(project) : null;
-      if (!git && workspace) { git = await gitInfo(workspace); if (git) project = workspace; }
-      if (!git && !projectFolder(cfg.dataDir)) { project = cfg.root; git = await gitInfo(project); }
-    }
+    const project = machine === 'pc' ? await pcProject(workspace) : null;
+    const git = project ? await gitInfo(project) : null;
     return { machine, label: machines[machine]?.label ?? machine, hostname: facts.hostname ?? null, os: facts.os_version ?? facts.os ?? null, user: facts.user ?? null, folder: workspace, project, branch: git?.branch ?? null, dirty: git?.dirty ?? null, repo: git ? true : machine === 'pc' ? false : null, remote: { on: true, url: cfg.machines.server.url ?? null, devices: clientCount() } };
   }, setProject: (p) => {
     const folder = path.resolve(String(p ?? ''));
@@ -203,15 +236,16 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     return { folder };
   }, models: {
     list: () => llm.listModels(),
+    canSee: () => llm.canSee(),
     select: async (key, opts = {}) => {
-      if (queue.depth() > 0) throw Object.assign(new Error('The model is answering right now. Try again when it has finished.'), { status: 409 });
-      const r = await llm.selectModel(key, opts);
-      const now = r.models.find((m) => m.key === r.active); // what is loaded now, so a restart comes back to the same vision and context
-      try { fs.writeFileSync(choiceFile, JSON.stringify({ model: key, vision: now?.vision?.available ? now.vision.on : undefined, context: now?.loadedContext ?? undefined })); } catch (e) { log(`could not save the model choice: ${e.message}`); }
+      if (queue.active() + queue.depth() > 0) throw Object.assign(new Error('The model is answering right now. Try again when it has finished.'), { status: 409 });
+      const r = await queue.run('interactive', () => llm.selectModel(key, opts)); // a message sent meanwhile waits for the load
+      const now = r.models.find((m) => m.key === r.active); // what is loaded now, so a restart comes back to the same vision; the context follows from it (profiles.*.vision.context)
+      try { fs.writeFileSync(choiceFile, JSON.stringify({ model: key, vision: now?.vision?.available ? now.vision.on : undefined })); } catch (e) { log(`could not save the model choice: ${e.message}`); }
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
-  }, health, audit, conversations, projects, digest, osint, accounts, msAccounts, browserView, bundle, latex, buildState: () => wsApi.buildState(), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: memory.profileText(), max: memory.profileMax, notes: memory.list().length }; }, setPersonal: (t) => memory.setProfileText(t), log }));
+  }, project: projectView, health, audit, conversations, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: () => wsApi.buildState(), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: memory.profileText(), max: memory.profileMax, notes: memory.list().length }; }, setPersonal: (t) => memory.setProfileText(t), log }));
 
   // F3-7: a Host allowlist in front of every request and socket, here and on the loopback twin below (DNS rebinding)
   guardHost(server);

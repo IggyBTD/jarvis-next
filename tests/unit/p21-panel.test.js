@@ -6,13 +6,14 @@ import { createBasicProvider, createPcProvider } from '../../server/telemetry/in
 
 test('model names lose their quantisation and packaging tags', () => {
   const cases = {
-    'unsloth/qwen3.8-27b': 'Qwen 3.8 27B',
-    'Qwen3.8 27B UD': 'Qwen 3.8 27B',
-    'Qwen3.8-27B-UD-Q3_K_XL.gguf': 'Qwen 3.8 27B',
-    'qwen/qwen3-coder-30b': 'Qwen 3 Coder 30B',
-    'qwen/qwen3-coder-30b-a3b-instruct-q4_k_m.gguf': 'Qwen 3 Coder 30B',
-    'openai/gpt-oss-20b': 'GPT OSS 20B',
-    'qwen/qwen3-vl-8b': 'Qwen 3 VL 8B',
+    'unsloth/qwen3.8-27b': 'Qwen 3.8',
+    'Qwen3.8 27B UD': 'Qwen 3.8',
+    'Qwen3.8-27B-UD-Q3_K_XL.gguf': 'Qwen 3.8',
+    'qwen/qwen3-coder-30b': 'Qwen 3 Coder',
+    'qwen/qwen3-coder-30b-a3b-instruct-q4_k_m.gguf': 'Qwen 3 Coder',
+    'ternary-bonsai-2.5-27b': 'Bonsai 2.5',
+    'openai/gpt-oss-20b': 'GPT OSS',
+    'qwen/qwen3-vl-8b': 'Qwen 3 VL',
   };
   for (const [from, to] of Object.entries(cases)) assert.equal(prettyModelName(from), to, from);
   assert.equal(prettyModelName(''), '');

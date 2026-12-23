@@ -17,13 +17,15 @@ const NEED = {
   'voice.barge_in': 'chat', 'action.invoke': 'chat', 'wake.pc': 'chat', 'reminder.dismiss': 'chat', 'target.set': 'target', 'backend.set': 'settings',
 };
 
-export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, devices = null, log = () => {} }) {
+export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, terminals = null, devices = null, log = () => {} }) {
   const may = (c, what, opts = {}) => (devices ? devices.can(c.principal, what, { ip: c.ip, ...opts }) : { ok: true });
   // The tier of an approval is the gate's own, never the client's. A pin travels only with gate.reply and mode.set.
   const permission = (c, m) => {
     if (m.type === 'hello') return may(c, 'chat');
     if (m.type === 'ping') return { ok: true };
     if (m.type === 'mode.set') return may(c, m.mode === 'bypass' || m.mode === 'accept-edits' ? 'admin' : 'settings', { pin: m.pin }); // both run any command that is not T3 (2026-11-18)
+    if (m.type === 'term.open') return may(c, 'admin', { pin: m.pin }); // a shell can do anything, so it asks for what Bypass asks for
+    if (m.type.startsWith('term.')) return may(c, 'settings'); // only ever reaches a terminal this same socket opened
     if (m.type === 'clipboard.copy') return may(c, 'approve', { tier: 'T2' }); // it answers its own T2 read (get_clipboard)
     if (m.type === 'gate.reply') return m.decision === 'deny' ? may(c, 'deny') : may(c, 'approve', { tier: gate.pending().find((p) => p.id === m.id)?.tier, pin: m.pin });
     return Object.hasOwn(NEED, m.type) ? may(c, NEED[m.type]) : { ok: false, reason: 'unknown message' };
@@ -40,6 +42,10 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     c.ws.send(JSON.stringify(obj));
   };
   const broadcast = (obj) => { for (const c of clients) send(c, obj); };
+  // A refused chat message is answered as that chat's error: the app is waiting for a reply to it, and would wait for ever.
+  const reject = (c, m, reason, id) => send(c, m?.type === 'chat.send'
+    ? { type: 'chat.error', convId: typeof m.convId === 'string' ? m.convId : DEFAULT_CONV, reason: `Not sent: ${reason}` }
+    : m?.type === 'term.open' ? { type: 'term.refused', id, reason, pin: /PIN/.test(reason) } : { type: 'error', id, reason });
 
   bus.subscribe((m) => {
     if (m.type === 'chat.delta') streams.set(m.convId, (streams.get(m.convId) ?? '') + m.text);
@@ -77,10 +83,12 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       const convId = m.convId ?? DEFAULT_CONV;
       if (orchestrator.isBusy(convId)) return send(c, { type: 'chat.error', convId, reason: 'The last message is still being answered.' });
       if (m.code) { const conv = conversations.ensure(convId); if (conv.mode !== 'code') { conv.mode = 'code'; conversations.save(conv); } } // marks the chat as a coding session
-      if (m.code && backend?.get() === 'claude') return codeTurn(c, convId, m.text);
-      orchestrator.runTurn({ convId, text: m.text, source: 'user', effort: m.effort }).catch((e) => send(c, { type: 'chat.error', convId, reason: e instanceof BusyError ? e.message : 'internal error' }));
+      if (m.code && backend?.get() === 'claude') return m.images?.length ? send(c, { type: 'chat.error', convId, reason: 'Not sent: Claude Code takes text only. Remove the image.' }) : codeTurn(c, convId, m.text);
+      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, source: 'user', effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
+      const turn = m.speak && voice ? voice.reply(c, run) : run();
+      turn.catch((e) => send(c, { type: 'chat.error', convId, reason: e instanceof BusyError ? e.message : 'internal error' }));
     },
-    'chat.abort'(c, m) { orchestrator.abort(m.convId); },
+    'chat.abort'(c, m) { orchestrator.abort(m.convId); agentTasks?.abortConv?.(m.convId); },
     'mode.set'(c, m) { modes.set(m.mode); },
     'backend.set'(c, m) { backend.set(m.backend); },
     'target.set'(c, m) {
@@ -115,9 +123,13 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       reply(put.ok, put.ok ? `Copied ${text.length} characters from the ${name(m.from)} to the ${name(m.to)}.` : `Could not write the ${name(m.to)} clipboard: ${why(put)}`);
     },
     async 'wake.pc'(c, m) { const r = await wake?.(); send(c, { type: 'wake.result', id: m.id, ok: !!r?.ok, message: r?.message ?? 'Wake-on-LAN is not configured' }); },
+    'term.open'(c, m) { terminals ? terminals.open(c, m, (o) => send(c, o)) : send(c, { type: 'term.refused', id: m.id, reason: 'the terminal is not available' }); },
+    'term.input'(c, m) { terminals?.input(c, m); },
+    'term.resize'(c, m) { terminals?.resize(c, m); },
+    'term.close'(c, m) { terminals?.close(c, m); },
     'reminder.dismiss'(c, m) { reminders?.dismiss?.(m.reminderId); },
     'voice.start'(c, m) { voice ? voice.start(c, m) : send(c, { type: 'error', id: m.id, reason: 'voice is off' }); },
-    'voice.stop'(c) { voice?.stop(c); },
+    'voice.stop'(c, m) { voice?.stop(c, m); },
     'voice.barge_in'(c) { voice?.bargeIn(c); },
   };
 
@@ -139,16 +151,16 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       clients.add(c);
       ws.isAlive = true;
       ws.on('pong', () => { ws.isAlive = true; });
-      ws.on('close', () => { clients.delete(c); voice?.forget(c); });
+      ws.on('close', () => { clients.delete(c); voice?.forget(c); terminals?.forget(c); });
       ws.on('error', () => {});
       ws.on('message', async (data, isBinary) => {
         if (isBinary) { voice?.onBinary(c, data); return; }
         const parsed = parseClientMessage(data.toString('utf8'));
-        if (!parsed.ok) return send(c, { type: 'error', reason: parsed.error });
+        if (!parsed.ok) return reject(c, parsed.msg, parsed.error);
         const m = parsed.msg;
         if (!c.hello && m.type !== 'hello' && m.type !== 'ping') return send(c, { type: 'error', id: m.id, reason: 'send hello first' });
         const allowed = permission(c, m);
-        if (!allowed.ok) return send(c, { type: 'error', id: m.id, reason: allowed.reason || 'this device may not do that' });
+        if (!allowed.ok) return reject(c, m, allowed.reason || 'this device may not do that', m.id);
         try { await handlers[m.type](c, m); } catch (e) { log(`ws handler ${m.type}: ${e.stack ?? e}`); send(c, { type: 'error', id: m.id, reason: 'internal error' }); }
       });
     });

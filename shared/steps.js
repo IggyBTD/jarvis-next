@@ -3,7 +3,7 @@
 // Nothing here is ever sent to the model or used for a decision: it is display text only.
 
 const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-export const clipText = (s, n) => { const t = one(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+export const clipText = (s, n) => { const t = one(s); return t.length > n ? `${t.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : t; };
 const q = (s, n = 60) => `"${clipText(s, n)}"`;
 const host = (u) => { try { const x = new URL(u); return clipText(x.host + (x.pathname === '/' ? '' : x.pathname), 60); } catch { return clipText(u, 60); } };
 const base = (p) => { const t = one(p).replace(/[\\/]+$/, ''); const i = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\')); return i >= 0 && i < t.length - 1 ? `${t.slice(i + 1)}` : t; };
@@ -11,16 +11,39 @@ const inAcct = (a) => (a.account ? ` (${clipText(a.account, 30)})` : '');
 const days = (n) => (n ? `the next ${n} day${Number(n) === 1 ? '' : 's'}` : 'the next few days');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+// The line under a reply that has nothing to show yet. phase: queued | loading | processing (sent, nothing back yet) | cut (the thought ran over
+// its budget and was sent again) | writing (a tool call is being written). LM Studio reports no prompt progress over its API and says nothing
+// while it is busy with something else, so 'processing' must not claim the prompt is being read.
+export function phaseText(phase, { model, tool } = {}) {
+  if (phase === 'loading') return `Loading ${String(model ?? '').split('/').pop() || 'the model'}...`;
+  if (phase === 'queued') return 'Waiting for the model to finish another request...';
+  if (phase === 'cut') return 'Thought too long, writing the answer...';
+  if (phase !== 'writing') return 'Waiting for the model...';
+  if (tool === 'set_tasks') return 'Updating the task list...';
+  if (/command|shell|powershell|terminal/.test(tool ?? '')) return 'Writing commands...';
+  if (/^(write|edit|append|create)_|_(write|edit)$/.test(tool ?? '')) return 'Writing a file...';
+  if (/search|fetch/.test(tool ?? '')) return 'Preparing a search...';
+  return tool ? `Preparing ${tool.replace(/_/g, ' ')}...` : 'Preparing an action...';
+}
+
 // name -> (args) -> [while it runs, once it is done]
 const T = {
   // the guarded browser
   browser_navigate: (a) => [`Opening ${host(a.url)}`, `Opened ${host(a.url)}`],
   browser_read: () => ['Reading the page', 'Read the page'],
-  browser_click: (a) => [`Clicking ${q(a.text ?? a.selector ?? 'an element')}`, `Clicked ${q(a.text ?? a.selector ?? 'an element')}`],
-  browser_type: (a) => [`Typing into ${q(a.selector ?? 'a field', 40)}`, `Typed into ${q(a.selector ?? 'a field', 40)}`],
+  browser_click: (a) => (a.ref && !a.text ? ['Clicking on the page', 'Clicked on the page'] : [`Clicking ${q(a.text ?? a.selector ?? 'an element')}`, `Clicked ${q(a.text ?? a.selector ?? 'an element')}`]),
+  browser_type: (a) => [`Typing ${q(a.text ?? '', 50)}`, `Typed ${q(a.text ?? '', 50)}`],
   browser_press: (a) => [`Pressing ${a.key ?? 'a key'}`, `Pressed ${a.key ?? 'a key'}`],
   browser_screenshot: () => ['Taking a screenshot of the page', 'Took a screenshot of the page'],
-  browser_back: () => ['Going back a page', 'Went back a page'],
+  browser_history: (a) => (a.go === 'reload' ? ['Reloading the page', 'Reloaded the page'] : [`Going ${a.go === 'forward' ? 'forward' : 'back'} a page`, `Went ${a.go === 'forward' ? 'forward' : 'back'} a page`]),
+  browser_select: (a) => [`Choosing ${q(a.option)}`, `Chose ${q(a.option)}`],
+  browser_hover: () => ['Pointing at something on the page', 'Pointed at something on the page'],
+  browser_scroll: () => ['Scrolling the page', 'Scrolled the page'],
+  browser_wait: (a) => [a.text ? `Waiting for ${q(a.text)}` : 'Waiting for the page', a.text ? `Waited for ${q(a.text)}` : 'Waited for the page'],
+  browser_tabs: (a) => ({ new: ['Opening a new tab', 'Opened a new tab'], switch: ['Switching tabs', 'Switched tabs'], close: ['Closing a tab', 'Closed a tab'] }[a.do] ?? ['Looking at the open tabs', 'Looked at the open tabs']),
+  browser_dialog: (a) => (a.accept ? ['Saying yes to the page', 'Said yes to the page'] : ['Saying no to the page', 'Said no to the page']),
+  browser_upload: (a) => [`Giving the page ${q(base(a.file), 50)}`, `Gave the page ${q(base(a.file), 50)}`],
+  browser_save_download: () => ['Saving the download', 'Saved the download'],
   browser_resume: () => ['Continuing in the browser', 'Continued in the browser'],
   browser_close: () => ['Closing the browser page', 'Closed the browser page'],
   // the coding agent
@@ -35,6 +58,24 @@ const T = {
   microsoft_mail_read: (a) => [`Reading ${a.ids?.length > 1 ? `${a.ids.length} Outlook emails` : 'an Outlook email'}${inAcct(a)}`, `Read ${a.ids?.length > 1 ? `${a.ids.length} Outlook emails` : 'an Outlook email'}${inAcct(a)}`],
   microsoft_calendar_events: (a) => [`Checking the Outlook calendar${inAcct(a)} for ${days(a.days)}`, `Checked the Outlook calendar${inAcct(a)} for ${days(a.days)}`],
   microsoft_onedrive_search: (a) => [`Searching OneDrive${inAcct(a)} for ${q(a.query)}`, `Searched OneDrive${inAcct(a)} for ${q(a.query)}`],
+  apple_mail_search: (a) => [`Searching iCloud Mail${inAcct(a)} for ${q(a.query ?? (a.unread ? 'unread mail' : 'recent mail'))}`, `Searched iCloud Mail${inAcct(a)} for ${q(a.query ?? (a.unread ? 'unread mail' : 'recent mail'))}`],
+  apple_mail_read: (a) => [`Reading ${a.ids?.length > 1 ? `${a.ids.length} iCloud emails` : 'an iCloud email'}${inAcct(a)}`, `Read ${a.ids?.length > 1 ? `${a.ids.length} iCloud emails` : 'an iCloud email'}${inAcct(a)}`],
+  apple_calendar_events: (a) => [`Checking the iCloud calendar${inAcct(a)} for ${days(a.days)}`, `Checked the iCloud calendar${inAcct(a)} for ${days(a.days)}`],
+  github_repos: (a) => [`Listing your GitHub repositories${a.query ? ` for ${q(a.query)}` : ''}`, `Listed your GitHub repositories${a.query ? ` for ${q(a.query)}` : ''}`],
+  github_search: (a) => [`Searching GitHub for ${q(a.query ?? 'open issues and pull requests')}`, `Searched GitHub for ${q(a.query ?? 'open issues and pull requests')}`],
+  github_read_issue: (a) => [`Reading ${clipText(a.repo, 60)}#${a.number}`, `Read ${clipText(a.repo, 60)}#${a.number}`],
+  github_read_file: (a) => [`Reading ${clipText(a.path || 'the top folder', 60)} in ${clipText(a.repo, 60)}`, `Read ${clipText(a.path || 'the top folder', 60)} in ${clipText(a.repo, 60)}`],
+  notion_search: (a) => [`Searching Notion for ${q(a.query ?? 'recent pages')}`, `Searched Notion for ${q(a.query ?? 'recent pages')}`],
+  notion_read: () => ['Reading a Notion page', 'Read a Notion page'],
+  // changes in the connected accounts
+  mail_send: (a) => (a.draft ? [`Saving a draft to ${clipText([].concat(a.to ?? []).join(', '), 60)}`, `Saved a draft to ${clipText([].concat(a.to ?? []).join(', '), 60)}`] : [`Sending an email to ${clipText([].concat(a.to ?? []).join(', '), 60)}`, `Sent an email to ${clipText([].concat(a.to ?? []).join(', '), 60)}`]),
+  mail_change: (a) => { const n = plural(a.ids?.length ?? 1, 'email'); return ({ archive: [`Archiving ${n}`, `Archived ${n}`], trash: [`Moving ${n} to the trash`, `Moved ${n} to the trash`], mark_read: [`Marking ${n} as read`, `Marked ${n} as read`], mark_unread: [`Marking ${n} as unread`, `Marked ${n} as unread`], star: [`Starring ${n}`, `Starred ${n}`], unstar: [`Unstarring ${n}`, `Unstarred ${n}`] })[a.do] ?? [`Changing ${n}`, `Changed ${n}`]; },
+  calendar_change: (a) => { const t = a.title ? ` ${q(a.title, 50)}` : ''; return a.do === 'create' ? [`Adding${t || ' an event'} to your calendar`, `Added${t || ' an event'} to your calendar`] : a.do === 'delete' ? ['Deleting a calendar event', 'Deleted a calendar event'] : [`Changing a calendar event${t}`, `Changed a calendar event${t}`]; },
+  drive_write: (a) => { const w = a.service === 'microsoft' ? 'OneDrive' : 'Google Drive'; return ({ create: [`Creating ${q(a.name, 50)} in ${w}`, `Created ${q(a.name, 50)} in ${w}`], append: [`Adding to a file in ${w}`, `Added to a file in ${w}`], replace: [`Replacing a file in ${w}`, `Replaced a file in ${w}`], rename: [`Renaming a file in ${w} to ${q(a.name, 50)}`, `Renamed a file in ${w} to ${q(a.name, 50)}`], trash: [`Moving a file in ${w} to the trash`, `Moved a file in ${w} to the trash`] })[a.do] ?? [`Changing a file in ${w}`, `Changed a file in ${w}`]; },
+  github_issue_write: (a) => { const at = `${clipText(a.repo, 60)}${a.number ? `#${a.number}` : ''}`; return ({ create: [`Opening an issue in ${at}`, `Opened an issue in ${at}`], comment: [`Commenting on ${at}`, `Commented on ${at}`], close: [`Closing ${at}`, `Closed ${at}`], reopen: [`Reopening ${at}`, `Reopened ${at}`] })[a.do] ?? [`Editing ${at}`, `Edited ${at}`]; },
+  github_file_write: (a) => { const f = `${clipText(a.path, 60)} in ${clipText(a.repo, 60)}`; return a.do === 'delete' ? [`Deleting ${f}`, `Deleted ${f}`] : [`Committing ${f}`, `Committed ${f}`]; },
+  github_pull_request: (a) => { const at = `${clipText(a.repo, 60)}${a.number ? `#${a.number}` : ''}`; return a.do === 'create' ? [`Opening a pull request in ${at}`, `Opened a pull request in ${at}`] : a.do === 'merge' ? [`Merging ${at}`, `Merged ${at}`] : [`Editing ${at}`, `Edited ${at}`]; },
+  notion_write: (a) => ({ create: [`Creating ${q(a.title, 50)} in Notion`, `Created ${q(a.title, 50)} in Notion`], append: ['Adding text to a Notion page', 'Added text to a Notion page'], edit: ['Editing a Notion page', 'Edited a Notion page'], set: ['Changing the properties of a Notion page', 'Changed the properties of a Notion page'], trash: ['Moving a Notion page to the trash', 'Moved a Notion page to the trash'] })[a.do] ?? ['Changing Notion', 'Changed Notion'],
   // files and folders
   list_dir: (a) => [`Listing the folder ${q(a.path, 70)}`, `Listed the folder ${q(a.path, 70)}`],
   read_file: (a) => [`Reading ${q(base(a.path), 50)}`, `Read ${q(base(a.path), 50)}`],
@@ -68,6 +109,12 @@ const T = {
   set_timer: (a) => [`Setting a ${plural(a.minutes ?? 0, 'minute')} timer${a.label ? ` for ${q(a.label, 30)}` : ''}`, `Set a ${plural(a.minutes ?? 0, 'minute')} timer${a.label ? ` for ${q(a.label, 30)}` : ''}`],
   set_reminder: (a) => [`Setting a reminder: ${q(a.text, 60)}`, `Set a reminder: ${q(a.text, 60)}`],
   show_notification: (a) => [`Showing a notification: ${q(a.title ?? a.text, 50)}`, `Showed a notification: ${q(a.title ?? a.text, 50)}`],
+  write_file: (a) => [`Writing ${q(base(a.path), 50)}`, `Wrote ${q(base(a.path), 50)}`],
+  edit_file: (a) => [`Editing ${q(base(a.path), 50)}`, `Edited ${q(base(a.path), 50)}`],
+  run_command: (a) => [`Running ${clipText(a.command ?? 'a command', 70)}`, `Ran ${clipText(a.command ?? 'a command', 70)}`],
+  run_routine: (a) => [`Running the routine ${q(a.name)}`, `Ran the routine ${q(a.name)}`],
+  web_search: (a) => [`Searching the web for ${q(a.query)}`, `Searched the web for ${q(a.query)}`],
+  web_fetch: (a) => [`Reading ${host(a.url)}`, `Read ${host(a.url)}`],
   screenshot: () => ['Taking a screenshot of the screen', 'Took a screenshot of the screen'],
   list_action_categories: () => ['Looking up which tools are available', 'Looked up which tools are available'],
 };
@@ -129,6 +176,7 @@ export function summarizeResult(name, data, error) {
   if (typeof data === 'string') return { summary: clipText(data, 120) || 'Done', detail };
   if (Array.isArray(data)) return { summary: data.length === 0 ? 'Nothing found' : plural(data.length, 'item'), detail };
   if (typeof data !== 'object') return { summary: clipText(String(data), 80), detail };
+  if (/^browser_/.test(name) && typeof data.page === 'string') return { summary: clipText(data.question ? `The page asks: ${data.question}` : data.title || data.url || 'Done', 100), detail: clipText(`${data.url ?? ''}\n${data.page}`, 500) };
   if (name === 'browser_read' && typeof data.text === 'string') return { summary: `${data.title ? `${clipText(data.title, 60)}: ` : ''}${data.text.length.toLocaleString('en-US')} characters of text`, detail };
   if (name === 'agent_task' && data.taskId) return { summary: `Started task ${data.taskId}${data.state === 'queued' ? ' (waiting for the one running)' : ''}`, detail };
   for (const k of LISTS) if (count(data[k]) !== null) { const n = data[k].length; return { summary: n === 0 ? `No ${noun(k)}s` : plural(n, noun(k)), detail }; }
@@ -137,6 +185,9 @@ export function summarizeResult(name, data, error) {
   const keys = Object.keys(data);
   return { summary: keys.length ? clipText(keys.slice(0, 4).map((k) => `${k}: ${typeof data[k] === 'object' ? '…' : data[k]}`).join(', '), 120) : 'Done', detail };
 }
+
+// What a saved tool message says about how the call went (the router writes "[PC] name finished:", "... failed:", "... was not run:").
+export const resultState = (content) => { const s = String(content).slice(0, 300); return /needs approval and nobody/.test(s) ? 'queued' : /did not approve/.test(s) ? 'denied' : /Cancelled before/.test(s) ? 'stopped' : /\] \S+ finished:/.test(s) ? 'ok' : 'failed'; };
 
 // A saved tool message ("[PC] name finished:\n<untrusted ...>{json}</untrusted>") back into a summary, for chats that are reopened.
 export function summarizeSaved(name, content) {
@@ -151,19 +202,27 @@ export function summarizeSaved(name, content) {
 // Each tool belongs to a group; a group says what was done, with a count when it matters. Order is the order they first happened.
 const READONLY = /^(get|list|check|battery|cpu|memory|disk|gpu|temperatures|uptime|installed|pending|network|wifi|public|open_ports|tailscale|defender|port_in_use)/;
 const GROUPS = [
-  [/^browser_/, 'web', (n) => 'browsed the web'],
-  [/^(google_gmail_search|microsoft_mail_search)$/, 'mailsearch', () => 'searched your email'],
-  [/^(google_gmail_read|microsoft_mail_read)$/, 'mailread', (n) => (n === 1 ? 'read an email' : `read ${n} emails`)],
-  [/^(google|microsoft)_calendar/, 'calendar', () => 'checked your calendar'],
+  [/^(browser|web)_/, 'web', () => 'browsed the web'],
+  [/^(google_gmail_search|microsoft_mail_search|apple_mail_search)$/, 'mailsearch', () => 'searched your email'],
+  [/^(google_gmail_read|microsoft_mail_read|apple_mail_read)$/, 'mailread', (n) => (n === 1 ? 'read an email' : `read ${n} emails`)],
+  [/^(google|microsoft|apple)_calendar/, 'calendar', () => 'checked your calendar'],
   [/^(google_drive|microsoft_onedrive)/, 'drive', () => 'searched your files'],
+  [/^mail_send$/, 'mailsend', (n) => (n === 1 ? 'wrote an email' : `wrote ${n} emails`)],
+  [/^mail_change$/, 'mailchange', () => 'tidied your email'],
+  [/^calendar_change$/, 'calchange', () => 'changed your calendar'],
+  [/^drive_write$/, 'drivechange', () => 'changed your files'],
+  [/^github_(issue_write|file_write|pull_request)$/, 'githubchange', () => 'made changes on GitHub'],
+  [/^notion_write$/, 'notionchange', () => 'made changes in Notion'],
+  [/^github_/, 'github', () => 'looked on GitHub'],
+  [/^notion_/, 'notion', () => 'looked in Notion'],
   [/^read_file$/, 'fileread', (n) => (n === 1 ? 'read a file' : `read ${n} files`)],
   [/^(list_dir|search_files|file_info|find_duplicates)$/, 'filelook', () => 'looked through your files'],
-  [/^(copy_file|move_file|trash_file|zip_folder)$/, 'filechange', (n) => (n === 1 ? 'changed a file' : `changed ${n} files`)],
+  [/^(copy_file|move_file|trash_file|zip_folder|write_file|edit_file)$/, 'filechange', (n) => (n === 1 ? 'changed a file' : `changed ${n} files`)],
   [/^agent_task$/, 'agent', () => 'started the coding agent'],
   [/^(open_app|focus_app|close_app|open_url|open_file|open_folder)$/, 'app', (n) => (n === 1 ? 'opened an app or page' : `opened ${n} apps or pages`)],
   [/^(set_|toggle_|mute|unmute|keep_awake|lock_screen)/, 'setting', (n) => (n === 1 ? 'changed a setting' : `changed ${n} settings`)],
   [/^(remember|forget|list_memories)$/, 'memory', () => 'used your memory'],
-  [/^(git_|spotlight_search|run_user_script|run_shortcut)/, 'command', (n) => (n === 1 ? 'ran a command' : `ran ${n} commands`)],
+  [/^(git_|spotlight_search|run_user_script|run_shortcut|run_command|run_routine)/, 'command', (n) => (n === 1 ? 'ran a command' : `ran ${n} commands`)],
 ];
 const groupOf = (name) => {
   const hit = GROUPS.find(([re]) => re.test(name));

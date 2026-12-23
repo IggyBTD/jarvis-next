@@ -64,3 +64,31 @@ test('server bound to a network address also answers on loopback', async () => {
     assert.equal((await request(`http://127.0.0.1:${a.port}/health`)).status, 401);
   } finally { await app.stop(); await model.close(); t.cleanup(); }
 });
+
+test('the model cannot be switched while a reply is being written', async () => {
+  const model = await startFakeModel();
+  const t = testConfig((f) => { f['models.json'].baseUrl = model.url; f['machines.json'].machines.mac.host = '127.0.0.1'; f['schedules.json'].jobs.digest.enabled = false; });
+  generateTokens(t.cfg);
+  const tokens = loadTokens(t.cfg);
+  const ui = tokens.ui[0];
+  const pc = await startFakeAgent({ token: tokens.machines.pc[0], machine: 'pc' });
+  const mac = await startFakeAgent({ token: tokens.machines.mac[0], machine: 'mac' });
+  t.cfg.machines.machines.pc.agentPort = pc.port;
+  t.cfg.machines.machines.mac.agentPort = mac.port;
+  const app = await createServerApp({ cfg: t.cfg, log: () => {} });
+  const addr = await app.start({ port: 0, host: '127.0.0.1' });
+  const pick = () => request(`http://127.0.0.1:${addr.port}/api/model`, { method: 'POST', headers: { authorization: `Bearer ${ui}` }, body: { model: 'qwen/qwen3-coder-30b' } });
+  try {
+    const c = wsClient(`ws://127.0.0.1:${addr.port}/ws`, { token: ui });
+    await c.opened;
+    c.send({ type: 'hello', clientId: 't' });
+    await c.next((m) => m.type === 'state');
+    model.script({ content: 'slow '.repeat(100), chunk: 4, delayMs: 10 });
+    c.send({ type: 'chat.send', text: 'take your time' });
+    await c.next((m) => m.type === 'chat.delta', 5000);
+    assert.equal((await pick()).status, 409);
+    await c.next((m) => m.type === 'chat.done', 10_000);
+    assert.equal((await pick()).status, 200);
+    await c.close();
+  } finally { await app.stop(); await pc.close(); await mac.close(); await model.close(); t.cleanup(); }
+});

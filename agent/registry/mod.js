@@ -21,7 +21,7 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
   const background = new Map();
 
   const ctx = {
-    os, machineId, dataDir: cfg.dataDir, apps: cfg.apps, workspaces: cfg.workspaces, files: cfg.files, scripts: cfg.scripts, scriptsDir, workspaceDir,
+    os, machineId, dataDir: cfg.dataDir, apps: cfg.apps, workspaces: cfg.workspaces, files: cfg.files, scripts: cfg.scripts, scriptsDir, workspaceDir, jarvisDir: machineId === 'pc' ? cfg.root : null,
     runProgram, fetch: fetchImpl, sleep, env, background, facts: null,
     call: (name, args) => execute(name, { args }),
   };
@@ -63,7 +63,7 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
       }
       let data = def.run ? await def.run(args, ctx) : await runPlan(def, args, c);
       const text = JSON.stringify(data ?? null);
-      if (text.length > MAX_RESULT) data = { truncated: true, text: text.slice(0, MAX_RESULT) };
+      if (text.length > (def.maxResult ?? MAX_RESULT)) data = { truncated: true, text: text.slice(0, MAX_RESULT) };
       return done({ ok: true, data: data ?? null });
     } catch (e) {
       return done({ ok: false, error: String(e?.message ?? e).slice(0, 500) });

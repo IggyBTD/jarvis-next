@@ -88,6 +88,13 @@ export class SseParser {
 
 const parseJson = (s) => { try { return JSON.parse(s); } catch { return undefined; } };
 const stripThink = (t) => String(t ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
+const abortError = (signal) => (signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' }));
+// Stops waiting when the signal aborts; the work itself carries on (LM Studio finishes a load it has started).
+const abortable = (promise, signal) => (!signal ? promise : new Promise((ok, no) => {
+  const stop = () => no(abortError(signal));
+  promise.then(ok, no).finally(() => signal.removeEventListener('abort', stop));
+  if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+}));
 
 export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, now = () => performance.now() }) {
   const base = config.baseUrl.replace(/\/$/, '');
@@ -95,14 +102,16 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   // Once this backend has answered with structured tool calls, it is never read for <tool_call> text again: from then on such text in
   // a reply can only be something the model copied (a quoted mail, a page), not a call it meant to make.
   let structured = false;
+  // The context to load the current model with. config.contextLength is what the history budget uses, and follows what is loaded.
+  let wanted = config.contextLength;
   const flags = (use) => ({ thinking: config.thinking?.[use] ?? false });
 
   // Thinking switch, by the method in models.json (see docs/decisions.md D-07).
   // plan: { level, budget } for a profile whose thinking is "effort": the level is always sent, so nothing is left to the model's default.
-  const thinkPlan = (use, effort, force = null) => {
+  const thinkPlan = (use, effort, force = null, think = true) => {
     if (flags(use).thinking !== 'effort') return null;
     const t = THINK_BY_EFFORT[effort] ?? THINK_BY_EFFORT[DEFAULT_EFFORT];
-    return force ? { level: force, budget: 0 } : t;
+    return force || think === false ? { level: force ?? 'none', budget: 0 } : t; // think false: the Thinking toggle is off
   };
   function applyThinking(body, use, plan = null) {
     const { thinking } = flags(use);
@@ -135,9 +144,20 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     return lead.length ? [{ role: 'system', content: lead.join('\n\n') }, ...rest] : rest;
   }
 
+  // A tool call can arrive cut off, with arguments that are not a JSON object. LM Studio answers 500 to a history holding one, and so
+  // to every later message of that chat, so it goes out as {} (the tool result beside it already says the arguments were bad).
+  const sendable = (c) => {
+    const a = c.function?.arguments;
+    if (typeof a !== 'string') return c;
+    const j = parseJson(a);
+    return j && typeof j === 'object' && !Array.isArray(j) ? c : { ...c, function: { ...c.function, arguments: '{}' } };
+  };
   const cleanMessages = (messages) => placeSystem(messages).map((m) => {
     const out = { role: m.role, content: m.role === 'assistant' && !config.keepThinkInHistory && typeof m.content === 'string' ? stripThink(m.content) : m.content };
     for (const k of ['name', 'tool_call_id', 'tool_calls']) if (m[k] !== undefined) out[k] = m[k];
+    if (out.tool_calls) out.tool_calls = out.tool_calls.map(sendable);
+    // images: data: URLs beside the text (orchestrator.js), sent as the content parts the API takes
+    if (m.images?.length) out.content = [{ type: 'text', text: out.content }, ...m.images.map((url) => ({ type: 'image_url', image_url: { url } }))];
     return out;
   });
 
@@ -154,7 +174,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       return { res, ctl, arm, done };
     } catch (e) {
       done();
-      if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' });
+      if (signal?.aborted) throw abortError(signal);
       if (ctl.signal.aborted && ctl.signal.reason instanceof LlmError) throw ctl.signal.reason;
       throw new LlmError(`cannot reach the model at ${base}: ${e.cause?.code ?? e.message}`, { retryable: true });
     }
@@ -173,7 +193,8 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       r.done();
       const retryable = [429, 502, 503, 504].includes(r.res.status);
       if (retryable && attempt < 2 && !opts.signal?.aborted) { await sleepFn(300 * 2 ** attempt, opts.signal); continue; }
-      throw new LlmError(`model server answered ${r.res.status}: ${text.slice(0, 300)}`, { status: r.res.status, retryable });
+      const said = text.trimStart().startsWith('<') ? text.match(/<pre>([\s\S]*?)<\/pre>/)?.[1] ?? 'an error page' : text; // an HTML error page says it in <pre>
+      throw new LlmError(`model server answered ${r.res.status}: ${said.slice(0, 300)}`, { status: r.res.status, retryable });
     }
   }
 
@@ -184,8 +205,8 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
-  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, forceLevel = null, notes = null, maxTokens, onDelta }) {
-    const plan = thinkPlan(use, effort, forceLevel);
+  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta }) {
+    const plan = thinkPlan(use, effort, forceLevel, think);
     // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
     maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
     if (notes) { const i = messages.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string'); if (i !== -1) messages = messages.map((m, k) => (k === i ? { ...m, content: `${m.content}\n\n${notes}` } : m)); } // thinking counts against max_tokens, so a model that may think gets room for the answer too
@@ -195,7 +216,11 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
       ...config.sampling, // temperature, top_p, top_k, min_p, presence_penalty, repeat_penalty from models.json; absent = LM Studio's preset
     }, use, plan);
+    // What the wait before the first token is: LM Studio loading the model, or reading the prompt.
+    await ensureLoaded({ signal, onLoading: (model) => onDelta?.({ phase: 'loading', model }) });
+    onDelta?.({ phase: forceLevel ? 'cut' : 'processing' }); // forced level: the second send after a thought was cut
     const t0 = now();
+    let writing = ''; // the tool whose call is being written
     const { res, ctl, arm, done } = await open(body, { signal });
     const splitter = new StreamSplitter({ toolCalls: !!tools?.length && !structured });
     // An inline call whose text is already in a tool result or an untrusted block of this request is an echo of that content, not a call.
@@ -249,6 +274,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
         if (tc.function?.name) cur.name += tc.function.name;
         if (tc.function?.arguments) cur.arguments += tc.function.arguments;
         acc.set(i, cur);
+        if (cur.name && cur.name !== writing) { writing = cur.name; onDelta?.({ phase: 'writing', tool: cur.name }); }
       }
     };
 
@@ -261,14 +287,14 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       for (const ev of sse.end()) handle(ev);
     } catch (e) {
       if (!overBudget || signal?.aborted) {
-        if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' });
+        if (signal?.aborted) throw abortError(signal);
         if (ctl.signal.aborted && ctl.signal.reason instanceof LlmError) throw ctl.signal.reason;
         throw e instanceof LlmError ? e : new LlmError(`stream failed: ${e.message}`);
       }
     } finally { done(); }
     // Over its thinking budget, or the output cap used up by thinking with no answer: ask again with thinking off, from the notes so far.
     if (plan && plan.level !== 'none' && !forceLevel && (overBudget || (finishReason === 'length' && !content.trim() && !acc.size))) {
-      const second = await chat({ messages, tools, signal, use, effort, forceLevel: 'none', notes: `<thinking-notes>\nYour reasoning so far (cut off because it ran too long):\n${reasoning.slice(-4000)}\n</thinking-notes>\nStop reasoning. Write the answer now, directly, from these notes. Decide once: do not revise it afterwards.`, onDelta });
+      const second = await chat({ messages, tools, signal, use, effort, forceLevel: 'none', maxTokens: Math.max(maxTokens - (plan.budget ?? 0), config.maxOutputTokens ?? 0), /* the same room for the answer as the first send */ notes: `<thinking-notes>\nYour reasoning so far (cut off because it ran too long):\n${reasoning.slice(-4000)}\n</thinking-notes>\nStop reasoning. Write the answer now, directly, from these notes. Decide once: do not revise it afterwards.`, onDelta });
       return { ...second, reasoning: `${reasoning}\n\n[Thinking cut off at the budget.]` };
     }
     emit(splitter.flush());
@@ -295,8 +321,11 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       if (!res.ok) return { reachable: false, error: `HTTP ${res.status}`, tokensPerSec: last?.tokensPerSec ?? null };
       // LM Studio lists "qwen3.8-27b" for the key "unsloth/qwen3.8-27b", so the match below also accepts the part after the slash.
       const ids = ((await res.json()).data ?? []).map((m) => m.id);
-      const mine = await listModels().then((r) => r.models.find((m) => sameModel(m.key, config.modelId))).catch(() => null); // size on disk, loaded context, vision
-      return { reachable: true, sizeBytes: mine?.sizeBytes ?? null, loadedContext: mine?.loadedContext ?? null, vision: mine?.vision ?? null, contextChoices: mine?.contextChoices ?? null, contextFit: mine?.contextFit ?? null, contextLength: config.contextLength, modelId: config.modelId, settings: { thinking: config.thinking?.chat ?? false, temperature: config.sampling?.temperature ?? null, mtp: !!config.mtp?.enabled }, loaded: ids, modelPresent: ids.some((id) => id === (config.requestModel ?? config.modelId) || (config.requestModel ?? config.modelId).endsWith(`/${id}`)), tokensPerSec: last?.tokensPerSec ?? null, lastRequestAt: last?.at ?? null };
+      // LM Studio's /v1/models lists every downloaded model, so only its own list says what is loaded. llama-server has no such list (404) and serves only what it has loaded.
+      const list = await listModels().catch((e) => (e.status === 404 ? null : { models: [] }));
+      const mine = list?.models.find((m) => sameModel(m.key, config.modelId)); // size on disk, loaded context, vision
+      const installed = ids.some((id) => sameModel(id, config.requestModel ?? config.modelId));
+      return { reachable: true, sizeBytes: mine?.sizeBytes ?? null, loadedContext: mine?.loadedContext ?? null, vision: mine?.vision ?? null, contextChoices: mine?.contextChoices ?? null, contextFit: mine?.contextFit ?? null, contextLength: config.contextLength, modelId: config.modelId, settings: { thinking: config.thinking?.chat ?? false, temperature: config.sampling?.temperature ?? null, mtp: !!config.mtp?.enabled }, modelInstalled: installed, modelPresent: list ? !!mine?.loaded : installed, tokensPerSec: last?.tokensPerSec ?? null, lastRequestAt: last?.at ?? null };
     } catch (e) { return { reachable: false, error: e.cause?.code ?? e.message, tokensPerSec: last?.tokensPerSec ?? null }; }
   }
 
@@ -304,11 +333,13 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   function prepareProxyBody(input) {
     const body = { ...input, ...config.sampling, model: config.requestModel ?? config.modelId };
     delete body.chat_template_kwargs; delete body.reasoning_effort;
+    if (Array.isArray(body.messages)) body.messages = body.messages.map((m) => (m.tool_calls ? { ...m, tool_calls: m.tool_calls.map(sendable) } : m));
     const cap = Math.floor(config.contextLength / 2);
     if (!Number.isFinite(body.max_tokens) || body.max_tokens > cap) body.max_tokens = cap;
     return applyThinking(body, 'agent');
   }
   async function raw(body, { signal } = {}) {
+    await ensureLoaded({ signal });
     const { res, arm, done } = await open(prepareProxyBody(body), { signal });
     return { res, arm, done }; // the caller calls arm() on every chunk (inactivity timeout) and done() at the end
   }
@@ -317,7 +348,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   const root = base.replace(/\/v1$/, '');
   const native = async (p, body, signal = AbortSignal.timeout(120_000)) => {
     const res = await fetchImpl(`${root}/api/v1${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal } : { signal });
-    if (!res.ok) throw new LlmError(`LM Studio ${p} answered ${res.status}`, { status: res.status });
+    if (!res.ok) throw new LlmError(`LM Studio ${p} answered ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`, { status: res.status });
     return res.json();
   };
   // Vision and context. LM Studio turns vision on by the mmproj file beside the model and has no switch at load time, so a model whose
@@ -346,7 +377,9 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   }
   async function listModels() {
     const models = logical(await rawModels());
-    return { active: models.find((m) => sameModel(m.key, config.modelId))?.key ?? config.modelId, models };
+    const mine = models.find((m) => sameModel(m.key, config.modelId));
+    if (mine?.loadedContext) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
+    return { active: mine?.key ?? config.modelId, models };
   }
   // A model without a profile gets the safe request side: thinking off by the template switch, LM Studio's own sampling.
   // LM Studio lists a model as "qwen3.8-27b" where the config says "unsloth/qwen3.8-27b": the same model, with or without the publisher
@@ -361,13 +394,35 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     config.thinking = { ...config.thinking, ...p.thinking };
     config.sampling = p.sampling;
     const ctx = context ?? (p.vision?.context ? p.vision.context[vision === false ? 'off' : 'on'] : null) ?? p.contextLength;
-    if (ctx) config.contextLength = ctx;
+    if (ctx) wanted = config.contextLength = ctx;
     if (vision !== undefined || context !== undefined) prefs.set(key, { vision: vision ?? prefs.get(key)?.vision, context: context ?? prefs.get(key)?.context });
+  }
+  // Unloads what is there (one model fits the card) and loads `key`; `keep` is an instance that is already loaded just so.
+  async function load(all, key, context, keep = null) {
+    for (const m of all) if (m !== keep) for (const id of m.instanceIds) await native('/models/unload', { instance_id: id });
+    if (!keep) await native('/models/load', { model: key, context_length: context }, AbortSignal.timeout(300_000));
+  }
+  // Before every request: the chosen model is loaded, with the context the app chose. LM Studio would otherwise load it on demand with its
+  // own settings (or beside another model already on the card), and nobody would be told. One load at a time, shared by whoever waits.
+  let loading = null;
+  async function ensureLoaded({ signal, onLoading } = {}) {
+    if (loading) { onLoading?.(config.modelId); await abortable(loading.catch(() => {}), signal); } // left running by a stopped reply
+    let all;
+    try { all = await rawModels(); } catch { return; } // no model list (llama-server, or LM Studio is down: the request says which)
+    const key = config.requestModel ?? config.modelId;
+    if (!all.some((m) => sameModel(m.key, key))) return; // not installed: the server answers that itself
+    const live = all.find((m) => m.loaded && sameModel(m.key, key));
+    if (live) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
+    onLoading?.(config.modelId);
+    loading ??= load(all, key, wanted).finally(() => { loading = null; });
+    await abortable(loading, signal);
+    config.contextLength = wanted;
   }
   // Loads `key` with vision on or off and a context size. Anything not given comes from what was last chosen, then from the profile
   // (profiles[key].vision.context holds the size for each state: without the vision encoder there is room for more). Loaded as it is
   // already when nothing differs; otherwise everything is unloaded first (one model fits the card).
   async function selectModel(key, { vision, context } = {}) {
+    await loading?.catch(() => {});
     const all = await rawModels();
     const model = logical(all).find((m) => sameModel(m.key, key));
     if (!model) throw new LlmError('that model is not installed in LM Studio', { status: 404 });
@@ -375,14 +430,20 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const wantVision = model.vision?.available ? (vision ?? model.vision.on) : undefined; // undefined: this model has no switch
     const target = wantVision === false ? model.twinKey : model.key;
     const asked = Number(context);
-    const ctx = Number.isFinite(asked) && asked >= 2048 ? Math.min(Math.round(asked), model.maxContext ?? 1048576) : (p.vision?.context ? p.vision.context[wantVision === false ? 'off' : 'on'] : null) ?? p.contextLength ?? config.contextLength;
+    const ctx = Number.isFinite(asked) && asked >= 2048 ? Math.min(Math.round(asked), model.maxContext ?? 1048576) : (p.vision?.context ? p.vision.context[wantVision === false ? 'off' : 'on'] : null) ?? p.contextLength ?? wanted;
     const live = all.find((m) => m.loaded && sameModel(m.key, target));
     const keep = !!live && live.loadedContext === ctx; // already loaded just so: nothing to reload
-    for (const m of all) if (!(keep && m === live)) for (const id of m.instanceIds) await native('/models/unload', { instance_id: id });
-    if (!keep) await native('/models/load', { model: target, context_length: ctx }, AbortSignal.timeout(300_000));
+    await load(all, target, ctx, keep ? live : null);
     applyProfile(model.key, { vision: wantVision, context: ctx });
     return listModels();
   }
 
-  return { chat, health, raw, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
+  // Whether the model the requests go to can read an image: false when it has no vision or vision is off (the text-only twin has
+  // none), null when the backend cannot say (llama-server, not installed, not reachable).
+  async function canSee() {
+    const key = config.requestModel ?? config.modelId;
+    try { return (await rawModels()).find((m) => sameModel(m.key, key))?.hasVision ?? null; } catch { return null; }
+  }
+
+  return { chat, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
 }

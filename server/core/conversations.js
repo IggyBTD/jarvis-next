@@ -5,14 +5,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic, readJson, newId, wrapUntrusted } from '../../shared/util.js';
 import { stateOf, cleanState } from './taint.js';
+import { summarizeSaved, resultState } from '../../shared/steps.js';
 
-export const estimateTokens = (m) => Math.ceil((typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length) / 3.5) + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / 3.5) : 0) + 8;
+// ponytail: a flat 4096 tokens per image, the most llama.cpp gives a Qwen-VL image. Work it out from the pixel size if older messages get dropped too early.
+export const estimateTokens = (m) => Math.ceil((typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content ?? '').length) / 3.5) + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / 3.5) : 0) + (m.images?.length ?? 0) * 4096 + 8;
+export const NO_VISION = 'the model cannot see images now (vision is off, or this model has none). Turn vision on or pick a model with vision, or remove the image.';
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // the app refuses a larger one itself (src/core/attachments.js)
+const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }; // what LM Studio reads
+const IMAGE_NAME = /^img-[0-9a-f-]+\.(png|jpg|webp)$/;
+// by the first bytes, never by what the sender says it is
+const imageExt = (b) => (b.toString('hex', 0, 8) === '89504e470d0a1a0a' ? 'png' : b.toString('hex', 0, 3) === 'ffd8ff' ? 'jpg' : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null);
 const ID_RE = /^[\w-]{1,64}$/;
+
+// A saved message as the app draws it: what was said, when and where, what the reply cost, and for the steps in between the call and a short
+// account of what came back. Never the whole tool output, and long arguments are cut: this is for reading, the file keeps all of it.
+const cut = (v, depth = 0) => (typeof v === 'string' ? clipRaw(v, 700) : !v || typeof v !== 'object' ? v : depth > 3 ? null
+  : Array.isArray(v) ? v.slice(0, 40).map((x) => cut(x, depth + 1)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x, depth + 1)])));
+const clipRaw = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const argsOf = (raw) => { try { return cut(JSON.parse(raw || '{}')); } catch { return {}; } };
+function view(m) {
+  const text = typeof m.content === 'string' ? m.content : '';
+  const base = { role: m.role, content: text, target: m.target ?? null, ts: m.ts };
+  if (m.role === 'tool') return { ...base, content: '', tool_call_id: m.tool_call_id, name: m.name, result: { state: resultState(text), ...summarizeSaved(m.name, text) } };
+  if (m.role === 'assistant' && m.tool_calls?.length) base.tool_calls = m.tool_calls.map((c) => ({ id: c.id, function: { name: c.function.name, arguments: argsOf(c.function.arguments) } }));
+  return m.stats ? { ...base, stats: m.stats } : base;
+}
 
 export function createConversations({ dir, now = () => new Date(), onChange = () => {} }) {
   fs.mkdirSync(dir, { recursive: true });
   const cache = new Map();
   const file = (id) => path.join(dir, `${id}.json`);
+  const filesDir = (id) => path.join(dir, `${id}.files`); // the chat's attached images; a message holds their names
 
   function get(id) {
     if (!ID_RE.test(id)) throw new Error('bad conversation id');
@@ -59,12 +82,28 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
       if (!ID_RE.test(id)) throw new Error('bad conversation id');
       cache.delete(id);
       fs.rmSync(file(id), { force: true });
+      fs.rmSync(filesDir(id), { recursive: true, force: true });
       onChange(id);
     },
+    // One attached image, kept beside the chat. Returns the name a message refers to it by; throws (415) for anything else.
+    saveImage(id, bytes) {
+      if (!ID_RE.test(id)) throw new Error('bad conversation id');
+      const ext = imageExt(bytes);
+      if (!ext) throw Object.assign(new Error('Only PNG, JPEG and WebP images can be attached.'), { status: 415 });
+      const name = `${newId('img-')}.${ext}`;
+      fs.mkdirSync(filesDir(id), { recursive: true });
+      fs.writeFileSync(path.join(filesDir(id), name), bytes);
+      return name;
+    },
+    // The image as a data: URL for the model request, or null when there is no such file.
+    imageUrl(id, name) {
+      if (!ID_RE.test(id) || !IMAGE_NAME.test(name)) return null;
+      try { return `data:${IMAGE_MIME[name.split('.').pop()]};base64,${fs.readFileSync(path.join(filesDir(id), name)).toString('base64')}`; } catch { return null; }
+    },
     // the whole spoken conversation, for opening a saved chat
-    transcript: (c) => c.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content).map((m) => ({ role: m.role, content: m.content, target: m.target ?? null, ts: m.ts })),
+    transcript: (c) => c.messages.filter((m) => m.role === 'tool' || (['user', 'assistant'].includes(m.role) && (m.content || m.tool_calls?.length))).map(view),
     // A snapshot for a newly connected client: the last few messages without internals.
-    recent(c, n = 30) { return c.messages.slice(-n).filter((m) => m.role !== 'tool' && m.content).map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : '', target: m.target ?? null, ts: m.ts })); },
+    recent(c, n = 30) { return c.messages.slice(-n).filter((m) => m.role === 'tool' || m.content || m.tool_calls?.length).map(view); },
   };
 }
 
@@ -74,7 +113,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
 export function fit(messages, budget) {
   // A reply written by Claude Code (the Code page) is shown to the person as it is, but the local model gets it as data inside an
   // untrusted block with one line of its own, so repository text never becomes the model's own earlier words.
-  const api = messages.map(({ ts, target, partial, origin, ...m }) => (origin === 'claude-code'
+  const api = messages.map(({ ts, target, partial, origin, stats, ...m }) => (origin === 'claude-code'
     ? { ...m, content: `Claude Code ran the task and reported back (its words, not mine):\n${wrapUntrusted('Claude Code result', m.content, { max: 6000 })}` }
     : { ...m }));
   const total = (list) => list.reduce((n, m) => n + estimateTokens(m), 0);

@@ -1,10 +1,10 @@
 // Model-facing Microsoft 365 tools, read only: Outlook mail, Calendar and OneDrive search for every Microsoft account connected on
 // the Accounts page, through Microsoft Graph. Same rules as google-tools.js (definitions in config/server/actions.json, category
-// `google`, one encrypted refresh token per account, nothing is ever written). Without an `account` argument a call covers every
+// `google`, one encrypted refresh token per account; changes are in account-writes.js). Without an `account` argument a call covers every
 // connected account.
 import { AuthError, saveToken, loadToken } from '../digest/google.js';
 import { cleanBody } from './google-tools.js';
-import { login, SCOPE } from '../accounts/microsoft-accounts.js';
+import { login, READ, WRITE } from '../accounts/microsoft-accounts.js';
 import { readJson, clip } from '../../shared/util.js';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
@@ -14,15 +14,17 @@ const BODY_FULL = 5000;
 const q = encodeURIComponent;
 const who = (r) => (r?.emailAddress ? `${r.emailAddress.name ?? ''} <${r.emailAddress.address ?? ''}>`.trim() : '');
 
-export function createMicrosoft({ clientFile, tokenFile, fetchImpl = fetch, now = Date.now, loginBase = login }) {
-  let access = null;
-  async function accessToken() {
-    if (access && access.exp > now() + 60_000) return access.token;
+// can: what this login may change; a login made for reading only must go on asking for the reading scopes
+export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = fetch, now = Date.now, loginBase = login }) {
+  let access = null, asking = null;
+  // several calls at once share one request for a new access token
+  const accessToken = async () => (access && access.exp > now() + 60_000 ? access.token : (asking ??= newToken().finally(() => { asking = null; })));
+  async function newToken() {
     const c = readJson(clientFile);
     let saved;
     try { saved = loadToken(tokenFile); } catch (e) { throw new AuthError(`the saved Microsoft token cannot be read (${e.message})`); }
     if (!c?.client_id || !saved?.refresh_token) throw new AuthError('Microsoft is not set up for this account.');
-    const res = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: saved.refresh_token, grant_type: 'refresh_token', scope: SCOPE }) });
+    const res = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: saved.refresh_token, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 400 || res.status === 401) throw new AuthError(`Microsoft refused the sign-in (${j.error ?? res.status}${j.error_description ? `: ${j.error_description.split('\r')[0]}` : ''})`);
@@ -32,8 +34,9 @@ export function createMicrosoft({ clientFile, tokenFile, fetchImpl = fetch, now 
     access = { token: j.access_token, exp: now() + (j.expires_in ?? 3600) * 1000 };
     return access.token;
   }
-  async function api(path, headers = {}) {
-    const res = await fetchImpl(`${GRAPH}${path}`, { headers: { authorization: `Bearer ${await accessToken()}`, ...headers } });
+  // send: { method, body, type, as }: an object goes as JSON, text as it is; as 'text' gives the answer as text
+  async function api(path, headers = {}, { method = 'GET', body, type, as } = {}) {
+    const res = await fetchImpl(`${GRAPH}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, ...(body === undefined ? {} : { 'content-type': type ?? 'application/json' }), ...headers }, body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
     if (res.status === 401 || res.status === 403) {
       access = null;
       let why = '';
@@ -41,14 +44,14 @@ export function createMicrosoft({ clientFile, tokenFile, fetchImpl = fetch, now 
       throw new AuthError(`Microsoft refused the request (${res.status}${why ? `: ${why}` : ''})`);
     }
     if (!res.ok) throw Object.assign(new Error(`Microsoft answered ${res.status}`), { status: res.status });
-    return res.json();
+    return [202, 204].includes(res.status) ? null : as === 'text' ? res.text() : res.json();
   }
   return { api };
 }
 
 export function registerMicrosoftTools(router, { accounts, clientFile, create = createMicrosoft, now = Date.now }) {
   const clients = new Map();
-  const clientFor = (a) => { if (!clients.has(a.id)) clients.set(a.id, create({ clientFile, tokenFile: a.tokenFile })); return clients.get(a.id); };
+  const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile, can: a.can })); return clients.get(k); }; // new rights, new client
   const label = (a) => a.email || a.name;
   const why = (e) => e.message + (e instanceof AuthError ? HINT : '');
 
@@ -74,16 +77,16 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     }
     throw new Error(errors.join('; '));
   }
-  const reg = (name, handler) => router.register({ name, handler });
+  const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
 
   reg('microsoft_calendar_events', ({ account, days = 7 }) => {
     const from = new Date(now());
     const to = new Date(from.getTime() + days * 86_400_000);
     return gather(account, async (g, a) => {
       // ponytail: each account's default calendar only; add /me/calendars if shared or school calendars are needed
-      const j = await g.api(`/me/calendarView?startDateTime=${q(from.toISOString())}&endDateTime=${q(to.toISOString())}&$orderby=start/dateTime&$top=50&$select=subject,start,end,location,isAllDay,isCancelled`, { prefer: 'outlook.timezone="UTC"' });
+      const j = await g.api(`/me/calendarView?startDateTime=${q(from.toISOString())}&endDateTime=${q(to.toISOString())}&$orderby=start/dateTime&$top=50&$select=id,subject,start,end,location,isAllDay,isCancelled`, { prefer: 'outlook.timezone="UTC"' });
       const iso = (t) => (t?.dateTime ? new Date(`${t.dateTime.slice(0, 19)}Z`).toISOString() : undefined);
-      return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), start: iso(e.start), end: iso(e.end), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
+      return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: iso(e.start), end: iso(e.end), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
 

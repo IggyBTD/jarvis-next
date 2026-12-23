@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createMicrosoftAccounts } from '../../server/accounts/microsoft-accounts.js';
+import { createMicrosoftAccounts, login } from '../../server/accounts/microsoft-accounts.js';
 import { registerMicrosoftTools } from '../../server/core/microsoft-tools.js';
 import { loadToken } from '../../server/digest/google.js';
 import { tmpDir, rmDir } from '../helpers.js';
@@ -36,6 +36,11 @@ test('microsoft accounts: sign-in link, loopback redirect, stored token, remove'
     assert.equal(await m.remove(id), true);
     assert.deepEqual(m.list(), []);
   } finally { rmDir(dir); }
+});
+
+test('microsoft accounts: personal accounts are let in unless a tenant is set', () => {
+  assert.match(login(), /\/common\//); // "organizations" answers "You can't sign in here with a personal account"
+  assert.match(login('uni.edu'), /\/uni\.edu\//);
 });
 
 test('microsoft accounts: no client file gives a clear 409; a refusal from Microsoft is shown', async () => {

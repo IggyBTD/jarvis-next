@@ -14,7 +14,7 @@ test('effort notes', () => {
   assert.match(effortNote('max'), /plan[\s\S]*thoroughly/);
 });
 
-test('the abliterated model is named without its maker', () => assert.equal(prettyModelName('huihui-ai_qwen3-14b-abliterated'), 'Qwen 3 14B Abliterated'));
+test('the abliterated model is named without its maker', () => assert.equal(prettyModelName('huihui-ai_qwen3-14b-abliterated'), 'Qwen 3 Abliterated'));
 
 test('repeat guard: the third identical call in one message is a loop; different arguments are not', async () => {
   const { repeated } = await import('../../server/core/orchestrator.js');
