@@ -1,6 +1,6 @@
 ---
 name: JARVIS
-description: A local AI assistant drawn as a molecular model kit; every reply, step and service is an atom bonded into the conversation.
+description: A local AI assistant drawn as a molecular model kit; quiet text, flat marks, and one line that says what it is doing.
 colors:
   bg: "#F2F5F4"
   surface-1: "#E9EEEC"
@@ -18,16 +18,13 @@ colors:
   accent-wash: "rgba(10, 138, 124, 0.12)"
   on-accent: "#FFFFFF"
   warm: "#076B60"
-  atom-rim: "#06594F"
-  atom-shine: "rgba(255, 255, 255, 0.6)"
   danger: "#B3302A"
   danger-wash: "rgba(179, 48, 42, 0.12)"
   on-danger: "#FFFFFF"
   ok: "#2F7A4C"
   ok-wash: "rgba(47, 122, 76, 0.12)"
   rod: "#9AA8A6"
-  rod-atom: "#B5C0BE"
-  rod-rim: "#7F8E8C"
+  rod-atom: "#7F8E8C"
   bubble: "#E2E9E7"
   scrim: "rgba(19, 24, 25, 0.28)"
   core-back: "#B9C4C2"
@@ -36,16 +33,13 @@ colors:
   rail-hover: "#202829"
   rail-active: "#263032"
   rail-line: "#2A3436"
+  rail-thumb: "#38464A"
   rail-ink-1: "#E9EFED"
   rail-ink-2: "#A9B8B6"
   rail-ink-3: "#8A9A98"
   rail-teal: "#5FD6C6"
   rail-atom: "#3FC1B0"
-  rail-atom-rim: "#1F7D71"
-  rail-rod: "#4A5856"
   rail-danger: "#F07A6E"
-  rail-danger-rim: "#8E2F27"
-  rail-on-atom: "#06201C"
   bg-dark: "#121718"
   surface-1-dark: "#161C1D"
   surface-2-dark: "#1A2122"
@@ -61,13 +55,11 @@ colors:
   accent-dim-dark: "#2A7F75"
   accent-wash-dark: "rgba(63, 193, 176, 0.14)"
   on-accent-dark: "#06201C"
-  atom-rim-dark: "#2A8F82"
   danger-dark: "#F07A6E"
   on-danger-dark: "#1A0A08"
   ok-dark: "#7FC596"
   rod-dark: "#4F5E5C"
-  rod-atom-dark: "#56645F"
-  rod-rim-dark: "#6D7D7A"
+  rod-atom-dark: "#6D7D7A"
   bubble-dark: "#222A2C"
   core-back-dark: "#33403F"
   scrim-dark: "rgba(0, 0, 0, 0.5)"
@@ -75,6 +67,7 @@ colors:
   rail-hover-dark: "#161C1D"
   rail-active-dark: "#1D2526"
   rail-line-dark: "#1F2729"
+  rail-thumb-dark: "#2F3B3D"
 typography:
   display:
     fontFamily: "'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif"
@@ -96,7 +89,7 @@ typography:
     fontFamily: "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif"
     fontSize: "16px"
     fontWeight: 400
-    lineHeight: "27px"
+    lineHeight: "24px"
   body:
     fontFamily: "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif"
     fontSize: "14px"
@@ -137,13 +130,12 @@ typography:
     lineHeight: "24px"
     letterSpacing: "0.04em"
 rounded:
-  rod: "1px"
   sm: "8px"
   md: "12px"
   lg: "20px"
   tail: "6px"
   pill: "999px"
-  atom: "50%"
+  round: "50%"
 spacing:
   s-1: "4px"
   s-2: "8px"
@@ -157,14 +149,14 @@ components:
   button-send:
     backgroundColor: "{colors.accent-mid}"
     textColor: "{colors.on-accent}"
-    rounded: "{rounded.atom}"
+    rounded: "{rounded.round}"
     size: "32px"
   button-send-hover:
     backgroundColor: "{colors.accent}"
   button-stop:
     backgroundColor: "{colors.text}"
     textColor: "{colors.bg}"
-    rounded: "{rounded.atom}"
+    rounded: "{rounded.round}"
     size: "32px"
   button-primary:
     backgroundColor: "{colors.accent}"
@@ -205,8 +197,8 @@ components:
   composer:
     backgroundColor: "{colors.surface-2}"
     textColor: "{colors.text}"
-    rounded: "{rounded.lg}"
-    padding: "12px"
+    rounded: "{rounded.md}"
+    padding: "7px"
   bubble-user:
     backgroundColor: "{colors.bubble}"
     textColor: "{colors.text}"
@@ -261,8 +253,8 @@ components:
     height: "32px"
     padding: "0 12px"
   target-switch-on:
-    backgroundColor: "{colors.rail-atom}"
-    textColor: "{colors.rail-on-atom}"
+    backgroundColor: "{colors.rail-thumb}"
+    textColor: "{colors.rail-ink-1}"
     rounded: "{rounded.sm}"
   tab:
     textColor: "{colors.text-2}"
@@ -293,19 +285,19 @@ components:
 
 **Creative North Star: "The Molecular Model Kit"**
 
-JARVIS's work is a structure being assembled in front of its owner. The ground is lab-white with a cool teal cast, the sidebar rail is carbon in both themes, JARVIS itself is teal plastic, and everything that connects one thing to another is a pale grey rod. The signature object is the node mesh in kit mode: 48 atoms on a Fibonacci sphere, each bonded to its three nearest neighbours, drawn as flat discs and round-capped rods. It is the hero on the empty chat, the brand mark in the rail, and the small atom that sits on the newest reply and spins while a reply or a step runs. The kit also has a periodic table: each artifact type is an element tile with a two-letter symbol. The same vocabulary carries into the conversation: every reply, step row, action and error of a turn is an atom, and consecutive ones are bonded by a vertical rod into a step chain. Services at the foot of the rail are atoms on one horizontal bond.
+JARVIS's work is a structure being assembled in front of its owner. The ground is lab-white with a cool teal cast, the sidebar rail is carbon in both themes, JARVIS itself is teal plastic, and lines are thin and grey. The signature object is the node mesh in kit mode: 48 atoms on a Fibonacci sphere, each bonded to its three nearest neighbours, drawn as flat discs and round-capped rods. It is the hero on the empty chat, the brand mark in the rail, and the small mesh that sits on the newest reply and spins while a reply or a step runs. The kit also has a periodic table: each artifact type is an element tile with a two-letter symbol. The conversation is plain text on one left edge, with no marks beside it: a long job is one task card and one line that says what JARVIS is doing now (the run row). The services at the foot of the rail are one sentence with the same marks, and a plain list in its menu.
 
-The system is calm and dense the way a desktop tool is dense: 14 px interface text, 16 px reading text, quiet 1 px lines, flat surfaces, one colour that means "JARVIS" and one that means "wrong". Depth comes from tone (ground, the four surface steps) rather than from shadows; only things that float over content cast one. Atoms are flat discs, never shaded spheres: a fill, a darker rim and a small white crescent on the upper left.
+The system is calm and dense the way a desktop tool is dense: 14 px interface text, 16 px reading text, quiet 1 px lines, flat surfaces, one colour that means "JARVIS" and one that means "wrong". Depth comes from tone (ground, the four surface steps) rather than from shadows; only things that float over content cast one. Every icon and mark is flat 2D: one solid fill or one even stroke. The node mesh is the only thing that shows depth.
 
 The nodes design is a skin over a shared component layer: its own token values (`src/nodes/tokens.css`) under the same names the shared styles read (`src/ui/*.css`), then one layer (`src/nodes/nodes.css`) that adds the kit's parts and removes what the kit refuses. The phone app (`mobile.html`) uses the same tokens. It rejects the grey chat column with a logo on top, and the cyan hologram on black that the old HUD used.
 
 **Key Characteristics:**
 - Lab-white ground (light) or deep carbon-teal ground (dark); the rail is carbon in both.
-- One voice colour, teal, in three steps, for JARVIS's atoms, the primary action, focus, the current item and the busy level.
+- One voice colour, teal, in three steps, for JARVIS's marks, the primary action, focus, the current item and the busy level.
 - Red only for errors, denials, a service that is down and the high load level.
-- Flat atoms (fill, rim, crescent) and round-capped grey rods as the recurring motif.
+- Flat marks (one fill or one even stroke), a different shape for each state, and thin grey lines.
 - Segoe UI Variable for text, Cascadia Code for every number, path, model id and element symbol.
-- Motion is "arrive and bond": a scale-in for the atom, a draw-in for its rod. On the empty page only the mesh moves.
+- Motion is "arrive": a new line fades in and rises 4 px. On the empty page only the mesh moves.
 
 ## Colors
 
@@ -313,35 +305,34 @@ A cool, near-neutral lab palette with teal plastic for JARVIS and red plastic fo
 
 ### Primary
 - **Teal ink** (accent / accent-dark): the step that carries small teal text (5.1:1 on the ground): links, the element symbol, the pressed tool button's icon, the selected nav or tab mark in shared styles, the focus outline, the filled primary button in the approval dialog and the phone app. In dark it brightens to the lightest teal.
-- **Model-kit teal** (accent-mid / accent-mid-dark): the plastic itself. Reply atoms, a finished step's atom, the hero mesh's front atoms (`--core-atom`), the send button, the inset ring of an element tile, the focused composer border, the selected tab's atom, the approval dialog border, a hovered artifact card's border, the recording mic, the context ring at the busy level, checkboxes.
+- **Model-kit teal** (accent-mid / accent-mid-dark): the plastic itself. A finished task's disc, the hero mesh's front atoms (`--core-atom`), the send button, the inset ring of an element tile, the focused composer border, the selected tab's mark, the approval dialog border, a hovered artifact card's border, the recording mic, the context ring at the busy level, checkboxes.
 - **Idle teal** (accent-dim): the track of a running chat's spinner, and idle strokes; never text.
 - **Teal wash** (accent-wash): the fill of an element tile, a pressed tool button, a waiting approval card, text selection.
-- **Atom rim** (atom-rim): the darker ring of every teal atom, and the hero mesh's rim (`--core-rim`).
-- **Busy teal** (warm): the kit has no amber, so the shared "warm" role maps to a deeper teal: an approval card's border and "Needs approval" state, a queued step, a waiting chat, the mic while listening, bars and traces past 70 %.
-- **Rail teal** (rail-teal, rail-atom, rail-atom-rim, rail-on-atom): the same plastic tuned for the carbon rail: the new-chat atom, the current chat's atom, a running or unseen chat, a service that is up, the icon of the active nav item, the pressed PC/Mac segment (with rail-on-atom ink), the rail search focus border and the rail's focus outline.
+- **Busy teal** (warm): the kit has no amber, so the shared "warm" role maps to a deeper teal: an approval card's border and "Needs approval" state, a step waiting for approval, a waiting chat, the mic while listening, bars and traces past 70 %.
+- **Rail teal** (rail-teal, rail-atom): the same plastic tuned for the carbon rail: the new-chat plus, a running, waiting or unseen chat, a service that is up, the icon of the active nav item, the dot of the pressed PC/Mac segment, the rail search focus border and the rail's focus outline.
 
 ### Secondary
-- **Fault red** (danger / danger-dark, danger-wash, rail-danger, rail-danger-rim): error lines and their atoms, a failed or denied step, a denied approval card's border, Deny on hover, a cut network link, a service that is down (drawn as a diamond, not only a colour), deleted diff lines, and the high load level (past 90 %).
+- **Fault red** (danger / danger-dark, danger-wash, rail-danger): error lines, the word "failed" or "not approved" on a step, a denied approval card's border, Deny on hover, a cut network link, a service that is down (drawn as a cross, not only a colour), deleted diff lines, and the high load level (past 90 %).
 
 ### Tertiary
 - **Done green** (ok / ok-dark, ok-wash): finished and added things only: added diff lines and their counts, new or written files, a loaded model's dot, a finished background job, an approved card's border. Muted, never a fill larger than a row tint.
 
 ### Neutral
-- **Lab white** (bg): the page ground, the inside of hollow atoms, tool output wells.
+- **Lab white** (bg): the page ground, tool output wells.
 - **Surface steps** (surface-1 to surface-4): surface-2 is specimen white (composer, cards, menus, dialogs); surface-1 is the sunk well (tool cards, code blocks, reasoning, blockquotes); surface-3 is hover and the selected tab; surface-4 is segmented-control tracks, inline code and badges.
 - **Bubble grey** (bubble): the owner's own messages, on desktop and phone.
 - **Hairline** (border, border-strong): 1 px dividers and card borders; border-strong for interactive outlines (composer, starters, card buttons, menus, artifact and tool cards).
 - **Carbon ink** (text, text-2, text-3): primary, secondary and quiet text (meta, placeholders, empty states). Each reaches 4.5:1 on bg and surface-1 to surface-3.
-- **Rod grey** (rod, rod-atom, rod-rim): bonds of the step chain and step lists, the grey atom of a step row or action, an idle tab's atom, the context ring at rest, a hovered starter's border; the hero mesh's back atoms and rods (`--core-back`, `--core-rod`) step from these towards the ground.
-- **Carbon rail** (rail, rail-hover, rail-active, rail-line, rail-ink-1..3, rail-rod): the sidebar, in both themes; dark mode deepens it.
+- **Rod grey** (rod, rod-atom): the context ring at rest (rod), the mark of an idle tab (rod-atom, 3:1 on the ground), a hovered starter's border; the hero mesh's back atoms and rods (`--core-back`, `--core-rod`) step from these towards the ground.
+- **Carbon rail** (rail, rail-hover, rail-active, rail-line, rail-thumb, rail-ink-1..3): the sidebar, in both themes; dark mode deepens it.
 - **Scrim** (scrim / scrim-dark): the backdrop behind the approval dialog, and nowhere else.
 
 ### Named Rules
 **The One Plastic Rule.** Teal means JARVIS, the action you are about to take, where you are, or that something is busy. It never decorates a section, a heading or a title (page titles carry no accent bar).
 
-**The Red Atom Rule.** Red is for something that went wrong or was refused, and for the high load level. A state that is only "busy" or "waiting" is teal, not red, and never amber.
+**The Red Rule.** Red is for something that went wrong or was refused, and for the high load level. A state that is only "busy" or "waiting" is teal, not red, and never amber.
 
-**The Grey Rod Rule.** Bonds are grey. The rail's live readout bars are grey until 70 %, teal past it and red past 90 %.
+**The Grey Line Rule.** Lines between marks are grey. Load bars are grey until 70 %, teal past it and red past 90 %.
 
 **The Carbon Rail Rule.** The rail is carbon in light and dark alike and uses its own rail-* tokens; main-area tokens are never used on the rail.
 
@@ -357,8 +348,8 @@ A cool, near-neutral lab palette with teal plastic for JARVIS and red plastic fo
 The scale is 12, 13, 14, 16 and 20 px from the tokens, plus 32 px for the greeting and page titles; nothing is smaller than 12 px.
 - **Display** (400, 32 px, 1.15, -0.015em, Display face): the greeting under the hero mesh and page titles (Artifacts, Settings, Projects and the rest).
 - **Headline** (600, 20 px, 28 px): first- and second-level headings inside replies.
-- **Title** (600, 16 px, 24 px): settings card heads, third-level reply headings, the phone app's bar title; 14 px at 600 for the column title, card titles and the usage card title.
-- **Body reply** (400, 16 px, 27 px): assistant replies, at most 760 px wide. The owner's own messages are 16 px at 24 px.
+- **Title** (600, 16 px, 24 px): settings card heads, third-level reply headings, the phone app's bar title; 14 px at 600 for the column title, card titles and the usage card title; 13 px at 600 for a section of the Overview.
+- **Body reply** (400, 16 px, 24 px): assistant replies, at most 760 px wide, 12 px between paragraphs, lists and boxes, 24 px above a first- or second-level heading and 16 px above a smaller one. The owner's own messages are 16 px at 24 px.
 - **Body** (400, 14 px, 20 px): the interface default: nav items, settings rows, menus.
 - **Label** (400, 13 px, 20 px): starters, tabs, tool cards, step lines, explanations under settings.
 - **Caption** (12 px, 16 px): meta under replies, card buttons (600), rail list heads (600), service names, readout labels.
@@ -372,13 +363,13 @@ The scale is 12, 13, 14, 16 and 20 px from the tokens, plus 32 px for the greeti
 
 ## Layout
 
-A two-column frame: a 272 px carbon rail (hidden with Ctrl+\) and a main column under a 40 px strip. The chat page splits into the conversation and an optional workspace (44 % wide by default, at least 400 px each side) separated by an 8 px drag track; the workspace stays closed until something opens in it, and under 1100 px wide it covers the conversation instead of sharing the row. The Code page reuses the same conversation, with its usage card and changes beside it.
+A two-column frame: a 272 px carbon rail (hidden with Ctrl+\) and a main column under a 40 px strip. The chat page splits into the conversation and an optional panel. Its Overview is a column of 320 px with a hairline on its left and no splitter; an artifact, System and Server get the wide panel (44 % by default, at least 400 px each side, its width remembered) behind an 8 px drag track. Going from one to the other is immediate, and neither the artifact nor the conversation loses its place. Under 1100 px wide the panel covers the conversation instead of sharing the row. The Code page reuses the same conversation, with its usage card and changes beside it.
 
 When the conversation is empty, the hero mesh, greeting, one line about the machine, the composer, its control row, the starters and the machine facts stack in the vertical middle. Once the first message lands, the transcript fills the column (760 px measure, 32 px gutter) and the composer sits at the foot.
 
-Spacing runs on a 4 px base (4, 8, 12, 16, 24, 32, 48, 64); control heights are 28, 32 and 40 px, and 44 px on the phone. Pages (Settings, Artifacts, Projects, Accounts, Scheduled) sit in a 760 px column; cards pad 16 px; the workspace pads 24 px.
+Spacing runs on a 4 px base (4, 8, 12, 16, 24, 32, 48, 64); control heights are 28, 32 and 40 px, and 44 px on the phone. Pages (Artifacts, Projects, Scheduled) sit in a 760 px column, Settings in 960 px with its menu; cards pad 16 px; the Overview pads 16 px, the wide panel 24 px.
 
-Responsive: the composer is a size container (under 560 px it drops the context meter and the target tag, under 420 px the link and web toggles). Under 780 px tall the rail drops its live readout; under 660 px tall the services shrink to their atoms (names stay in the tooltip and for screen readers); under 640 px tall nav rows drop to 28 px. The System panel reflows from one to two to twelve columns with its container. The phone app is one fixed screen that follows the visual viewport, with 44 px targets and the composer riding the keyboard.
+Responsive: the composer is a size container (under 560 px it drops the context meter and the target tag, under 420 px the link and web toggles). Under 640 px tall nav rows drop to 28 px. The System panel reflows from one to two to twelve columns with its container. The phone app is one fixed screen that follows the visual viewport, with 44 px targets and the composer riding the keyboard.
 
 ## Elevation & Depth
 
@@ -394,16 +385,29 @@ Flat by default; depth is tonal. The ground and the four surface steps do the la
 
 ## Shapes
 
-Gently rounded rectangles for containers and perfect circles for everything that is an atom. Three corner steps carry almost everything: 8 px for buttons, rows, tabs, nav items and element tiles; 12 px for cards, tool cards, code blocks, menus, the dialog and the rail search; 20 px for the composer and the owner's bubble, whose bottom-right corner is a 6 px tail. Starters, machine facts and the target pill are pills. Corners of 1 or 2 px exist only on the 2 px bond rods (and the 4 px bar tracks they echo).
+Gently rounded rectangles for containers and plain circles for dots. Three corner steps carry almost everything: 8 px for buttons, rows, tabs, nav items and element tiles; 12 px for cards, tool cards, code blocks, menus, the composer, the dialog and the rail search; 20 px for the owner's bubble, whose bottom-right corner is a 6 px tail. Starters, machine facts and the target pill are pills. Corners of 1 or 2 px exist only on the 4 px bar tracks and the dash mark.
 
-The atom recipe is the recurring silhouette: a circle in the plastic colour, an inset ring 1 to 1.5 px in the darker rim colour, and an inset 1 to 1.5 px offset of translucent white on the upper left for the crescent. A hollow atom (ground fill, 2 px teal ring) means pending: an approval not yet answered, a queued or running step, a waiting chat. A grey ring on the rail's ground means a service of unknown state; a down service is a small red diamond.
+State marks are 8 px (16 px in the task card) and flat. The shape carries the state, the colour repeats it, and the tooltip or accessible name says it in words:
 
-Bonds are 2 px rods with round caps: vertical in the step chain (from atom centre to the next atom) and inside a step list, horizontal in the services strip. Inside the mesh, bonds follow the sphere; outside it they run straight.
+| Shape | State | Drawn with |
+|---|---|---|
+| Solid disc | ok, done, reachable, loaded, new reply | a fill |
+| Flat cross | error, failed | a fill clipped with `--mark-cross` |
+| Closed ring | waiting, queued, needs your approval | an even 1.5 to 2 px border |
+| Open ring (a quarter missing) | running, loading | the same border, one side transparent |
+| Short dash | off, not loaded, not reachable | a fill clipped with `--mark-dash` |
+| Disc with a tick | a finished task | a fill, the tick in the ground colour |
+| Dashed ring | a task still to do | a 1.5 px dashed border |
+| Closed ring with three dots | a task left half done when the turn ended | an even border |
+
+The two clip shapes are tokens in both token files; the marks themselves are defined once in `src/ui/shell.css` (services, model chip, PC / Mac, panel rows) and `src/ui/run.css` (the task card, the phone too), so all designs share them. In a Windows contrast theme they take the theme's text colour.
+
+Inside the mesh, bonds follow the sphere.
 
 ### Named Rules
-**The Flat Atom Rule.** Atoms are fill, rim and crescent; never a radial gradient, a drop shadow or a glow. The mesh shows depth in four flat tone steps.
+**The Flat Mark Rule.** Every icon, dot, tile, slider thumb and legend mark is one solid fill or one even stroke in one colour. No highlight, crescent, inset shade, darker rim, gradient, shadow or glow, in either design or on the phone. An element tile is a flat wash with one even outline; the classic context ring is a gauge with one hard-edged arc. The node mesh (src/core/node-mesh.js) is the only exception.
 
-**The Straight Bond Rule.** Outside the mesh, a bond is straight and axis-aligned: vertical between steps, horizontal between services.
+**The One Line Rule.** While JARVIS works, the conversation shows one line for it, whatever the number of steps. Steps and thoughts never add dots, rails or lines of their own beside the text; they are inside that line, for whoever opens it.
 
 ## Components
 
@@ -429,28 +433,49 @@ Quiet, compact, and filled only when they are the next action.
 - **Internal Padding:** 8 to 16 px; settings cards 16 px.
 - **Artifact card and tile:** a 40 px element tile on the left spanning two lines; the title (14 px, 600) on the first, the type word in text-2 followed by the state or date in text-3 (12 px) on the second. Hover keeps specimen white and turns the border model-kit teal.
 
+### Settings
+A menu of sections (184 px, 32 px rows with a 16 px icon, two groups with a hairline between) stays on the left while one section shows beside it: Models, Prompts, Appearance, Shortcuts, then Accounts, JARVIS server, Services. Under 700 px the menu is a row of tabs on top. The gear, and Ctrl+comma, open Settings and close it again, back to the page it was opened from. Accounts has a block per service and a row per account with a state mark and a sentence; its state is asked of the service, so Connected means it. Remove turns red only under the pointer.
+
+### Settings rows
+No card: no border, fill or radius. A section is its title, an optional grey line, then rows with a hairline between them, 32 px from the next section. A row is 48 px (68 with a description under its label), label left, control flush right; fields are one width and the pairing code with its button fills the same width. A section that is a single setting (Appearance, Interface, Slash commands) is one row: title and line left, control right. Both designs, scoped to the two pages in `src/ui/pages.css`; Accounts, Scheduled and Projects keep the card.
+
+### Switch
+For on/off settings: the native checkbox with `role="switch"`, 36 by 20, 1 px text-3 outline, a 14 px thumb that slides 16 px in 150 ms (still with reduced motion); on is the accent fill with an on-accent thumb. Picking items from a list (the ticked models) stays a checkbox.
+
 ### Inputs / Fields
-- **Composer:** a 20 px rounded specimen-white card with a border-strong edge and the rest shadow; on focus the border turns model-kit teal and nothing glows. The textarea itself has no outline; the focus is the card. Its control row sits under it.
+- **Composer:** a 12 px rounded specimen-white card, 48 px high with one line and growing with the text, with a border-strong edge and the rest shadow; on focus the border turns model-kit teal and nothing glows. The textarea itself has no outline; the focus is the card. Its control row sits under it.
 - **Context meter:** a 12 px ring: rod grey at rest, model-kit teal past 70 %, red past 90 %. No conic fill.
 - **Rail search:** 32 px, 12 px corners, rail-hover fill, rail-line border that turns rail teal on focus.
 - **Focus outline (everywhere else):** 2 px solid teal ink, 2 px offset; rail teal on the rail.
 
 ### Navigation
-- **Rail:** carbon. The top row holds the sidebar toggle, the mesh logo (24 px) with the wordmark, and a chat/code segmented switch whose pressed icon is rail teal. Nav items are 32 px rows with 18 px line icons in rail-ink-3; hover rail-hover; current rail-active with the icon in rail teal; press scales to 0.985.
-- **New chat:** a nav row in rail-ink-1 at 600 whose plus sits inside a 24 px rail-teal atom.
-- **PC / Mac:** a segmented switch shown with the server on; the chosen computer is a rail-teal segment with carbon ink.
-- **Chats and folders:** 32 px rows in rail-ink-2; the current chat fills rail-active and carries an 8 px rail-teal atom. A running chat shows a stepped spinning ring (800 ms, eight steps), a waiting one a hollow teal ring, an unseen reply a filled atom.
-- **Foot:** the live readout (CPU, GPU, RAM: 12 px names, a 4 px bar, a mono value), the services molecule, then Settings.
-- **Workspace tabs:** 32 px, 8 px corners, 13 px; each carries an 8 px atom that is grey at rest and teal when selected; the selected tab fills surface-3. Each ends in a close button.
+- **Rail:** carbon. The top row holds the sidebar toggle, the mesh logo (24 px) with the wordmark, and the chat/code switch: a quiet rail-hover track, 28 px high with 32 px segments and 8 px corners, and a rail-thumb that fills its whole segment and slides to the one in use (200 ms, `--ease-move`); the chosen icon is rail-ink-1 and no icon in it moves. Nav items are 32 px rows with 18 px line icons in rail-ink-3; hover rail-hover; current rail-active with the icon in rail teal; press scales to 0.985.
+- **New chat:** a nav row in rail-ink-1 with a plain rail-teal plus, no circle.
+- **PC / Mac:** a segmented switch shown with the server on; the same track, corners and sliding thumb as the chat/code switch above it, the chosen computer in rail-ink-1. The mark is a disc when the computer is reachable and a dash when not. On the phone, Computer and Effort are the same control on surface-3 with a border-strong thumb, drawn 36 px high in a 44 px finger area.
+- **Chats and folders:** 32 px rows in rail-ink-2; the current chat fills rail-active and has no mark. A running chat shows an open ring that turns evenly (900 ms), a waiting one a closed ring, an unseen reply a disc. A folder or folded section carries the most urgent of these for the chats it does not show, still.
+- **Sections:** Pinned (the pinned chats, then the folders, with the new-folder button) and Recents. Each label folds its section with a small flat chevron, down when open, right when folded. A pinned chat that is in a folder shows in both places and is marked only at the top.
+- **Open folder:** its chats sit behind one 1 px rail-line that runs down from the folder icon, their names starting under the folder's name: five, newest first, then a quiet "View all" / "Show less". The chat count shows on hover and keyboard focus.
+- **The open chat is never lost:** past the fifth it is still listed; a closed folder or a folded section that holds it takes the rail-active fill, and its accessible name says so.
+- **Foot:** one 48 px row: the services in one sentence, and the Settings gear at the right.
+- **Workspace tabs:** 32 px, 8 px corners, 13 px; each carries an 8 px flat dot that is grey at rest and teal when selected; the selected tab fills surface-3. Each ends in a close button.
+
+### Row under a message
+One line of flat 16 px icons in 28 px buttons (Copy; Retry on the newest reply and Edit on the owner's message, both in local mode only, because with the server on the server holds the chat), then the time, the computer and the speed in text-3 (12 px, the interface face, tabular figures). A click on that text opens all the numbers in place; they are also its tooltip and its accessible name. Copy turns into a tick for 1.2 s. The newest reply's row stays; the others show on hover or keyboard focus (150 ms fade) and keep their room, so nothing moves. Under the owner's message, and under words written before a step, the row is 24 px and lies in the gap.
+
+### Code box
+The box starts with the code: no header bar. The language (12 px, text-3) and a 28 px Copy button have a column of their own at the top right, so they never lie over a line; under 400 px wide the language gives way.
 
 ### Element tile (signature)
 An artifact's type drawn as a cell of the kit's periodic table: a 40 px square with 8 px corners, teal-wash fill, a 1 px inset model-kit teal ring, and a two-letter symbol in teal ink (Ch chart, Tb table, Pg page, Dc document and so on, from `src/core/artifact-symbols.js`). The type word stays in the tile for screen readers but is visually hidden; sighted readers get it on the line under the title. A tile with no type yet shows a quiet ellipsis.
 
-### Step chain (signature)
-Every assistant reply, step row, action and error is a line with a 36 px left indent holding its atom: a 16 px teal atom for a reply, a 10 px grey one for a step row or action, red for an error or a failed or denied step, a 14 px hollow teal ring for an approval awaiting an answer or a queued step. When the next line is also part of the turn, a 2 px rod-grey bond runs from this atom down to the next one. Inside a step row, each step is an 8 px atom on its own vertical rod: grey while listed, hollow teal while running or queued, teal when done, red when failed or denied. The 24 px mesh replaces the atom of the newest reply (and of a running step row) and spins while it works, so JARVIS's mark sits on the end of the chain.
+### A long job: the task card and the run row
+Both are drawn by `src/core/run-row.js` with `src/ui/run.css`, on the desktop and the phone, in both designs.
+- **Task card:** the checklist the model keeps with `set_tasks`: a 1 px border, 12 px corners, 16 px inside, one bold sentence saying what it is about to do, then one row per task with a 16 px mark. The task being done is in full text colour and its ring turns evenly (900 ms) while JARVIS works; the others are text-3. There is one card per turn; it is updated where it stands.
+- **Run row:** the 24 px mesh, what is happening now (the verb in text-3, what it is about in text), the time so far, and a chevron. It is folded while it works. When the answer starts, the mesh moves to the answer and the row says what was done ("Checked your computer and opened an app or page"). After words, or a question to the owner, the next step starts a new row.
+- **Opened:** one bordered box with a 40 px row per step and a hairline between rows. A step opens to where it ran and how long it took, the request in a code box with Copy, what came back ("No output" when nothing did), and the thought that led to it. The state is said in words: failed, not approved, waiting for your approval, stopped.
 
-### Services molecule (signature)
-At the foot of the rail, one 12 px atom per service (LM Studio, Sensors, Voice, JARVIS server) on a single 2 px horizontal rod, the name under each in 12 px: a rail-teal atom when up, a grey ring when unknown, a small red diamond with red text when down. Settings lists the same services with the main-area atoms.
+### Services
+At the foot of the rail, one sentence that is always true: an 8 px state mark centred under the nav icons, then 13 px text on the nav text's own line ("All services running", "Sensors not answering", "2 services not answering", "Waiting for sensors", "Voice off, the rest running"). A service that is off is not a fault and is never said to run. A click or Enter opens a menu upwards (rail-hover fill, rail-line border, 12 px corners, the float shadow) with the four services (LM Studio, Sensors, Voice, JARVIS server): mark, name in 13 px, state in words in 12 px. Disc in rail teal when up, red cross when it failed (red sentence too), grey ring while there is no answer yet, grey dash when off. No line between them, no atoms, no diamonds. Esc or a click outside closes it. Settings lists the same services with the same marks and the state in words on the right.
 
 ### The node mesh (kit mode)
 `<html data-mesh="kit">` makes `src/core/node-mesh.js` draw its shared simulation as the kit: 48 atoms on a Fibonacci sphere, each bonded to its three nearest neighbours, sorted by depth and shown in four flat tone steps; front atoms are teal with a rim and a short white highlight arc, back atoms and rods fade towards the ground in grey. Under 40 px it draws every other atom. Colours come from the `--core-*` tokens and repaint with the theme. The hero sits above the greeting at `clamp(48px, 24vh, 192px)`, turns about a tilted axis while on screen, opens with the letters typed in the composer, sends thin rod-grey rings from a click, and spins with a fling when dragged. The brand logo is a still picture of it; the reply mesh moves only while a reply or step runs, then rests as a picture.
@@ -459,7 +484,9 @@ At the foot of the rail, one 12 px atom per service (LM Studio, Sensors, Voice, 
 In the conversation, an approval is a tool card with a busy-teal border and teal-wash fill, "Needs approval" in busy teal at 600, and equal card buttons; once answered it settles to the sunk well with a green (approved) or red (denied) border. Through the server it is a 560 px dialog: specimen white, 1.5 px model-kit teal border, 12 px corners, the float shadow, the scrim behind, and a teal-ink primary button.
 
 ### System readings and usage
-Panel cards are specimen-white 12 px cards with 12 px quiet heads; figures are 20 px Cascadia; traces are a 1.5 px line with no area; bars are 4 px with rounded ends on a surface-3 track. The Code page's usage card uses sentence-case labels and draws its activity map as a grid of atoms.
+The Overview has no boxes: plain sections (PC, Model, Environment, Changes, Outputs, Background tasks), each a 13 px title at 600 over 32 px rows, with one hairline and 24 px between two. A row is an optional 16 px icon, a label in text-2 and a value or control on the right, cut at the end with the whole text in its tooltip and written out under More. A meter is one row: label, a 64 px bar, the value in 12 px Cascadia; without a reading one line says the sensors are not answering. The fold chevron shows on hover, on keyboard focus and while the section is folded.
+
+The cards of the System and Server tabs are specimen-white 12 px cards with 12 px quiet heads; figures are 20 px Cascadia; traces are a 1.5 px line with no area; bars are 4 px with rounded ends on a surface-3 track. The Code page's usage card uses sentence-case labels and draws its activity map as a grid of flat dots.
 
 ### Phone app
 `mobile.html` with `src/ui/mobile.css` and `src/nodes/mobile.css`: the same tokens, the hero mesh on the empty chat, the bubble with its tail, a teal-ink primary, a field whose focus is a model-kit teal border, sentence-case list heads, and a single press-in (0.97) for everything pressable.
@@ -467,18 +494,18 @@ Panel cards are specimen-white 12 px cards with 12 px quiet heads; figures are 2
 ## Do's and Don'ts
 
 ### Do:
-- **Do** draw every atom with the flat recipe: fill, a 1 to 1.5 px inset rim in the darker shade, and a 1 to 1.5 px white crescent on the upper left.
-- **Do** use accent (teal ink), never accent-mid, for teal text; keep accent-mid for atoms, fills, borders and icons.
+- **Do** draw every icon and mark flat: one solid fill or one even stroke (an inset box-shadow is only allowed as an even outline ring in one colour).
+- **Do** use accent (teal ink), never accent-mid, for teal text; keep accent-mid for marks, fills, borders and icons.
 - **Do** make every text colour reach 4.5:1 on bg, surface-1, surface-2 and surface-3 (and on rail, rail-hover and rail-active for rail text).
 - **Do** set numbers, paths, model ids and element symbols in Cascadia Code with tabular figures.
-- **Do** animate an arriving atom with a 280 ms ease-out scale from 0.4, and draw its bond in after it (320 ms, 60 ms later).
-- **Do** keep state changes at 150 to 200 ms on the ease-out curve (cubic-bezier(0.16, 1, 0.3, 1)) and readout bars at 600 ms; under reduced motion remove the atom and bond animations and show the mesh as a still picture.
+- **Do** give every state its own shape (disc, cross, ring, open ring, dash) and say it in words in the tooltip or accessible name; colour only repeats it.
+- **Do** keep state changes at 150 to 200 ms on the ease-out curve (cubic-bezier(0.16, 1, 0.3, 1)) and readout bars at 600 ms; under reduced motion remove the mark and line animations and show the mesh as a still picture.
 - **Do** use inline SVG line icons from the shared icon set, including the close mark; never a text glyph.
 - **Do** draw an artifact's type as an element tile with its symbol from the shared helper, and keep the type word readable to screen readers.
 - **Do** keep the shared DOM ids and class names when styling the nodes design; change it through `src/nodes/tokens.css` and `src/nodes/nodes.css`, not the shared styles.
 
 ### Don't:
-- **Don't** use gradients anywhere, including conic fills, radial shading on atoms or a ramp across the mesh; depth is stepped flat tones.
+- **Don't** shade an icon or a mark: no highlight, inset shine, darker rim, gradient or shadow, and no diamonds or beads strung on a line. **Don't** use gradients anywhere else either, including conic fills.
 - **Don't** add glow, focus halos, coloured shadows, blur or looping rings; focus is a teal line.
 - **Don't** colour a section, a heading or a page title: no per-section hues, no accent bar under a title.
 - **Don't** use amber; the busy and warning role is teal in this kit.

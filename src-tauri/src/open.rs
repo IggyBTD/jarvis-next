@@ -1,14 +1,17 @@
-// Opens a sign-in link in the default browser. Only Google's consent page is allowed, and no shell is involved.
+// Opens a sign-in link in the default browser: the consent pages of Google and Microsoft, and the pages where a GitHub, Notion or Apple
+// token is made. Nothing else is allowed, and no shell is involved.
 use std::process::Command;
 
+const PAGES: [&str; 5] = ["https://accounts.google.com/", "https://login.microsoftonline.com/", "https://github.com/settings/personal-access-tokens/", "https://app.notion.com/developers/", "https://account.apple.com/"];
+
 pub fn allowed(url: &str) -> bool {
-    url.starts_with("https://accounts.google.com/") && !url.chars().any(|c| c.is_control() || c == ' ')
+    PAGES.iter().any(|p| url.starts_with(p)) && !url.chars().any(|c| c.is_control() || c == ' ')
 }
 
 #[tauri::command]
 pub fn open_signin(url: String) -> Result<(), String> {
     if !allowed(&url) {
-        return Err("only Google sign-in links can be opened".into());
+        return Err("only the sign-in pages of connected services can be opened".into());
     }
     #[cfg(target_os = "windows")]
     let mut cmd = { let mut c = Command::new("rundll32"); c.args(["url.dll,FileProtocolHandler", &url]); c };
@@ -23,8 +26,11 @@ pub fn open_signin(url: String) -> Result<(), String> {
 mod tests {
     use super::allowed;
     #[test]
-    fn only_google_consent_links() {
+    fn only_sign_in_pages() {
         assert!(allowed("https://accounts.google.com/o/oauth2/v2/auth?client_id=x"));
+        assert!(allowed("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x"));
+        assert!(allowed("https://github.com/settings/personal-access-tokens/new?name=JARVIS"));
+        assert!(!allowed("https://github.com/someone/repo"));
         assert!(!allowed("https://accounts.google.com.evil.test/"));
         assert!(!allowed("file:///C:/Windows/System32/calc.exe"));
         assert!(!allowed("https://accounts.google.com/a b"));

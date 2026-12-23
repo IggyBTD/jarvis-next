@@ -33,3 +33,18 @@ State before: nothing loaded in LM Studio (earlier `qwen3.8-27b-text`, context 4
 - 2026-11-29 downloaded the LoRA (AtomicChat/Ternary-Bonsai-2.5-27B-Uncensored-LoRA-GGUF, Ternary-Bonsai-2.5-27B-Uncensored-LoRA.gguf, 8.67 MB, Apache-2.0) to data/lora/ (git-ignored), with its README and LICENSE. Delete data/lora to remove.
 - 2026-11-29 (evening) JARVIS Next now uses Bonsai instead of Qwen 3.8 27B UD: config/server/models.json (modelId and profile `ternary-bonsai-2.5-27b`, default context 98304, vision-off twin 131072), config/models.json (coding and visual presets), shared/shown-models.js (switcher list), index.html and classic.html (menu button), src/core/shortcuts.js, chat-ui.js comment, data/active-model.json. The abliterated Qwen stays. Go back: `git checkout config/models.json config/server/models.json shared/shown-models.js index.html classic.html src/core/shortcuts.js src/core/chat-ui.js` and set data/active-model.json to {"model":"qwen3.8-27b","vision":false,"context":49408}. The Jarvis server must be restarted to read the new config.
 - Bonsai LM Studio configs set to: Vulkan, MTP 2, kv q8_0, flash attention on, parallel 1 (vision 98304, text-only twin 131072). Browser tests tests/browser/{ui-server,mobile,ui-shell}.test.js still pin the old Qwen names and sizes and fail until updated.
+
+## 2026-12-14: physical batch size (ubatch)
+
+Bonsai vision-off, 131072 context, MTP 2, q8_0, Vulkan 2.86.1, about 16k-token prompts, median of 3. Saved config restored afterwards; nothing changed in the app.
+
+| physical batch | prompt tok/s | decode tok/s (one reply) | GPU dedicated + shared GB |
+|---|---|---|---|
+| 256 | 999 | 87 | 14.33 + 0.98 |
+| 512 (default, first run) | 1064 | 85 | 14.58 + 1.13 |
+| 512 (again) | 1042 | 92 | 14.61 + 1.18 |
+| 1024 | 1063 | 90 | 15.11 + 1.48 |
+| 2048 | 467 | 76 | 15.17 + 3.04 |
+
+Result: keep the default. 1024 gains nothing and uses more memory; 2048 spills into shared memory and halves prompt speed.
+`scripts/bench-bonsai.mjs` variants now accept `ubatch`.

@@ -31,7 +31,8 @@ New-NetFirewallRule -DisplayName "JARVIS server" -Direction Inbound -Protocol TC
 2. OAuth consent screen: External, add yourself as a test user, then set Publishing status to **In production** (otherwise refresh tokens die after 7 days). The unverified-app warning is expected for personal use.
 3. Credentials: OAuth client ID, type Desktop. Download the JSON to `data\tokens\google-client.json`.
 4. `node scripts\google-auth.js` and follow the link. Scopes are read-only (gmail.readonly, calendar.readonly).
-4b. Also enable the Google Drive API in the same Cloud project. The Accounts page asks for Gmail, Calendar and Drive (all read only). An account connected before Drive was added must be removed and connected again to grant it.
+4a. A login that ends every 7 days means the project is External and in Testing. Create a new project in Personal mode instead (it cannot be switched later; https://support.google.com/cloud/answer/15549945), make a Desktop client there, replace `data\tokens\google-client.json` and connect again.
+4b. Also enable the Google Drive API in the same Cloud project. Settings, Accounts asks for Gmail, Calendar and Drive, for reading and changing. An account connected before 2026-12-22 can only read: press Allow changes next to it. To add text to Google Docs or rows to Sheets, also enable the Google Docs API and the Google Sheets API in that project.
 5. Set `JARVIS_TOKEN_KEY` (any long random string) in the environment of the server task. It encrypts the saved Google token.
 
 ## 5. Mac

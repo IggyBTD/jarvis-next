@@ -234,26 +234,6 @@
           "#ECF9F7"
         ]
       },
-      "atom-rim": {
-        "role": "primary",
-        "displayName": "Atom rim",
-        "canonical": "#06594F",
-        "tonalRamp": [
-          "#0F3D38",
-          "#156B61",
-          "#169D8C",
-          "#12DEC5",
-          "#48EAD7",
-          "#86EADE",
-          "#BDEFE9",
-          "#ECF9F7"
-        ]
-      },
-      "atom-shine": {
-        "role": "neutral",
-        "displayName": "Atom crescent",
-        "canonical": "rgba(255, 255, 255, 0.6)"
-      },
       "danger": {
         "role": "secondary",
         "displayName": "Fault red",
@@ -326,8 +306,8 @@
       },
       "rod-atom": {
         "role": "neutral",
-        "displayName": "Grey atom",
-        "canonical": "#B5C0BE",
+        "displayName": "Grey mark",
+        "canonical": "#7F8E8C",
         "tonalRamp": [
           "#242828",
           "#3C4442",
@@ -336,21 +316,6 @@
           "#92A09E",
           "#B3BCBB",
           "#D4D8D8",
-          "#F2F3F3"
-        ]
-      },
-      "rod-rim": {
-        "role": "neutral",
-        "displayName": "Grey atom rim",
-        "canonical": "#7F8E8C",
-        "tonalRamp": [
-          "#252827",
-          "#3D4342",
-          "#545E5D",
-          "#717F7D",
-          "#939F9D",
-          "#B4BBBA",
-          "#D4D8D7",
           "#F2F3F3"
         ]
       },
@@ -449,6 +414,21 @@
           "#F1F3F3"
         ]
       },
+      "rail-thumb": {
+        "role": "neutral",
+        "displayName": "Rail thumb",
+        "canonical": "#38464A",
+        "tonalRamp": [
+          "#23282A",
+          "#3A4446",
+          "#506063",
+          "#698286",
+          "#8DA1A5",
+          "#B0BCBF",
+          "#D3D9DA",
+          "#F1F3F3"
+        ]
+      },
       "rail-line": {
         "role": "neutral",
         "displayName": "Rail line",
@@ -539,36 +519,6 @@
           "#EEF6F5"
         ]
       },
-      "rail-atom-rim": {
-        "role": "primary",
-        "displayName": "Rail atom rim",
-        "canonical": "#1F7D71",
-        "tonalRamp": [
-          "#163632",
-          "#225E56",
-          "#2B887C",
-          "#32BEAC",
-          "#61D1C3",
-          "#95DAD1",
-          "#C5E7E3",
-          "#EEF7F6"
-        ]
-      },
-      "rail-rod": {
-        "role": "neutral",
-        "displayName": "Rail rod",
-        "canonical": "#4A5856",
-        "tonalRamp": [
-          "#242928",
-          "#3B4443",
-          "#53605E",
-          "#6E827F",
-          "#91A19F",
-          "#B3BDBB",
-          "#D4D9D8",
-          "#F2F3F3"
-        ]
-      },
       "rail-danger": {
         "role": "secondary",
         "displayName": "Rail red",
@@ -582,36 +532,6 @@
           "#E69289",
           "#EDC3BF",
           "#F8EDEC"
-        ]
-      },
-      "rail-danger-rim": {
-        "role": "secondary",
-        "displayName": "Rail red rim",
-        "canonical": "#8E2F27",
-        "tonalRamp": [
-          "#351A17",
-          "#5C2824",
-          "#85342D",
-          "#BA4035",
-          "#CE6C64",
-          "#D89C97",
-          "#E6C9C6",
-          "#F7EFEE"
-        ]
-      },
-      "rail-on-atom": {
-        "role": "primary",
-        "displayName": "Ink on rail atom",
-        "canonical": "#06201C",
-        "tonalRamp": [
-          "#143833",
-          "#1E6257",
-          "#248E7E",
-          "#28C8AF",
-          "#59D9C5",
-          "#90DFD3",
-          "#C3EAE4",
-          "#EDF7F6"
         ]
       },
       "bg-dark": {
@@ -829,21 +749,6 @@
           "#EDF7F6"
         ]
       },
-      "atom-rim-dark": {
-        "role": "primary",
-        "displayName": "Atom rim (dark)",
-        "canonical": "#2A8F82",
-        "tonalRamp": [
-          "#183531",
-          "#255B54",
-          "#2F8379",
-          "#38B8A7",
-          "#66CCBF",
-          "#98D7CF",
-          "#C7E6E2",
-          "#EEF6F5"
-        ]
-      },
       "danger-dark": {
         "role": "secondary",
         "displayName": "Fault red (dark)",
@@ -906,8 +811,8 @@
       },
       "rod-atom-dark": {
         "role": "neutral",
-        "displayName": "Grey atom (dark)",
-        "canonical": "#56645F",
+        "displayName": "Grey mark (dark)",
+        "canonical": "#6D7D7A",
         "tonalRamp": [
           "#242827",
           "#3C4341",
@@ -917,21 +822,6 @@
           "#B3BCB9",
           "#D4D8D7",
           "#F2F3F2"
-        ]
-      },
-      "rod-rim-dark": {
-        "role": "neutral",
-        "displayName": "Grey atom rim (dark)",
-        "canonical": "#6D7D7A",
-        "tonalRamp": [
-          "#242827",
-          "#3C4342",
-          "#545F5D",
-          "#70807D",
-          "#939F9D",
-          "#B4BCBA",
-          "#D4D8D7",
-          "#F2F3F3"
         ]
       },
       "bubble-dark": {
@@ -1010,6 +900,21 @@
           "#688488",
           "#8DA3A5",
           "#B0BEBF",
+          "#D2D9DA",
+          "#F1F3F3"
+        ]
+      },
+      "rail-thumb-dark": {
+        "role": "neutral",
+        "displayName": "Rail thumb (dark)",
+        "canonical": "#2F3B3D",
+        "tonalRamp": [
+          "#23282A",
+          "#394447",
+          "#4F6064",
+          "#688288",
+          "#8CA1A6",
+          "#B0BCC0",
           "#D2D9DA",
           "#F1F3F3"
         ]
@@ -1096,11 +1001,6 @@
         "name": "float-dark",
         "value": "0 2px 8px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.45)",
         "purpose": "Float in dark mode."
-      },
-      {
-        "name": "atom",
-        "value": "inset 1.5px 1.5px 0 var(--atom-shine), inset 0 0 0 1.5px var(--atom-rim)",
-        "purpose": "Not a shadow: the flat atom recipe (crescent and rim) as inset box-shadows."
       }
     ],
     "motion": [
@@ -1125,23 +1025,13 @@
         "purpose": "Larger state changes."
       },
       {
-        "name": "atom-in",
-        "value": "280ms ease-out, scale 0.4 to 1 with fade",
-        "purpose": "An atom arriving in the step chain."
-      },
-      {
-        "name": "bond-in",
-        "value": "320ms ease-out, 60ms delay, scaleY 0 to 1 from the top",
-        "purpose": "Its bond drawing in after it."
-      },
-      {
         "name": "readout",
         "value": "600ms",
         "purpose": "Rail readout bar fills."
       },
       {
         "name": "chat-running",
-        "value": "800ms steps(8) infinite",
+        "value": "900ms linear infinite",
         "purpose": "The running chat ring in the rail; still under reduced motion."
       },
       {
@@ -1163,10 +1053,6 @@
       {
         "name": "rail-readout-off",
         "value": "max-height: 780px"
-      },
-      {
-        "name": "services-atoms-only",
-        "value": "max-height: 660px"
       },
       {
         "name": "nav-compact",
@@ -1199,18 +1085,24 @@
         "44px tap"
       ],
       "heroMesh": "clamp(48px, 24vh, 192px)",
-      "replyMesh": "24px",
-      "stepIndent": "36px"
+      "replyMesh": "24px"
     }
   },
   "components": [
+    {
+      "name": "Switch",
+      "kind": "input",
+      "description": "On/off setting: a flat switch whose thumb moves, on the native checkbox with role switch.",
+      "html": "<input type=\"checkbox\" role=\"switch\" class=\"ds-switch\" aria-label=\"Use the JARVIS server\" checked>",
+      "css": ":host{--surface-4:#D6DFDC;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--on-accent:#fff}.ds-switch{appearance:none;position:relative;width:36px;height:20px;margin:0;border:1px solid var(--text-3);border-radius:999px;background:var(--surface-4);cursor:pointer}.ds-switch::after{content:\"\";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--text-2);transition:transform 150ms cubic-bezier(.16,1,.3,1)}.ds-switch:checked{background:var(--accent);border-color:var(--accent)}.ds-switch:checked::after{background:var(--on-accent);transform:translateX(16px)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (prefers-reduced-motion:reduce){.ds-switch::after{transition:none}}"
+    },
     {
       "name": "Send button",
       "kind": "button",
       "refersTo": "button-send",
       "description": "The composer's primary action: a model-kit teal circle.",
       "html": "<button class=\"ds-send\" aria-label=\"Send\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-send{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:var(--accent-mid);color:var(--on-accent);cursor:pointer;transition:background-color 150ms var(--ease),transform 150ms var(--ease)}.ds-send:hover{background:var(--accent)}.ds-send:active{transform:scale(.94)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-send{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:var(--accent-mid);color:var(--on-accent);cursor:pointer;transition:background-color 150ms var(--ease),transform 150ms var(--ease)}.ds-send:hover{background:var(--accent)}.ds-send:active{transform:scale(.94)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     },
     {
       "name": "Composer",
@@ -1218,7 +1110,7 @@
       "refersTo": "composer",
       "description": "A 20 px specimen-white card; focus turns its border teal, nothing glows.",
       "html": "<div class=\"ds-composer\"><textarea rows=\"1\" placeholder=\"Message JARVIS\" aria-label=\"Message\"></textarea><div class=\"ds-row\"><button class=\"ds-tool\" aria-pressed=\"true\" aria-label=\"Think\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6\"/></svg></button><span class=\"ds-sp\"></span><button class=\"ds-send\" aria-label=\"Send\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button></div></div>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-composer{display:flex;flex-direction:column;gap:8px;width:min(560px,100%);padding:12px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:20px;box-shadow:0 1px 2px rgba(19,24,25,.05);transition:border-color 150ms var(--ease)}.ds-composer:focus-within{border-color:var(--accent-mid)}.ds-composer textarea{border:0;outline:0;resize:none;background:transparent;color:var(--text);font:400 16px/24px var(--sans)}.ds-composer textarea::placeholder{color:var(--text-3)}.ds-row{display:flex;align-items:center;gap:4px}.ds-sp{flex:1}.ds-tool{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--text-3);cursor:pointer}.ds-tool:hover{background:var(--surface-3);color:var(--text-2)}.ds-tool[aria-pressed=\"true\"]{background:var(--accent-wash);color:var(--accent)}.ds-send{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:var(--accent-mid);color:#fff;cursor:pointer}.ds-send:hover{background:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-composer{display:flex;flex-direction:column;gap:8px;width:min(560px,100%);padding:7px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 1px 2px rgba(19,24,25,.05);transition:border-color 150ms var(--ease)}.ds-composer:focus-within{border-color:var(--accent-mid)}.ds-composer textarea{border:0;outline:0;resize:none;background:transparent;color:var(--text);font:400 16px/24px var(--sans)}.ds-composer textarea::placeholder{color:var(--text-3)}.ds-row{display:flex;align-items:center;gap:4px}.ds-sp{flex:1}.ds-tool{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--text-3);cursor:pointer}.ds-tool:hover{background:var(--surface-3);color:var(--text-2)}.ds-tool[aria-pressed=\"true\"]{background:var(--accent-wash);color:var(--accent)}.ds-send{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:var(--accent-mid);color:#fff;cursor:pointer}.ds-send:hover{background:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     },
     {
       "name": "Starter chips",
@@ -1226,29 +1118,29 @@
       "refersTo": "starter",
       "description": "Pill outlines under the composer on a new chat.",
       "html": "<div class=\"ds-starters\"><button class=\"ds-starter\">Make a chart</button><button class=\"ds-starter\">Work in a folder</button><button class=\"ds-starter\">Search the web</button></div>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-starters{display:flex;flex-wrap:wrap;gap:8px}.ds-starter{height:32px;padding:0 14px;border:1px solid var(--border-strong);border-radius:999px;background:transparent;color:var(--text-2);font:400 13px/20px var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease),transform 150ms var(--ease)}.ds-starter:hover{background:var(--surface-2);border-color:var(--rod);color:var(--text)}.ds-starter:active{transform:scale(.97)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-starters{display:flex;flex-wrap:wrap;gap:8px}.ds-starter{height:32px;padding:0 14px;border:1px solid var(--border-strong);border-radius:999px;background:transparent;color:var(--text-2);font:400 13px/20px var(--sans);cursor:pointer;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease),transform 150ms var(--ease)}.ds-starter:hover{background:var(--surface-2);border-color:var(--rod);color:var(--text)}.ds-starter:active{transform:scale(.97)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     },
     {
       "name": "Rail navigation",
       "kind": "nav",
       "refersTo": "nav-item",
-      "description": "The carbon rail: new chat in an atom, 32 px rows, the current item lit rail teal.",
+      "description": "The carbon rail: 32 px rows with plain line icons, the current item lit rail teal.",
       "html": "<nav class=\"ds-rail\"><button class=\"ds-nav ds-new\"><span class=\"ds-plus\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg></span>New chat</button><button class=\"ds-nav\">Projects</button><button class=\"ds-nav\" aria-pressed=\"true\">Artifacts</button><button class=\"ds-nav\">Scheduled</button><div class=\"ds-chat ds-current\">Make a demo page</div></nav>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-rail{display:flex;flex-direction:column;gap:2px;width:248px;padding:12px;background:var(--rail);border-radius:12px}.ds-nav{display:flex;align-items:center;gap:12px;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--rail-ink-2);font:400 14px/20px var(--sans);text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}.ds-nav:hover{background:var(--rail-hover);color:var(--rail-ink-1)}.ds-nav:active{transform:scale(.985)}.ds-nav[aria-pressed=\"true\"]{background:var(--rail-active);color:var(--rail-ink-1)}.ds-new{color:var(--rail-ink-1);font-weight:600}.ds-plus{display:grid;place-items:center;width:24px;height:24px;margin-left:-3px;border-radius:50%;background:var(--rail-atom);color:#06201C;box-shadow:inset 1.5px 1.5px 0 var(--rail-shine),inset 0 0 0 1.5px var(--rail-atom-rim)}.ds-chat{display:flex;align-items:center;gap:8px;height:32px;margin-top:8px;padding:0 8px;border-radius:8px;color:var(--rail-ink-2);font:400 14px/20px var(--sans)}.ds-current{background:var(--rail-active);color:var(--rail-ink-1)}.ds-current::before{content:\"\";width:8px;height:8px;margin-left:-2px;border-radius:50%;background:var(--rail-atom);box-shadow:inset 0 0 0 1px var(--rail-atom-rim)}:focus-visible{outline:2px solid var(--rail-teal);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-rail{display:flex;flex-direction:column;gap:2px;width:248px;padding:12px;background:var(--rail);border-radius:12px}.ds-nav{display:flex;align-items:center;gap:12px;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--rail-ink-2);font:400 14px/20px var(--sans);text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}.ds-nav:hover{background:var(--rail-hover);color:var(--rail-ink-1)}.ds-nav:active{transform:scale(.985)}.ds-nav[aria-pressed=\"true\"]{background:var(--rail-active);color:var(--rail-ink-1)}.ds-new{color:var(--rail-ink-1);font-weight:600}.ds-plus{display:grid;place-items:center;width:18px;height:18px;color:var(--rail-teal)}.ds-chat{display:flex;align-items:center;gap:8px;height:32px;margin-top:8px;padding:0 8px;border-radius:8px;color:var(--rail-ink-2);font:400 14px/20px var(--sans)}.ds-current{background:var(--rail-active);color:var(--rail-ink-1)}:focus-visible{outline:2px solid var(--rail-teal);outline-offset:2px}"
     },
     {
-      "name": "Services molecule",
+      "name": "Services",
       "kind": "custom",
-      "description": "One atom per service on a horizontal rod at the rail's foot: teal up, ring unknown, red diamond down.",
-      "html": "<div class=\"ds-svcs\"><span class=\"ds-svc\" data-state=\"ok\">LM Studio</span><span class=\"ds-svc\" data-state=\"error\">Sensors</span><span class=\"ds-svc\">Voice</span><span class=\"ds-svc\" data-state=\"ok\">Server</span></div>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-svcs{position:relative;display:flex;width:248px;padding:8px 0 4px;background:var(--rail);border-radius:12px}.ds-svcs::before{content:\"\";position:absolute;top:14px;left:12.5%;right:12.5%;height:2px;border-radius:1px;background:var(--rail-rod)}.ds-svc{position:relative;flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:6px;font:400 12px/16px var(--sans);color:var(--rail-ink-3)}.ds-svc::before{content:\"\";width:12px;height:12px;border-radius:50%;background:var(--rail);box-shadow:inset 0 0 0 2px var(--rail-ink-3)}.ds-svc[data-state=\"ok\"]{color:var(--rail-ink-2)}.ds-svc[data-state=\"ok\"]::before{background:var(--rail-atom);box-shadow:inset 1.5px 1.5px 0 var(--rail-shine),inset 0 0 0 1.5px var(--rail-atom-rim)}.ds-svc[data-state=\"error\"]{color:var(--rail-danger)}.ds-svc[data-state=\"error\"]::before{border-radius:2px;transform:rotate(45deg) scale(.85);background:var(--rail-danger);box-shadow:inset 0 0 0 1.5px var(--rail-danger-rim)}"
+      "description": "One true sentence at the rail's foot with a flat mark (disc up, cross failed, ring waiting, dash off) and the Settings gear; a click opens a menu upwards with every service, its mark and its state in words.",
+      "html": "<div class=\"ds-svcs\"><span class=\"ds-svc\" data-state=\"ok\">All services running</span><span class=\"ds-svc\" data-state=\"error\">Sensors not answering</span><span class=\"ds-svc\" data-state=\"waiting\">Waiting for voice</span><span class=\"ds-svc\">All services off</span></div>",
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-svcs{display:grid;row-gap:12px;width:264px;padding:12px;background:var(--rail);border-radius:12px}.ds-svc{display:flex;align-items:center;gap:12px;white-space:nowrap;font:400 13px/20px var(--sans);color:var(--rail-ink-2)}.ds-svc::before{content:\"\";box-sizing:border-box;width:8px;height:8px;margin:0 5px;background:var(--rail-ink-3);clip-path:inset(37.5% 0 round 1px)}.ds-svc[data-state=\"ok\"]::before{border-radius:50%;background:var(--rail-atom);clip-path:none}.ds-svc[data-state=\"waiting\"]::before{border:1.5px solid var(--rail-ink-3);border-radius:50%;background:none;clip-path:none}.ds-svc[data-state=\"error\"]{color:var(--rail-danger)}.ds-svc[data-state=\"error\"]::before{background:var(--rail-danger);clip-path:polygon(0 17%,17% 0,50% 33%,83% 0,100% 17%,67% 50%,100% 83%,83% 100%,50% 67%,17% 100%,0 83%,33% 50%)}"
     },
     {
-      "name": "Step chain",
+      "name": "Task card and run row",
       "kind": "custom",
-      "description": "Each reply, step row and error of a turn is an atom bonded to the next by a grey rod.",
-      "html": "<div class=\"ds-chain\"><div class=\"ds-line ds-reply\">I will look at the folder first.</div><div class=\"ds-line ds-step\">Read 3 files</div><div class=\"ds-line ds-wait\">Write report.md: needs approval</div><div class=\"ds-line ds-err\">The command failed.</div></div>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-chain{display:flex;flex-direction:column;gap:24px;max-width:520px}.ds-line{position:relative;padding-left:36px;font:400 16px/27px var(--sans)}.ds-line::before{content:\"\";position:absolute;z-index:1;left:4px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--accent-mid);box-shadow:inset 1.5px 1.5px 0 var(--atom-shine),inset 0 0 0 1.5px var(--atom-rim);animation:ds-atom 280ms var(--ease) both}.ds-line:not(:last-child)::after{content:\"\";position:absolute;z-index:0;left:11px;width:2px;top:14px;bottom:-38px;border-radius:1px;background:var(--rod);transform-origin:top;animation:ds-bond 320ms 60ms var(--ease) both}.ds-step,.ds-wait,.ds-err{font-size:13px;line-height:20px;color:var(--text-2)}.ds-step::before{left:7px;top:5px;width:10px;height:10px;background:var(--rod-atom);box-shadow:inset 1px 1px 0 var(--atom-shine),inset 0 0 0 1.25px var(--rod-rim)}.ds-wait::before{left:5px;top:3px;width:14px;height:14px;background:var(--bg);box-shadow:inset 0 0 0 2px var(--accent-mid)}.ds-err{color:var(--danger);font-size:14px}.ds-err::before{background:var(--danger);box-shadow:inset 1px 1px 0 var(--atom-shine),inset 0 0 0 1.25px var(--danger)}@keyframes ds-atom{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}@keyframes ds-bond{from{transform:scaleY(0)}to{transform:none}}@media (prefers-reduced-motion:reduce){.ds-line::before,.ds-line::after{animation:none}}"
+      "description": "A long job: one checklist, and one line for everything it does.",
+      "html": "<div class=\"ds-card\"><p>I will look at the folder, then write the report.</p><ol><li class=\"ds-done\"><i>✓</i>Read the files</li><li class=\"ds-doing\"><i></i>Write report.md</li><li><i></i>Check it</li></ol></div><div class=\"ds-run\"><span>Writing</span> <b>\"report.md\"</b> <span>12s</span></div>",
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-card{padding:16px;border:1px solid var(--border);border-radius:12px;font:400 14px/24px var(--sans);color:var(--text-3)}.ds-card p{margin:0 0 12px;color:var(--text);font-weight:600}.ds-card ol{display:grid;gap:8px;margin:0;padding:0;list-style:none}.ds-card li{display:flex;align-items:center;gap:12px}.ds-card i{box-sizing:border-box;display:grid;place-items:center;width:16px;height:16px;border:1.5px dashed var(--text-3);border-radius:50%;font:600 10px/1 var(--sans)}.ds-done i{border:0;background:var(--accent-mid);color:var(--on-accent)}.ds-doing{color:var(--text)}.ds-doing i{border:2px solid var(--accent);border-top-color:transparent}.ds-run{margin-top:16px;font:400 14px/24px var(--sans);color:var(--text-3)}.ds-run b{color:var(--text);font-weight:400}"
     },
     {
       "name": "Artifact card",
@@ -1256,7 +1148,7 @@
       "refersTo": "card-artifact",
       "description": "An artifact in the conversation: element tile, title, type word and state.",
       "html": "<button class=\"ds-art\"><span class=\"ds-tile\" data-sym=\"Ch\"><span class=\"ds-sr\">chart</span></span><span class=\"ds-t\">CPU load this week</span><span class=\"ds-s\"><b>Chart</b>Ready</span></button>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-art{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;column-gap:12px;width:360px;padding:8px 16px 8px 8px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface-2);text-align:left;cursor:pointer;transition:border-color 150ms var(--ease)}.ds-art:hover{border-color:var(--accent-mid)}.ds-tile{grid-row:1/span 2;display:grid;place-items:center;width:40px;height:40px;border-radius:8px;background:var(--accent-wash);box-shadow:inset 0 0 0 1px var(--accent-mid);position:relative;overflow:hidden}.ds-tile::before{content:attr(data-sym);font:600 15px/1 var(--mono);color:var(--accent)}.ds-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.ds-t{font:600 14px/20px var(--sans);color:var(--text)}.ds-s{font:400 12px/16px var(--sans);color:var(--text-3)}.ds-s b{font-weight:400;color:var(--text-2);margin-right:8px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-art{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;column-gap:12px;width:360px;padding:8px 16px 8px 8px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface-2);text-align:left;cursor:pointer;transition:border-color 150ms var(--ease)}.ds-art:hover{border-color:var(--accent-mid)}.ds-tile{grid-row:1/span 2;display:grid;place-items:center;width:40px;height:40px;border-radius:8px;background:var(--accent-wash);box-shadow:inset 0 0 0 1px var(--accent-mid);position:relative;overflow:hidden}.ds-tile::before{content:attr(data-sym);font:600 15px/1 var(--mono);color:var(--accent)}.ds-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.ds-t{font:600 14px/20px var(--sans);color:var(--text)}.ds-s{font:400 12px/16px var(--sans);color:var(--text-3)}.ds-s b{font-weight:400;color:var(--text-2);margin-right:8px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     },
     {
       "name": "Approval card",
@@ -1264,27 +1156,27 @@
       "refersTo": "card-approval",
       "description": "A tool card that waits for an answer: busy-teal border, teal wash, equal outline buttons.",
       "html": "<div class=\"ds-appr\"><div class=\"ds-ah\"><span class=\"ds-type\">Write</span><span class=\"ds-path\">notes/report.md</span><span class=\"ds-st\">Needs approval</span></div><div class=\"ds-acts\"><button class=\"ds-btn\">Allow once</button><button class=\"ds-btn\">Always allow</button><button class=\"ds-btn ds-deny\">Deny</button></div></div>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-appr{width:440px;border:1px solid var(--warm);border-radius:12px;background:var(--accent-wash);font:400 13px/20px var(--sans);color:var(--text-2);overflow:hidden}.ds-ah{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 12px}.ds-type{height:24px;padding:0 8px;border-radius:8px;background:var(--surface-4);font:600 12px/24px var(--sans)}.ds-path{font:400 12px/16px var(--mono);flex:1}.ds-st{color:var(--warm);font:600 12px/16px var(--mono)}.ds-acts{display:flex;gap:8px;padding:8px 12px 12px}.ds-btn{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2);color:var(--text);font:600 12px/16px var(--sans);cursor:pointer}.ds-btn:hover{background:var(--surface-3)}.ds-deny:hover{border-color:var(--danger);color:var(--danger)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-appr{width:440px;border:1px solid var(--warm);border-radius:12px;background:var(--accent-wash);font:400 13px/20px var(--sans);color:var(--text-2);overflow:hidden}.ds-ah{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 12px}.ds-type{height:24px;padding:0 8px;border-radius:8px;background:var(--surface-4);font:600 12px/24px var(--sans)}.ds-path{font:400 12px/16px var(--mono);flex:1}.ds-st{color:var(--warm);font:600 12px/16px var(--mono)}.ds-acts{display:flex;gap:8px;padding:8px 12px 12px}.ds-btn{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2);color:var(--text);font:600 12px/16px var(--sans);cursor:pointer}.ds-btn:hover{background:var(--surface-3)}.ds-deny:hover{border-color:var(--danger);color:var(--danger)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     },
     {
       "name": "Workspace tabs",
       "kind": "nav",
       "refersTo": "tab",
-      "description": "Panel tabs with an atom each: grey at rest, teal when selected.",
+      "description": "Panel tabs with a flat dot each: grey at rest, teal when selected.",
       "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Demo page</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">CPU chart</button></div>",
-      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--atom-rim:#06594F;--atom-shine:rgba(255,255,255,.6);--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#B5C0BE;--rod-rim:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-atom-rim:#1F7D71;--rail-rod:#4A5856;--rail-danger:#F07A6E;--rail-danger-rim:#8E2F27;--rail-shine:rgba(255,255,255,.45);--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-tabs{display:flex;gap:4px}.ds-tab{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font:400 13px/20px var(--sans);cursor:pointer}.ds-tab::before{content:\"\";width:8px;height:8px;border-radius:50%;background:var(--rod-atom);box-shadow:inset 0 0 0 1px var(--rod-rim)}.ds-tab:hover{background:var(--surface-3)}.ds-tab[aria-selected=\"true\"]{background:var(--surface-3);color:var(--text)}.ds-tab[aria-selected=\"true\"]::before{background:var(--accent-mid);box-shadow:inset 0 0 0 1px var(--atom-rim)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+      "css": ":host{--bg:#F2F5F4;--surface-1:#E9EEEC;--surface-2:#FFFFFF;--surface-3:#E3E9E7;--surface-4:#D6DFDC;--border:#DBE2E0;--border-strong:#BFCAC8;--text:#131819;--text-2:#3B4648;--text-3:#566365;--accent:#087567;--accent-mid:#0A8A7C;--accent-wash:rgba(10,138,124,.12);--on-accent:#fff;--warm:#076B60;--danger:#B3302A;--rod:#9AA8A6;--rod-atom:#7F8E8C;--bubble:#E2E9E7;--rail:#151B1C;--rail-hover:#202829;--rail-active:#263032;--rail-line:#2A3436;--rail-ink-1:#E9EFED;--rail-ink-2:#A9B8B6;--rail-ink-3:#8A9A98;--rail-teal:#5FD6C6;--rail-atom:#3FC1B0;--rail-danger:#F07A6E;--sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code','Cascadia Mono',Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1)}:host{font:400 14px/20px var(--sans);color:var(--text)}.ds-tabs{display:flex;gap:4px}.ds-tab{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font:400 13px/20px var(--sans);cursor:pointer}.ds-tab::before{content:\"\";width:8px;height:8px;border-radius:50%;background:var(--rod-atom)}.ds-tab:hover{background:var(--surface-3)}.ds-tab[aria-selected=\"true\"]{background:var(--surface-3);color:var(--text)}.ds-tab[aria-selected=\"true\"]::before{background:var(--accent-mid)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     }
   ],
   "narrative": {
     "northStar": "The Molecular Model Kit",
-    "overview": "JARVIS's work is a structure being assembled in front of its owner. The ground is lab-white with a cool teal cast, the sidebar rail is carbon in both themes, JARVIS itself is teal plastic, and everything that connects one thing to another is a pale grey rod. The signature object is the node mesh in kit mode: 48 atoms on a Fibonacci sphere, each bonded to its three nearest neighbours, drawn as flat discs and round-capped rods. It is the hero on the empty chat, the brand mark in the rail, and the small atom that sits on the newest reply and spins while a reply or a step runs. The kit also has a periodic table: each artifact type is an element tile with a two-letter symbol. The same vocabulary carries into the conversation: every reply, step row, action and error of a turn is an atom, and consecutive ones are bonded by a vertical rod into a step chain. Services at the foot of the rail are atoms on one horizontal bond.\n\nThe system is calm and dense the way a desktop tool is dense: 14 px interface text, 16 px reading text, quiet 1 px lines, flat surfaces, one colour that means \"JARVIS\" and one that means \"wrong\". Depth comes from tone (ground, the four surface steps) rather than from shadows; only things that float over content cast one. Atoms are flat discs, never shaded spheres: a fill, a darker rim and a small white crescent on the upper left.\n\nThe nodes design is a skin over a shared component layer: its own token values (`src/nodes/tokens.css`) under the same names the shared styles read (`src/ui/*.css`), then one layer (`src/nodes/nodes.css`) that adds the kit's parts and removes what the kit refuses. The phone app (`mobile.html`) uses the same tokens. It rejects the grey chat column with a logo on top, and the cyan hologram on black that the old HUD used.",
+    "overview": "JARVIS's work is a structure being assembled in front of its owner. The ground is lab-white with a cool teal cast, the sidebar rail is carbon in both themes, JARVIS itself is teal plastic, and lines are thin and grey. The signature object is the node mesh in kit mode: 48 atoms on a Fibonacci sphere, each bonded to its three nearest neighbours, drawn as flat discs and round-capped rods. It is the hero on the empty chat, the brand mark in the rail, and the small mesh that sits on the newest reply and spins while a reply or a step runs. The kit also has a periodic table: each artifact type is an element tile with a two-letter symbol. The conversation is plain text on one left edge, with no marks beside it: a long job is one task card and one line that says what JARVIS is doing now (the run row). The services at the foot of the rail are one sentence with the same marks, and a plain list in its menu.\n\nThe system is calm and dense the way a desktop tool is dense: 14 px interface text, 16 px reading text, quiet 1 px lines, flat surfaces, one colour that means \"JARVIS\" and one that means \"wrong\". Depth comes from tone (ground, the four surface steps) rather than from shadows; only things that float over content cast one. Every icon and mark is flat 2D: one solid fill or one even stroke. The node mesh is the only thing that shows depth.\n\nThe nodes design is a skin over a shared component layer: its own token values (`src/nodes/tokens.css`) under the same names the shared styles read (`src/ui/*.css`), then one layer (`src/nodes/nodes.css`) that adds the kit's parts and removes what the kit refuses. The phone app (`mobile.html`) uses the same tokens. It rejects the grey chat column with a logo on top, and the cyan hologram on black that the old HUD used.",
     "keyCharacteristics": [
       "Lab-white ground (light) or deep carbon-teal ground (dark); the rail is carbon in both.",
-      "One voice colour, teal, in three steps, for JARVIS's atoms, the primary action, focus, the current item and the busy level.",
+      "One voice colour, teal, in three steps, for JARVIS's marks, the primary action, focus, the current item and the busy level.",
       "Red only for errors, denials, a service that is down and the high load level.",
-      "Flat atoms (fill, rim, crescent) and round-capped grey rods as the recurring motif.",
+      "Flat marks (one fill or one even stroke), a different shape for each state.",
       "Segoe UI Variable for text, Cascadia Code for every number, path, model id and element symbol.",
-      "Motion is \"arrive and bond\": a scale-in for the atom, a draw-in for its rod. On the empty page only the mesh moves."
+      "Motion is \"arrive\": a scale-in for the mark, a draw-in for its line. On the empty page only the mesh moves."
     ],
     "rules": [
       {
@@ -1293,13 +1185,13 @@
         "section": "colors"
       },
       {
-        "name": "The Red Atom Rule",
+        "name": "The Red Rule",
         "body": "Red is for something that went wrong or was refused, and for the high load level. A state that is only \"busy\" or \"waiting\" is teal, not red, and never amber.",
         "section": "colors"
       },
       {
-        "name": "The Grey Rod Rule",
-        "body": "Bonds are grey. The rail's live readout bars are grey until 70 %, teal past it and red past 90 %.",
+        "name": "The Grey Line Rule",
+        "body": "Lines between marks are grey. Load bars are grey until 70 %, teal past it and red past 90 %.",
         "section": "colors"
       },
       {
@@ -1323,29 +1215,29 @@
         "section": "elevation"
       },
       {
-        "name": "The Flat Atom Rule",
-        "body": "Atoms are fill, rim and crescent; never a radial gradient, a drop shadow or a glow. The mesh shows depth in four flat tone steps.",
+        "name": "The Flat Mark Rule",
+        "body": "Every icon, dot, tile, slider thumb and legend mark is one solid fill or one even stroke in one colour. No highlight, crescent, inset shade, darker rim, gradient, shadow or glow, in either design or on the phone. An element tile is a flat wash with one even outline; the classic context ring is a gauge with one hard-edged arc. The node mesh (src/core/node-mesh.js) is the only exception.",
         "section": "shapes"
       },
       {
-        "name": "The Straight Bond Rule",
-        "body": "Outside the mesh, a bond is straight and axis-aligned: vertical between steps, horizontal between services.",
+        "name": "The One Line Rule",
+        "body": "While JARVIS works, the conversation shows one line for it, whatever the number of steps. Steps and thoughts never add dots, rails or lines of their own beside the text; they are inside that line, for whoever opens it.",
         "section": "shapes"
       }
     ],
     "dos": [
-      "**Do** draw every atom with the flat recipe: fill, a 1 to 1.5 px inset rim in the darker shade, and a 1 to 1.5 px white crescent on the upper left.",
-      "**Do** use accent (teal ink), never accent-mid, for teal text; keep accent-mid for atoms, fills, borders and icons.",
+      "**Do** draw every icon and mark flat: one solid fill or one even stroke (an inset box-shadow is only allowed as an even outline ring in one colour).",
+      "**Do** use accent (teal ink), never accent-mid, for teal text; keep accent-mid for marks, fills, borders and icons.",
       "**Do** make every text colour reach 4.5:1 on bg, surface-1, surface-2 and surface-3 (and on rail, rail-hover and rail-active for rail text).",
       "**Do** set numbers, paths, model ids and element symbols in Cascadia Code with tabular figures.",
-      "**Do** animate an arriving atom with a 280 ms ease-out scale from 0.4, and draw its bond in after it (320 ms, 60 ms later).",
-      "**Do** keep state changes at 150 to 200 ms on the ease-out curve (cubic-bezier(0.16, 1, 0.3, 1)) and readout bars at 600 ms; under reduced motion remove the atom and bond animations and show the mesh as a still picture.",
+      "**Do** give every state its own shape (disc, cross, ring, open ring, dash) and say it in words in the tooltip or accessible name; colour only repeats it.",
+      "**Do** keep state changes at 150 to 200 ms on the ease-out curve (cubic-bezier(0.16, 1, 0.3, 1)) and readout bars at 600 ms; under reduced motion remove the mark and line animations and show the mesh as a still picture.",
       "**Do** use inline SVG line icons from the shared icon set, including the close mark; never a text glyph.",
       "**Do** draw an artifact's type as an element tile with its symbol from the shared helper, and keep the type word readable to screen readers.",
       "**Do** keep the shared DOM ids and class names when styling the nodes design; change it through `src/nodes/tokens.css` and `src/nodes/nodes.css`, not the shared styles."
     ],
     "donts": [
-      "**Don't** use gradients anywhere, including conic fills, radial shading on atoms or a ramp across the mesh; depth is stepped flat tones.",
+      "**Don't** shade an icon or a mark: no highlight, inset shine, darker rim, gradient or shadow, and no diamonds or beads strung on a line. **Don't** use gradients anywhere else either, including conic fills.",
       "**Don't** add glow, focus halos, coloured shadows, blur or looping rings; focus is a teal line.",
       "**Don't** colour a section, a heading or a page title: no per-section hues, no accent bar under a title.",
       "**Don't** use amber; the busy and warning role is teal in this kit.",

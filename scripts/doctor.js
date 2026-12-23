@@ -44,7 +44,7 @@ export async function runDoctor({ cfg = loadConfig(), fetchImpl = fetch, agentOn
   }
   if (!agentOnly) {
     const h = await createLlmClient({ config: cfg.models, fetchImpl }).health();
-    add('Model server', h.reachable && h.modelPresent, h.reachable ? (h.modelPresent ? `alias ${cfg.models.modelId} loaded` : `reachable, but alias "${cfg.models.modelId}" is not loaded`) : `not reachable (${h.error})`);
+    add('Model server', h.reachable && (h.modelPresent || h.modelInstalled), h.reachable ? (h.modelPresent ? `alias ${cfg.models.modelId} loaded` : `reachable, but alias "${cfg.models.modelId}" is not loaded`) : `not reachable (${h.error})`);
     add(`Server port ${cfg.machines.server.port}`, true, (await portFree(cfg.machines.server.port)) ? 'free (server is not running)' : 'in use (server running?)');
     let google = 'not set up (digest will show a banner)';
     let googleOk = false;

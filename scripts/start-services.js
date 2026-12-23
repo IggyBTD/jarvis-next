@@ -8,18 +8,22 @@ import { reachable } from './wake.js';
 import { background, freshen } from './launch-app.js';
 import { isMain } from '../shared/util.js';
 
+const VOICE_PORT = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'voice.json'), 'utf8')).port;
+
 export async function startServices({ probe = reachable, start = background, refresh = freshen, platform = process.platform } = {}) {
   const cfg = loadConfig({ only: ['machines.json'] });
   const me = Object.keys(cfg.machines.machines).find((m) => cfg.machines.machines[m].os === platform);
   const port = cfg.machines.server.port ?? 7410;
   const tailHost = new URL(cfg.machines.server.url ?? `http://127.0.0.1:${port}`).hostname; // the starter listens on the tailnet address only
   const logs = path.join(ROOT, 'data', 'logs');
+  const voice = me === 'pc' && fs.existsSync(path.join(ROOT, 'models', 'voice')) ? VOICE_PORT : null; // the models are on the PC only
   fs.mkdirSync(logs, { recursive: true });
   const started = [];
   await refresh({ probe, port }); // a newer build of the UI, and a server older than its code is stopped first
   if (me && !(await probe('127.0.0.1', cfg.machines.machines[me].agentPort))) { start('agent/index.js', ['--machine', me], path.join(logs, 'agent.log')); started.push('agent'); }
   if (!(await probe('127.0.0.1', port))) { start('server/index.js', [], path.join(logs, 'server.log')); started.push('server'); }
   if (!(await probe(tailHost, port + 1)) && !(await probe('127.0.0.1', port + 1))) { start('scripts/pc-starter.js', [], path.join(logs, 'starter.log')); started.push('starter'); }
+  if (voice && !(await probe('127.0.0.1', voice))) { start('sidecars/voice/server.mjs', [], path.join(logs, 'voice.log')); started.push('voice'); } // hears and speaks (Jarvis Mode)
   return started;
 }
 

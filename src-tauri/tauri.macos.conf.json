@@ -13,6 +13,7 @@
         "fullscreen": false,
         "decorations": true,
         "titleBarStyle": "Visible",
+        "dragDropEnabled": false,
         "backgroundColor": "#17181b"
       }
     ]

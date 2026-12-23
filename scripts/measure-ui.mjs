@@ -84,7 +84,7 @@ const result = await page.evaluate(() => {
     ['nav icon', document.querySelector('.nav-item .icon')?.getBoundingClientRect().left],
     ['recent label', leftOfText(document.querySelector('.side-label'))],
     ['chat row', leftOfText(document.querySelector('.chat-item, .chat-list-empty'))],
-    ['status', document.querySelector('#mini-services .svc')?.getBoundingClientRect().left],
+    ['status', document.querySelector('#svc-toggle .svc')?.getBoundingClientRect().left],
     ['wordmark', document.querySelector('.brand .mark')?.getBoundingClientRect().left],
   ];
   for (const [label, left] of edges) if (left != null && !near(left - side, 16, 0.5)) out.edge.push(`${label} starts ${(left - side).toFixed(1)} px from the sidebar edge (want 16)`);

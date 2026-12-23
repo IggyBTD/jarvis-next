@@ -31,6 +31,8 @@ export function writeConfig(m, v) {
   for (const k of ['kCacheQuantizationType', 'vCacheQuantizationType']) set(`llm.load.llama.${k}`, { checked: kv !== 'f16', value: kv === 'f16' ? 'f16' : kv });
   set('llm.load.llama.flashAttention', v.fa ?? true);
   set('llm.load.llama.evalBatchSize', v.batch ?? 512);
+  cfg.load.fields = cfg.load.fields.filter((x) => x.key !== 'llm.load.llama.physicalBatchSize'); // unset = LM Studio's default (512)
+  if (v.ubatch) set('llm.load.llama.physicalBatchSize', v.ubatch);
   set('llm.load.numParallelSessions', v.parallel ?? 1);
   set('llm.load.contextLength', v.ctx);
   set('llm.load.llama.speculativeDecoding.draftMtp', (v.mtp ?? 0) > 0);

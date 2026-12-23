@@ -16,18 +16,20 @@ The desktop JARVIS Next design (tokens, serif replies, the node mesh, the steps 
 | Drawer: pinned and recent chats, search, "View all" (delete lives there), Settings, New chat | Folders on the chat list, export |
 | Projects page: full management (rename, instructions, add or remove chats, new chat in a project, delete) | |
 | Code page: the computers (tap to work on one), the coding agent's sessions, New session (the next messages go to the coding agent) | |
-| Artifacts: a card in the reply opens a full-height sandboxed viewer; the tab lists artifacts found in your recent chats | Editing artifacts, charts that need the desktop's libraries |
+| Artifacts: a card in the reply opens a full-height sandboxed viewer with a maximize button (the same button or Esc restores it); the tab lists artifacts found in your recent chats | Editing artifacts, charts that need the desktop's libraries |
 | PC / Mac switch, effort and the approvals mode (Auto, Manual, Accept edits, Plan, Bypass), in one sheet (the title, the drawer's Settings, or the plus menu) | |
 | The plus: attach text files (code, notes, CSV, JSON) to a message | Photos and PDFs (the model reads text only) |
 | Approvals of every tier, as on the Mac. A T3 approval and the two admin modes always ask for the owner's PIN from a phone | |
 | The node mesh: empty-chat centrepiece, loading icon, the stamp under the newest reply | |
+
+Unsent text is kept per chat on the phone (`jarvis.phone.drafts`: over a chat switch, New chat and a reload; removed once sent, after a month, or past 50). New chat goes back to the new chat nothing has been sent in yet. Deleting a chat takes a second tap on the same button ("Tap again"), which resets after 4 s or on a tap elsewhere.
 
 Projects live on the server (`GET` and `PUT /api/projects`, `data/projects.json`) and the desktop syncs its list there, so both show the same projects. Chats sync the same way: the server announces every change and the drawer and Projects page follow.
 
 ## Layout (portrait, 375 to 430 pt wide)
 
 - **Bar** (44 pt plus the status bar): menu (left, opens the drawer), the chat's title with `PC · model` under it (centre, only once the chat has started; opens the chat sheet), and on the right new chat (Chat) or search (Projects, Code).
-- **Conversation:** scrolls under the bar; 16 pt side margins; your messages in a bubble on the right (82% wide at most), JARVIS's replies as plain serif text across the width, steps as one quiet line.
+- **Conversation:** scrolls under the bar; 16 pt side margins; your messages in a bubble on the right (82% wide at most), JARVIS's replies as plain serif text across the width, a long job as a task card and one quiet line (the same as the desktop, `src/core/run-row.js`).
 - **Composer:** a pill above the tab bar: plus (chat options), the field (grows to five lines), send inside the pill at the right. Send becomes stop while JARVIS answers.
 - **Tab bar:** a floating pill with four tabs. It disappears while the input has focus (the field then sits on the keyboard) and comes back a beat after the keyboard goes.
 - **Drawer:** slides in from the left over a scrim; swipe left or tap the scrim to close. Pinned and Recents, a search button, Settings bottom left, New chat bottom right.
@@ -40,7 +42,7 @@ The field is a plain `<textarea>`, so the iPhone's own keyboard, autocorrect, pr
 
 ## Type and space
 
-Same scale as the desktop (11, 12, 13, 14, 16, 20 pt; Plex Sans for the interface, Plex Serif for what JARVIS writes, JetBrains Mono for code), the same 4 pt grid. Everything tappable is at least `--tap` (44 pt). Text is never under 11 pt, body and input are 16. One accent colour (the arc-reactor blue); amber only for "waiting" and red for "failed". Light and dark follow the iPhone's appearance setting. Contrast is the desktop's (`docs/contrast.md`), checked for every pair.
+Same scale as the desktop (11, 12, 13, 14, 16, 20 pt; Plex Sans for the interface, Plex Serif for what JARVIS writes, JetBrains Mono for code), the same 4 pt grid. Everything tappable is at least `--tap` (44 pt). Text is never under 11 pt, body and input are 16. One accent colour (the arc-reactor blue); amber only for "waiting" and red for "failed". Light and dark follow the iPhone's appearance setting. States are told apart by shape as well as colour (disc done or online, open ring running, ring waiting, cross failed, dash off or denied). Contrast is the desktop's (`docs/contrast.md`), checked for every pair.
 
 ## Motion
 

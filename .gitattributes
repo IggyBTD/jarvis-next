@@ -1,1 +1,3 @@
 graphify-out/graph.json merge=graphify
+# pinned by hash in config/server/scripts.json: no line ending conversion
+scripts/user/* -text
