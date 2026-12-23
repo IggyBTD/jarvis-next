@@ -1,0 +1,75 @@
+/* Christmas (christmas.js): only on the page while it is on, as a sheet of its own after the others.
+   The one place outside the token files that names colours: these few exist nowhere else, and go when this folder goes. */
+:root {
+  --xm-snow: light-dark(#FFFFFF, #E6EEF2);      /* lying snow */
+  --xm-snow-edge: light-dark(#9FB2BE, transparent); /* its outline, needed on the light ground */
+  --xm-bank: light-dark(#C3D1DA, #E6EEF2);      /* lying snow with nothing dark behind it */
+  --xm-flake: light-dark(#A9BAC5, #DCE6EA);
+  --xm-fir: light-dark(#2F7A4C, #5FA777);
+  --xm-light: light-dark(#D98A1F, #FFC876);     /* the lights and the star */
+  --xm-red: light-dark(#B3302A, #CF4A41);
+  --xm-dusk: color-mix(in oklab, var(--accent-mid) 42%, light-dark(#CBD6DD, #C3CDD4)); /* snow on the ground, in the evening */
+  --xm-lamp-red: light-dark(#C73A32, #F0685C);
+  --xm-lamp-green: light-dark(#2F8F57, #74D69B);
+}
+.xm { pointer-events: none; }
+svg.xm { position: absolute; display: block; overflow: visible; }
+.xm-red { fill: var(--xm-red); }
+.xm-white { fill: var(--xm-snow); stroke: var(--xm-snow-edge); stroke-width: 0.5; }
+.xm-snow-lie { fill: var(--xm-snow); stroke: var(--xm-snow-edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
+:is(.xm-drift, .xm-ledge) .xm-snow-lie { fill: var(--xm-bank); stroke: none; }
+.xm-bulb, .xm-star { fill: var(--xm-light); }
+
+/* the nodes design's sidebar is dark in both themes: what hangs there takes the dark values */
+.xm-on-dark { color-scheme: dark; }
+#sidebar { position: relative; }
+#sidebar .brand { position: relative; }
+.xm-hat { left: 2px; top: -7px; width: 17px; height: 14px; transform: rotate(-14deg); } /* optical: the size of the drawing */
+.side-top { position: relative; }
+.xm-garland { left: 0; top: 100%; width: 100%; height: 14px; } /* optical: the size of the drawing */
+.xm-wire { fill: none; stroke: var(--xm-fir); stroke-width: 1; opacity: 0.7; vector-effect: non-scaling-stroke; }
+
+/* the new-chat page: lights along the top, the sphere hung from them, snow on the ground. All of it goes when the conversation starts. */
+.xm-scene { position: absolute; inset: 0; overflow: hidden; }
+#chat-host:has(.chat-line) :is(.xm-scene, .xm-hook), body:not([data-page="chat"], [data-page="jarvis"]) :is(.xm-scene, .xm-hook) { display: none; }
+.xm-lights { top: -4px; left: 50%; width: max(100%, 1100px); translate: -50% 0; }
+.xm-needles { fill: none; stroke: var(--xm-fir); stroke-width: 1.2; opacity: 0.75; }
+.xm-rope { fill: none; stroke: var(--xm-fir); stroke-width: 1.6; }
+.xm-gold { --lamp: var(--xm-light); } .xm-red.xm-lamp { --lamp: var(--xm-lamp-red); fill: var(--lamp); } .xm-green { --lamp: var(--xm-lamp-green); }
+.xm-lamp { fill: var(--lamp); transition: opacity var(--dur) var(--ease-out); }
+.xm-lamp .xm-shine { opacity: 0.16; }
+.xm-lamp[data-beat="1"] { opacity: 0.55; }
+.xm-scene[data-beat="1"] .xm-lamp[data-beat="1"] { opacity: 1; }
+.xm-scene[data-beat="1"] .xm-lamp[data-beat="0"] { opacity: 0.55; }
+#chat-empty { position: relative; }
+.xm-ground {
+  position: absolute; left: 0; bottom: 0; width: 100%; /* its height: ground.js */
+  --bond: color-mix(in oklab, var(--accent) 26%, var(--bg)); --node: color-mix(in oklab, var(--accent) 66%, var(--bg));
+  --body: color-mix(in oklab, var(--xm-dusk) 17%, var(--bg)); --foot: color-mix(in oklab, var(--xm-dusk) 5%, var(--bg));
+  --layer: color-mix(in oklab, var(--xm-dusk) 30%, var(--bg)); --fresh: color-mix(in oklab, var(--xm-dusk) 24%, var(--bg));
+  --rim: color-mix(in oklab, var(--xm-bank) 86%, var(--bg));
+}
+
+/* the message box of an empty chat; while snow falls it lies there for real (snow.js) */
+#composer-card { position: relative; }
+.xm-drift { left: 12px; bottom: 100%; width: calc(100% - 24px); height: 6px; } /* optical: the size of the drawing */
+#chat-stack:has(.chat-line) .xm-drift, .xm-snow ~ #chat-stack .xm-drift { display: none; }
+
+/* Jarvis Mode */
+.jm-notch .xm-ledge { left: -172px; top: 11px; width: 520px; height: 10px; } /* optical: the size of the drawing */
+#jm-talk { position: relative; }
+.xm-cap { inset: 0; width: 100%; height: 100%; }
+.jm-ring > line { visibility: hidden; }
+.jm-ring { overflow: visible; } /* the star stands a little out of it */
+.xm-twig { fill: none; stroke: var(--xm-fir); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.4; }
+.xm-twig[data-gone] { opacity: 1; }
+.xm-wreath .xm-bulb { opacity: 0.35; transition: opacity var(--dur) var(--ease-out); }
+.xm-wreath .xm-bulb[data-gone], #page-jarvis[data-phase="speaking"] .xm-wreath .xm-bulb { opacity: 1; } /* he speaks: every light is on */
+
+/* flakes: behind everything on their page */
+#chat-host { position: relative; }
+.xm-snow { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--xm-flake); outline: 0 none var(--xm-bank); /* read by snow.js for the lying snow */ transition: opacity var(--dur) var(--ease-out); }
+.xm-snow[data-still] { opacity: 0; }
+#xm-days:empty { display: none; }
+
+@media (forced-colors: active) { .xm:not(#xm-days) { display: none; } .jm-ring > line { visibility: visible; } }

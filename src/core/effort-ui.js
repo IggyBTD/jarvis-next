@@ -7,10 +7,19 @@ export function getEffort() {
   try { const v = localStorage.getItem(KEY); return EFFORTS.includes(v) ? v : DEFAULT_EFFORT; } catch { return DEFAULT_EFFORT; }
 }
 
+// Thinking with the server on: Off sends every message with thinking off, On leaves it to the effort level. Low never thinks, so there the
+// toggle is off, and turning it on goes to Medium. Kept on this device.
+const THINK = 'jarvis.server.think';
+const changed = () => document.dispatchEvent(new CustomEvent('jarvis:thinking'));
+const put = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: lasts until reload */ } };
+export function getThinking() { try { return localStorage.getItem(THINK) !== '0' && getEffort() !== 'low'; } catch { return getEffort() !== 'low'; } }
+export function setThinking(on) { put(THINK, on ? '1' : '0'); if (on && getEffort() === 'low') put(KEY, DEFAULT_EFFORT); paint(); changed(); }
+
 const chip = document.getElementById('effort-chip');
 const menu = document.getElementById('effort-menu');
 
 function paint() {
+  if (!chip) return;
   const now = getEffort();
   chip.textContent = EFFORT_LABELS[now];
   chip.title = `Effort: ${EFFORT_HINTS[now]}`;
@@ -32,7 +41,7 @@ if (chip && menu) {
     const name = Object.assign(document.createElement('span'), { className: 'm-name', textContent: EFFORT_LABELS[e] });
     const sub = Object.assign(document.createElement('span'), { className: 'm-sub', textContent: EFFORT_HINTS[e] });
     b.append(name, sub);
-    b.addEventListener('click', () => { try { localStorage.setItem(KEY, e); } catch { /* storage blocked: lasts until reload */ } paint(); setMenu(false); });
+    b.addEventListener('click', () => { put(KEY, e); paint(); changed(); setMenu(false); });
     return b;
   }));
   chip.addEventListener('click', () => setMenu(menu.hidden));

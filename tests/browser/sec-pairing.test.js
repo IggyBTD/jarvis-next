@@ -54,3 +54,28 @@ test('F3-4: an old link with the shared key still works, and the key leaves the 
   assert.ok(!page.url().includes(api.uiToken), page.url());
   await page.close();
 });
+
+test('the desktop app on the server\'s own PC pairs with the address as it was, or typed without ws://', async () => {
+  const port = new URL(api.url).port;
+  for (const typed of [`ws://pc:${port}`, `127.0.0.1:${port}`]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto(`http://localhost:${VITE_PORT}/index.html`);
+    await page.click('#side-foot [data-page="settings"]');
+    await page.click('#set-nav [data-to="server"]');
+    await page.fill('#srv-url', typed);
+    await page.fill('#srv-code', api.devices.startPairing({ by: LOCAL, kind: 'desktop' }).code);
+    await page.click('#srv-pair');
+    await page.waitForFunction(() => document.getElementById('srv-status').textContent === 'Connected', null, { timeout: 15000 });
+    assert.equal(await page.inputValue('#srv-url'), `ws://127.0.0.1:${port}`, 'the address that answered is the one kept');
+    await page.close();
+  }
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await page.goto(`http://localhost:${VITE_PORT}/index.html`);
+  await page.click('#side-foot [data-page="settings"]');
+  await page.click('#set-nav [data-to="server"]');
+  await page.fill('#srv-url', 'ws://pc:9');
+  await page.fill('#srv-code', 'AAAA-AAAA');
+  await page.click('#srv-pair');
+  await page.waitForFunction(() => /no JARVIS server answers at ws:\/\/pc:9/.test(document.getElementById('srv-status').textContent), null, { timeout: 15000 });
+  await page.close();
+});

@@ -1,7 +1,6 @@
-// The service stack in the header notch: one mark per service JARVIS depends on, so a failure
-// shows WHERE it comes from. No text in the notch: the state is the shape (filled circle = ok,
-// diamond = error, hollow ring = not in use or still waiting) plus colour, and the tooltip names
-// the service and says why. Sources call reportService(); the list is the SERVICES array.
+// What the services JARVIS depends on are doing, so a failure shows WHERE it comes from. Sources call reportService(); the
+// sidebar foot (one line, the list in a menu) and Settings draw them (shell.js), one flat mark per state: ok, error, waiting (no answer yet, being
+// connected to) or off (not in use).
 const SERVICES = [
   ['lmstudio', 'LM Studio'],
   ['sensors', 'Sensors'],
@@ -9,36 +8,28 @@ const SERVICES = [
   ['server', 'JARVIS server'],
 ];
 
-const root = document.getElementById('notch-status');
-const status = new Map(SERVICES.map(([id, label]) => [id, { label, state: 'idle', detail: 'waiting' }]));
-const marks = new Map();
+const status = new Map(SERVICES.map(([id, label]) => [id, { label, state: 'waiting', detail: 'no answer yet' }]));
 
-for (const [id, label] of SERVICES) {
-  const el = document.createElement('span');
-  el.className = 'svc';
-  el.setAttribute('role', 'listitem');
-  root?.append(el);
-  marks.set(id, el);
-  paint(id);
-}
+// Sources report 'idle' both for a service that is off and for one on its way; these details mean on its way.
+const ON_ITS_WAY = new Set(['starting', 'connecting', 'offline']);
 
-function paint(id) {
-  const { label, state, detail } = status.get(id);
-  const el = marks.get(id);
-  if (!el) return;
-  el.dataset.state = state;
-  const text = `${label}: ${state === 'ok' ? 'ok' : state === 'error' ? 'error' : 'idle'}${detail ? `, ${detail}` : ''}`;
-  el.title = text;
-  el.setAttribute('aria-label', text);
-}
-
-// state: 'ok' | 'error' | 'idle' (not in use, or no answer yet). detail is a few plain words.
+// state: 'ok' | 'error' | 'idle' (shown as waiting or off). detail is a few plain words.
 export function reportService(id, state, detail = '') {
   const s = status.get(id);
-  if (!s || (s.state === state && s.detail === detail)) return;
-  s.state = state;
+  if (!s) return;
+  s.state = state === 'idle' ? (ON_ITS_WAY.has(detail) ? 'waiting' : 'off') : state;
   s.detail = detail;
-  paint(id);
 }
 
 export const getServices = () => [...status].map(([id, s]) => ({ id, ...s }));
+
+// All of them in one short true sentence, and the state its mark shows. A service that is off is not a fault, and is not said to run.
+export function servicesLine(services) {
+  const [bad, waiting, off] = ['error', 'waiting', 'off'].map((state) => services.filter((s) => s.state === state));
+  if (services.some((s) => s.id === 'server' && s.state === 'waiting' && s.detail === 'offline')) return { state: 'error', text: 'JARVIS server offline' }; // first: with it gone, nothing else said here can be relied on
+  const name = (some, noun = '') => (some.length === 1 ? some[0].label : `${some.length}${noun}`);
+  if (bad.length) return { state: 'error', text: `${name(bad, ' services')} not ${bad.some((s) => s.id === 'voice') ? 'working' : 'answering'}` }; // voice also fails on the microphone
+  if (waiting.length) return { state: 'waiting', text: `Waiting for ${name(waiting, ' services').replace(/^[SV]/, (c) => c.toLowerCase())}` }; // sensors and voice are plain words
+  if (off.length === services.length) return { state: 'off', text: 'All services off' };
+  return { state: 'ok', text: off.length ? `${name(off)} off, the rest running` : 'All services running' };
+}

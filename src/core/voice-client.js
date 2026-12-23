@@ -52,7 +52,7 @@ export async function ensureSidecar({ timeoutMs = 30000, need = ['asr', 'tts'] }
       const h = await health();
       if (need.every((part) => h[part].state !== 'loading')) return h;
     } catch (e) { lastError = e; }
-    if (Date.now() - start > timeoutMs) {
+    if (Date.now() - start > (inTauri() || !lastError ? timeoutMs : 3000)) { // in a plain browser nothing is going to start it: say so soon
       throw new Error(inTauri()
         ? 'the voice sidecar did not come up (see sidecars/voice/voice.log)'
         : `no voice sidecar on ${HOST}: run "npm run voice" in the project folder${lastError ? ` (${lastError.message})` : ''}`);

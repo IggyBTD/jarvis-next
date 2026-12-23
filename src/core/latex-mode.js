@@ -52,6 +52,7 @@ field.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
   e.preventDefault();
   e.stopPropagation();
+  sync(); // the editor reports what was typed a moment later: a fast Enter must not send it without its last letter
   document.getElementById('send-btn').click();
   // the chat empties its input when the message goes out: empty the editor with it
   setTimeout(() => { if (!input.value) field.value = ''; }, 60);

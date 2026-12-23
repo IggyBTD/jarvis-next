@@ -1,12 +1,15 @@
 // Wires the chat input, mode buttons and transcript to llm-client.
 // A reply is rendered as blocks: optional reasoning, then text and artifact cards in order.
-import { hydrateIcons } from '../icons/index.js';
+import { pageZoom } from './zoom.js';
+import { hydrateIcons, setIcon } from '../icons/index.js';
 import { chat, setMode, getMode, getPreset, onEvent } from './llm-client.js';
-import { hasImages, takeAsContent } from './attachments.js';
+import { hasImages, takeAsContent, fileCard, splitAttached, TEXT_BUDGET } from './attachments.js';
+import { textBudget } from './file-extract.js';
 import { pulse, setThinking } from './mesh-state.js';
-import { describeCall, summarizeSaved, summarizeKinds } from '../../shared/steps.js';
+import { phaseText, summarizeSaved, resultState } from '../../shared/steps.js';
+import { createWork, agentEvent } from './run-row.js';
 import { meshIcon, feedMesh, feedMeshTotal, resetMeshFeed, restMesh } from './node-mesh.js';
-import { renderBlocks, highlightCode } from './markdown.js';
+import { renderBlocks, highlightCode, codeHead } from './markdown.js';
 import { setMathText } from './inline-math.js';
 import { parseReply } from './tool-router.js';
 import { upsertArtifact } from './artifacts.js';
@@ -32,7 +35,8 @@ import { restoreProject } from './agent-client.js';
 import { actionCard, approvalCard, planCard } from './tool-cards.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
 import { recordReply, statsLine } from './reply-stats.js';
-import { serverMode, sendChat, abortChat, onLink, state as link, setConvId, runAction } from './server-link.js';
+import { serverMode, sendChat, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction } from './server-link.js';
+import { openDraft, renameDraft, forgetDraft } from './drafts.js';
 
 const input = document.getElementById('hud-chat-input');
 const output = document.getElementById('chat-output');
@@ -71,7 +75,7 @@ let following = true;
 let lastUserScroll = 0;
 const distanceFromBottom = () => output.scrollHeight - output.scrollTop - output.clientHeight;
 const nearBottom = () => following;
-const follow = (stick) => { if (stick) output.scrollTop = output.scrollHeight; };
+const follow = (stick) => { if (stick) output.scrollTop = output.scrollHeight; else showJump(); };
 const noteUserScroll = () => { lastUserScroll = performance.now(); };
 ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((type) => output.addEventListener(type, noteUserScroll, { passive: true }));
 output.addEventListener('pointermove', (e) => { if (e.buttons & 1) noteUserScroll(); }, { passive: true }); // dragging the scrollbar
@@ -94,61 +98,83 @@ output.addEventListener('scroll', () => {
     else if (top > lastTop && dist < 48) following = true;
   }
   lastTop = top;
+  showJump();
 });
+// Jump to latest: a round button just above the input card, there while the reader is more than half a screen away from the
+// newest text. A click follows the conversation again.
+const jump = Object.assign(document.createElement('button'), { type: 'button', id: 'chat-jump', title: 'Jump to latest', innerHTML: '<span class="icon" data-icon="arrow-up" aria-hidden="true"></span>' });
+jump.setAttribute('aria-label', 'Jump to the latest message');
+document.getElementById('composer-dock')?.prepend(jump);
+hydrateIcons(jump);
+function showJump() { jump.classList.toggle('on', distanceFromBottom() > output.clientHeight / 2); }
+jump.addEventListener('click', () => { following = true; output.scrollTo({ top: output.scrollHeight, behavior: calm.matches ? 'auto' : 'smooth' }); });
 // Whenever the transcript's box changes (window or panel resized, moved into the whiteboard),
 // stay on the newest text if that is where the reader was.
 new ResizeObserver(() => follow(following)).observe(output);
 
-const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// The time of a message; one from another day has its date in front.
+const clock = (at = Date.now()) => {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`;
+};
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtChars = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 
-// Transcript line: text container plus a small dim timestamp (and attachment names).
-function addLine(role, text, { files = [], meta = clock() } = {}) {
+// Transcript line: text container plus a small dim timestamp (and a preview card for each attached file, above the text).
+// Whoever shows the conversation somewhere else (the captions of Jarvis Mode) hears of every line: user, assistant (markdown so far), system, error.
+const tellTool = (detail) => document.dispatchEvent(new CustomEvent('jarvis:tool', { detail })); // without the server; with it, its own messages say so (jarvis-activity.js)
+const tellLine = (role, text, done = true) => { if (text) document.dispatchEvent(new CustomEvent('jarvis:line', { detail: { role, text, done } })); };
+function addLine(role, text, { files = [], meta = [clock()] } = {}) {
+  tellLine(role, text);
   const el = document.createElement('div');
   el.className = `chat-line ${role}`;
   const body = document.createElement('div');
   body.className = 'chat-text';
   if (role === 'user') setMathText(body, text); else body.textContent = text; // what you sent can hold maths between $ signs
-  el.append(body);
-  files.forEach((name) => {
-    const f = document.createElement('span');
-    f.className = 'chat-attach';
-    f.textContent = `+ ${name}`;
-    el.append(f);
-  });
-  if (meta) {
-    const m = document.createElement('span');
-    m.className = 'chat-meta';
-    m.textContent = meta;
-    el.append(m);
+  if (files.length) {
+    const row = Object.assign(document.createElement('div'), { className: 'chat-files' });
+    row.append(...files.map((f) => fileCard(f)));
+    el.append(row);
+    body.hidden = !text;
   }
+  el.append(body);
+  if (role === 'user' && (meta || text)) {
+    if (meta) barOf(el).append(rowFacts(meta));
+    copyButton(el, text, 'Copy message');
+  }
+  const dock = !calm.matches && !output.querySelector('.chat-line') ? document.getElementById('composer-dock') : null;
+  const from = dock?.getBoundingClientRect().top;
   output.appendChild(el);
+  // The first line of a chat moves the input card from the middle of the page to the bottom: it glides there instead of jumping.
+  const dy = dock ? (from - dock.getBoundingClientRect().top) / pageZoom() : 0;
+  if (Math.abs(dy) > 1) dock.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 250, easing: 'cubic-bezier(0.65, 0, 0.35, 1)' });
   return el;
 }
 
 // A line that is still waiting has the orb beside its label; the label is the part that changes. Once the line is no longer
 // pending (an error replaced it) the orb goes with the text.
 const setText = (el, text) => {
+  reveal(el);
   const box = el.querySelector('.chat-text');
   const label = el.classList.contains('pending') ? box.querySelector('.think-label') : null;
   (label ?? box).textContent = text;
+  if (!label) tellLine(el.classList.contains('error') ? 'error' : 'system', text);
 };
 
 // The loading icon is the node mesh from the old HUD (node-mesh.js). It opens and closes with the letters being written (feedMesh).
-const orb = () => meshIcon();
 // The stamp: ONE logo that rests under the newest reply. When you send a message it glides down into the new reply (and is that
 // reply's loading icon while it is written), then rests under it. Ease-in-out, 280 ms; no glide with reduced motion.
 let logo = null;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function moveLogo(line, { rest = false } = {}) {
-  logo ??= meshIcon({ keep: true });
+  logo ??= meshIcon({ keep: true, busy: true });
   const from = logo.isConnected ? logo.getBoundingClientRect() : null;
   if (logo.parentElement !== line) line.append(logo);
   restMesh(logo, rest);
   if (!from || calm.matches) return;
   const to = logo.getBoundingClientRect();
-  const dy = from.top - to.top, dx = from.left - to.left;
+  const dy = (from.top - to.top) / pageZoom(), dx = (from.left - to.left) / pageZoom();
   if (!dy && !dx) return;
   const near = Math.abs(dy) < innerHeight * 1.5; // from far above: fade in at the new place instead of a long flight
   logo.animate(near ? [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-in-out' });
@@ -160,112 +186,49 @@ function settleLogo() {
 }
 function pendingLine() {
   const el = addLine('assistant pending', '', { meta: '' });
-  el.querySelector('.chat-text').append(Object.assign(document.createElement('span'), { className: 'think-label', textContent: 'Thinking...' }));
+  el.querySelector('.chat-text').append(Object.assign(document.createElement('span'), { className: 'think-label', textContent: phaseText('processing') }));
   moveLogo(el);
   return el;
 }
 
-// All tool calls of one stretch (until the model writes text again) share one quiet row: the running step while it works,
-// "Ran 3 steps" after, opening to the list. The tool lines used to be one box each, plus a "Thinking..." line between them.
-const parseArgs = (a) => { try { return typeof a === 'string' ? JSON.parse(a || '{}') : a; } catch { return {}; } };
-const STEP_STATE = { running: '', ok: '', failed: 'failed', queued: 'waiting for your approval', denied: 'not approved', stopped: 'stopped' };
-const secs = (ms) => (ms == null ? '' : ms < 950 ? `${Math.max(1, Math.round(ms))} ms` : `${(ms / 1000).toFixed(ms < 9500 ? 1 : 0)} s`);
-const shorten = (t, n = 46) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-const agentRows = new Map(); // coding-agent task id -> its row, so what the agent does later still lands under that step
-function stepsGroup() {
-  const el = addLine('steps live', '', { meta: '' });
-  el.querySelector('.chat-text').innerHTML = '<details class="steps-box"><summary class="steps-head"><span class="steps-lead"><span class="icon" data-icon="check" aria-hidden="true"></span></span>'
-    + '<span class="steps-label"></span><span class="steps-count"></span><span class="icon" data-icon="chevron-right" aria-hidden="true"></span></summary><ol class="steps-list"></ol></details>';
-  el.querySelector('.steps-lead').prepend(orb());
-  hydrateIcons(el);
-  const box = el.querySelector('.steps-box');
-  const [label, count, list] = ['.steps-label', '.steps-count', '.steps-list'].map((s) => el.querySelector(s));
-  const rows = [];
-  let touched = false; // the user opened or closed it themselves: leave it alone
-  box.open = true; // while it works, every step is on show; it folds to one line when the turn ends
-  el.querySelector('.steps-head').addEventListener('click', () => { touched = true; });
-  const refresh = () => {
-    const running = rows.find((r) => r.state === 'running');
-    const bad = rows.filter((r) => r.state === 'failed' || r.state === 'denied').length;
-    el.classList.toggle('live', !!running);
-    el.classList.toggle('bad', !running && bad > 0);
-    const only = rows[0];
-    label.textContent = running ? `${running.doing}...` : rows.length === 1 ? (only.state === 'ok' ? only.did : `${only.doing} (${STEP_STATE[only.state]})`) : summarizeKinds(rows.map((r) => ({ name: r.name, args: r.args, failed: r.state !== 'ok' })));
-    count.textContent = '';
-  };
-  const add = (name, machine, state = 'running', args = {}) => {
-    const { doing, did } = describeCall(name, args);
-    const li = document.createElement('li');
-    li.innerHTML = '<details class="step"><summary class="step-line"><span class="step-name"></span><span class="step-flag"></span></summary>'
-      + '<div class="step-body"><div class="step-facts"></div><pre class="step-args"></pre><pre class="step-detail"></pre></div></details><ol class="step-sub"></ol>';
-    const q = (s) => li.querySelector(s);
-    q('.step-name').textContent = doing;
-    let argText = '';
-    try { argText = Object.keys(args ?? {}).length ? JSON.stringify(args, null, 1).slice(0, 700) : ''; } catch { /* arguments that cannot be shown */ }
-    q('.step-args').innerHTML = argText ? `<span class="step-label">Request</span>${highlightCode(argText, 'json')}` : ''; // highlightCode escapes the text
-    const subs = new Map();
-    const row = {
-      name, args, state, li, doing, did, ms: null, summary: '', note: '',
-      set(s, r = {}) {
-        row.state = s;
-        li.dataset.state = s;
-        if (r.ms != null) row.ms = r.ms;
-        row.did = did;
-        q('.step-name').textContent = s === 'ok' ? did : doing;
-        q('.step-flag').textContent = STEP_STATE[s];
-        if (r.summary !== undefined) row.summary = r.summary;
-        row.facts();
-        if (r.detail) q('.step-detail').innerHTML = `<span class="step-label">Result</span>${/^\s*[{[]/.test(r.detail) ? highlightCode(r.detail, 'json') : escapeHtml(r.detail)}`;
-        q('details.step').classList.toggle('plain', !argText && !r.detail && !q('.step-facts').textContent);
-        refresh();
-      },
-      // "on PC · 1.2 s · 5 messages", shown when the step is opened
-      facts() { q('.step-facts').textContent = [machine ? `on ${machine}` : '', secs(row.ms), row.summary, row.note].filter(Boolean).join(' · '); },
-      // something the coding agent did inside this step: a command, a file read or edited
-      sub({ id, text, status = 'running', output }) {
-        let item = subs.get(id);
-        if (!item) { item = document.createElement('li'); item.innerHTML = '<span class="sub-text"></span>'; subs.set(id, item); q('.step-sub').append(item); }
-        item.dataset.state = status === 'done' ? 'ok' : status;
-        item.querySelector('.sub-text').textContent = output && status === 'failed' ? `${text}: ${output}` : text;
-        if (output) item.title = output;
-        li.dataset.agent = 'on';
-      },
-      endSubs() { for (const item of subs.values()) if (item.dataset.state === 'running') item.dataset.state = 'ok'; },
-    };
-    rows.push(row);
-    list.append(li);
-    row.set(state);
-    return row;
-  };
-  return {
-    el,
-    add,
-    finish(state, r) {
-      const row = rows.find((x) => x.state === 'running');
-      row?.set(state, r);
-      if (row && r?.taskId) agentRows.set(r.taskId, row);
-    },
-    settle() { // the turn ended: anything still marked running was stopped; the list folds to its one line
-      rows.filter((r) => r.state === 'running').forEach((r) => r.set('stopped'));
-      if (!touched) box.open = false;
-    },
-  };
+// Between two steps the run row says what is going on, so the line the answer will be written in waits out of sight and shows with the first
+// word (or whatever else has to be said there).
+function waitingLine(work) {
+  const el = addLine('assistant pending', '', { meta: '' });
+  el.querySelector('.chat-text').append(Object.assign(document.createElement('span'), { className: 'think-label' }));
+  el.hidden = true;
+  el._work = work;
+  return el;
 }
-// What the coding agent does inside a task shows under that task's step, even after the turn that started it has ended.
-onLink((e) => {
-  if (e.type === 'agent.step') agentRows.get(e.taskId)?.sub(e);
-  else if (e.type === 'agent.status' && ['done', 'failed', 'aborted', 'timeout'].includes(e.task?.state)) {
-    const row = agentRows.get(e.task.taskId);
-    if (!row) return;
-    row.endSubs();
-    row.note = e.task.state === 'done' ? `Finished${e.task.summary ? `: ${e.task.summary.replace(/\s+/g, ' ').slice(0, 160)}` : ''}` : `Task ${e.task.state}${e.task.error ? `: ${e.task.error}` : ''}`;
-    row.facts();
-    row.li.querySelector('details.step').classList.remove('plain');
-    agentRows.delete(e.task.taskId);
-  }
+function reveal(el) {
+  if (!el.hidden || !el._work) return;
+  el.hidden = false;
+  el._work.rest();
+  moveLogo(el);
+}
+// The task card and the run row of one turn (run-row.js), as lines of the conversation.
+const turnWork = ({ still = false, lines } = {}) => createWork({
+  still,
+  onLead: (lead) => moveLogo(lead),
+  place(kind) {
+    const waiting = output.lastElementChild?.hidden ? output.lastElementChild : null;
+    const line = addLine(kind, '', { meta: '' });
+    waiting?.before(line); // the answer still to come stays last
+    lines?.push(line);
+    return { line, host: line };
+  },
 });
-// What a saved tool message says about how the call went (the router writes "[PC] name finished:", "... failed:", "... was not run:").
-const resultState = (content) => { const s = String(content).slice(0, 300); return /needs approval and nobody/.test(s) ? 'queued' : /did not approve/.test(s) ? 'denied' : /Cancelled before/.test(s) ? 'stopped' : /\] \S+ finished:/.test(s) ? 'ok' : 'failed'; };
+
+// The status under a reply that is waiting for something; '' removes the words (the logo stays).
+function setStatus(line, text) {
+  if (line.hidden) { line._work?.status(text); return; }
+  let label = line.querySelector('.think-label');
+  if (!label) { if (!text) return; label = Object.assign(document.createElement('span'), { className: 'think-label' }); line.append(label); }
+  label.textContent = text;
+}
+
+const parseArgs = (a) => { try { return typeof a === 'string' ? JSON.parse(a || '{}') : a ?? {}; } catch { return {}; } };
+onLink(agentEvent);
 
 // --- assistant blocks ----------------------------------------------------
 function artifactCard(p, done) {
@@ -287,7 +250,7 @@ function artifactSource(p) {
   if (p.opening || !p.content || !(p.type === 'code' || p.type in SOURCE_LANG)) return '';
   const lang = p.type === 'code' ? p.lang : SOURCE_LANG[p.type];
   const body = p.complete ? highlightCode(p.content, lang) : escapeHtml(p.content);
-  return `<div class="code-box ac-source"><div class="code-head"><span>${escapeHtml(lang || 'code')}</span><button type="button" class="copy-btn">Copy</button></div><pre><code class="hljs">${body}</code></pre></div>`;
+  return `<div class="code-box ac-source">${codeHead(escapeHtml(lang || ''))}<pre><code class="hljs">${body}</code></pre></div>`;
 }
 
 // Puts a reply into its message without rebuilding what did not change. While a reply streams, every block above
@@ -343,6 +306,7 @@ function patchParts(host, parts) {
 
 // quiet: redrawing a saved conversation: artifacts are registered again but nothing is opened or arranged.
 function renderAssistant(el, content, { done, quiet = false }) {
+  reveal(el);
   const parts = [];
   for (const p of parseReply(content)) {
     if (p.kind === 'board') {
@@ -362,6 +326,7 @@ function renderAssistant(el, content, { done, quiet = false }) {
       else if (changed) openArtifact(p.id, { auto: true });
     }
   }
+  if (!quiet) tellLine('assistant', content, done);
   patchParts(el.querySelector('.chat-text'), parts);
   hydrateIcons(el);
   syncCards(el);
@@ -422,65 +387,107 @@ function stopTurn() {
   approval?.cancel();
 }
 stopBtn?.addEventListener('click', stopTurn);
-document.addEventListener('jarvis:stop', stopTurn); // Ctrl+. (shortcuts.js)
+// Ctrl+. or Esc (shortcuts.js). Esc is also the key that says no: while an approval waits, here or in the dialog, it leaves the run alone.
+document.addEventListener('jarvis:stop', (e) => { 
+  if (e.detail?.esc && approval && ['code', 'jarvis'].includes(currentPage())) { approval.cancel(); return; } // the floating request on the Code page: Esc is Deny, as in the server's dialog
+  if (!e.detail?.esc || (working && !approval && !link.pending.length)) stopTurn();
+});
 
 // --- the JARVIS server path -------------------------------------------------
 // The server streams the reply, runs tools on the active computer and asks for approval itself (server-ui.js shows the
 // dialog). This function only draws what arrives. It never falls back to the local model or local tools: if the server is
 // not reachable, nothing is sent and the message goes back into the box.
 let serverTurn = null;
+let uploading = false; // the message's pictures are on their way: the chat must not change under them
+let notSent = null; // the line that says why the last message did not go out; one at a time
+// The text of a message that did not go out goes back into the box, before anything typed since.
+function giveBack(text) {
+  input.value = [text, input.value].filter(Boolean).join('\n');
+  input.dispatchEvent(new Event('input'));
+}
+const sayNotSent = () => document.dispatchEvent(new CustomEvent('jarvis:not-sent')); // no server: the banner above the card says so (server-ui.js)
 async function sendViaServer(text) {
-  const { content, names } = takeAsContent(text);
+  const context = link.health?.model?.contextLength; // the loaded model's: more context, more of each attached file
+  const { content, files, images, putBack } = takeAsContent(text, context ? textBudget(context) : TEXT_BUDGET);
   const body = typeof content === 'string' ? content : textOf(content);
-  const sent = sendChat(body, { code: currentPage() === 'code' });
+  uploading = images.length > 0;
+  const upload = uploading ? await uploadImages(images) : { ok: true, ids: [] };
+  uploading = false;
+  const sent = upload.ok ? sendChat(body, { code: currentPage() === 'code', images: upload.ids, speak: currentPage() === 'jarvis' }) : upload;
+  notSent?.remove();
+  notSent = null;
   if (!sent.ok) {
-    addLine('system', sent.reason, { meta: '' });
-    input.value = text;
-    input.dispatchEvent(new Event('input'));
+    putBack(); // the files stay attached, the text goes back into the box
+    if (isOnline()) notSent = addLine('system', sent.reason, { meta: '' }); else sayNotSent();
+    giveBack(text);
     busy = false;
     return;
   }
+  await drawServerTurn(text, files, body);
+}
+// Draws a turn the server has taken on, until it ends.
+async function drawServerTurn(text, files, body) {
+  renameDraft(getConvId());
   lastSent = text;
   noteUserUrls(text); // an address you typed may be fetched without asking (actions.js)
   document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
   setWorking(true);
   const target = (link.machines[link.target]?.label ?? link.target).toUpperCase();
-  addLine('user', text, { files: names, meta: `${clock()}  ${target}` });
+  addLine('user', text, { files, meta: [clock(), target] });
   workspace.classList.add('has-output');
   let pending = pendingLine();
   let latest = '';
   let afterTool = false;
-  let steps = null; // the row that holds this stretch of tool calls
+  const work = turnWork();
   let frame = 0;
   const paint = (final) => { if (latest) renderAssistant(pending, latest, { done: final }); };
-  let thought = null; // { line, text, start }: this round's reasoning, closed (with its time) when the answer or a tool call starts
-  const settleThought = () => { if (thought) { setThought(thought.line, thought.text, { secs: Math.max(1, Math.round((performance.now() - thought.start) / 1000)) }); thought = null; } };
+  let thought = null; // { line, text, start }: this round's reasoning, closed (with its time) when the answer or a tool call starts; line: null when it is a row of the run
+  const settleThought = () => {
+    if (!thought) return;
+    const secs = Math.max(1, Math.round((performance.now() - thought.start) / 1000));
+    if (thought.line) setThought(thought.line, thought.text, { secs }); else work.thought(secs);
+    thought = null;
+  };
   const stamp = (line, stats = null) => {
-    const m = document.createElement('span');
-    m.className = 'chat-meta';
-    m.textContent = `${clock()}  ${target}`;
-    line.append(m);
-    if (stats?.completionTokens) line.append(Object.assign(document.createElement('div'), { className: 'chat-stats', textContent: statsLine(stats), title: 'What this reply cost the local model' }));
-    replyButtons(line, latest, false);
+    replyRow(line, latest, { facts: [clock(), target], stats });
   };
   output.scrollTop = output.scrollHeight;
 
   await new Promise((finish) => {
-    const end = () => { cancelAnimationFrame(frame); settleThought(); steps?.settle(); settleLogo(); off(); serverTurn = null; setThinking(false); busy = false; setWorking(false); document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')); finish(); };
+    const end = () => { cancelAnimationFrame(frame); settleThought(); work.end(); settleLogo(); off(); serverTurn = null; setThinking(false); busy = false; setWorking(false); document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')); finish(); };
     serverTurn = { end };
-    const fail = (message, kind = 'error') => { pending.className = `chat-line ${kind}`; pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
+    const fail = (message, kind = 'error') => { pending.className = `chat-line ${kind}`; if (!pending.isConnected) pending = addLine(kind, '', { meta: '' }); /* it stopped while a step ran */ pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
+    // Stop: the reply stays as far as it got, with a note under it.
+    const stopped = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      settleThought();
+      if (!afterTool && latest) { pending.className = 'chat-line assistant'; paint(true); stamp(pending); addLine('system', 'Stopped', { meta: '' }); }
+      else if (!afterTool && pending.classList.contains('pending')) { pending.className = 'chat-line system'; setText(pending, 'Stopped'); }
+      else addLine('system', 'Stopped', { meta: '' });
+      follow(following);
+      end();
+    };
     const off = onLink((e) => {
       switch (e.type) {
+        case 'chat.phase':
+          if (afterTool) break;
+          if (e.phase === 'writing' || e.phase === 'cut') settleThought();
+          setStatus(pending, phaseText(e.phase, e));
+          break;
         case 'chat.reasoning':
           if (!e.text) break;
-          if (!thought) { thought = { line: thoughtBlock(pending), text: '', start: performance.now() }; pending.querySelector('.think-label')?.replaceChildren(); } // the row says Thinking now, so the orb stands alone
+          thought ??= { line: pending.hidden ? null : thoughtBlock(pending), text: '', start: performance.now() }; // the row says Thinking now, so the orb stands alone
+          setStatus(pending, '');
           thought.text += e.text;
-          setThought(thought.line, thought.text);
+          if (thought.line) setThought(thought.line, thought.text); else work.think(thought.text);
           break;
         case 'chat.delta':
           if (!e.text) break; // an empty chunk is not a letter yet: the line stays "Thinking..."
           settleThought();
-          if (afterTool) { paint(true); pending = addLine('assistant pending', '', { meta: '' }); latest = ''; afterTool = false; }
+          setStatus(pending, '');
+          if (afterTool) { pending = waitingLine(work); latest = ''; afterTool = false; }
+          reveal(pending);
           pending.className = 'chat-line assistant';
           latest += e.text;
           pulse();
@@ -495,15 +502,16 @@ async function sendViaServer(text) {
           break;
         case 'tool.call':
           settleThought();
-          if (latest) { cancelAnimationFrame(frame); frame = 0; paint(true); stamp(pending); steps = null; pending.querySelector(':scope > .orb')?.remove(); } else if (pending.classList.contains('pending')) pending.remove();
-          steps ??= stepsGroup();
-          steps.add(e.name, link.machines[e.target]?.label ?? e.target, 'running', e.args);
+          setStatus(pending, ''); // "Writing..." must not stay under the text already written
+          if (latest) { cancelAnimationFrame(frame); frame = 0; paint(true); stamp(pending); latest = ''; }
+          work.step(e.name, link.machines[e.target]?.label ?? e.target, 'running', e.args);
+          if (pending.classList.contains('pending')) pending.remove(); // nothing was written in it
           follow(following);
           afterTool = true;
           break;
         case 'tool.result':
-          steps?.finish(e.ok ? 'ok' : e.queued ? 'queued' : e.denied ? 'denied' : 'failed', { summary: e.summary, detail: e.detail, ms: e.ms, taskId: e.taskId });
-          pending = pendingLine();
+          work.finish(e.ok ? 'ok' : e.queued ? 'queued' : e.denied ? 'denied' : 'failed', { summary: e.summary, detail: e.detail, ms: e.ms, taskId: e.taskId });
+          pending = waitingLine(work);
           latest = '';
           afterTool = false;
           break;
@@ -513,14 +521,17 @@ async function sendViaServer(text) {
           follow(following);
           end();
           break;
-        case 'chat.error': fail(e.reason === 'aborted' ? 'Stopped' : e.reason, e.reason === 'aborted' ? 'system' : 'error'); break;
+        case 'chat.error': if (e.reason === 'aborted') stopped(); else fail(e.reason); break;
         case 'status':
           if (link.status !== 'online' && link.status !== 'connecting') setText(pending, 'Lost the connection to the JARVIS server. Reconnecting; the reply continues there.');
           break;
-        case 'state': { // back online: if the reply finished while we were away, it is in the snapshot
+        case 'state': { // back online: the snapshot says whether the reply is still being written, finished, or is gone
           if (link.conversation.streaming) break;
+          if (link.running.has(link.conversation.id)) { if (pending.hidden) setStatus(pending, ''); else if (pending.classList.contains('pending')) setText(pending, phaseText('processing')); break; }
           const last = link.conversation.messages.at(-1);
-          if (last?.role === 'assistant' && last.content) { latest = last.content; pending.className = 'chat-line assistant'; paint(true); stamp(pending); end(); }
+          const asked = link.conversation.messages.findLast((m) => m.role === 'user')?.content; // missing after a very long turn: the snapshot holds the newest 30
+          if (last?.role === 'assistant' && last.content && (asked === undefined || asked === body)) { latest = last.content; pending.className = 'chat-line assistant'; paint(true); stamp(pending); end(); }
+          else if (!link.agentTasks.some((t) => t.convId === link.conversation.id && !t.endedAt)) fail(asked === body ? 'The server stopped before it answered (it may have restarted). Send the message again.' : 'The message did not reach the server. Send it again.');
           break;
         }
         case 'title': setMathText(document.getElementById('chat-title'), e.title); break;
@@ -530,47 +541,68 @@ async function sendViaServer(text) {
   });
 }
 
+// Said, not typed: the server is already answering it (server/voice/session.js).
+onLink((e) => {
+  if (e.type !== 'voice.turn' || e.convId !== getConvId() || busy) return; // busy: chat.done below reads it back from the server
+  busy = true;
+  following = true;
+  drawServerTurn(e.text, [], e.text);
+});
+
 // Leaving a chat that is still being answered (a new chat, another chat, Code) does not stop it: with the server on, the reply keeps being
 // written there, saved in that chat, and the chat list shows the chat as working. Returns false only when something here is busy and cannot let go.
 function detachRunning() {
-  if (!working) return true;
+  if (!working) return !uploading;
   if (!serverTurn) return false;
   serverTurn.end();
   return true;
 }
 
-async function send() {
-  const quiet = input.dataset.quiet === '1'; // a command the app typed (open a chat, new chat): not shown as the user's message
-  delete input.dataset.quiet;
-  const text = input.value.trim();
+// A command the app gives itself (open a chat, new chat) does not go through the message field: what is typed there stays. One at a
+// time: a second click waits for the first.
+let appCommands = Promise.resolve();
+export const runAppCommand = (text) => (appCommands = appCommands.then(async () => {
+  if (busy && !serverTurn) toast('JARVIS is busy. Stop it first.'); else await send(text, { quiet: true });
+}).catch((e) => toast(`Could not do that: ${e.message ?? e}`)));
+
+export const sendText = (text) => send(text); // from outside the message field, which keeps what is typed there
+// Sends what is in the message field, or `given` without touching the field. quiet: a command of the app, not shown as the user's message.
+async function send(given, { quiet = false } = {}) {
+  const typed = given === undefined;
+  const text = (typed ? input.value : given).trim();
+  const taken = () => { if (typed) { input.value = ''; input.dispatchEvent(new Event('input')); } }; // also shrinks the field back to one line
   if (busy && text.toLowerCase() === '/stop') {
-    input.value = '';
-    input.dispatchEvent(new Event('input'));
+    taken();
     stopTurn();
     return;
   }
   const side = text.match(/^\/btw(?:\s+([\s\S]*))?$/i); // a side question works while JARVIS is busy
   if (side) {
-    input.value = '';
-    input.dispatchEvent(new Event('input'));
+    taken();
     btw((side[1] ?? '').trim());
     return;
   }
   if (busy && serverTurn && /^\/(clear|new|resume)(\s|$)/i.test(text)) detachRunning();
   if (!text || busy) return;
-  busy = true;
-  following = true; // a new message always brings the reader back to the bottom
-  clearTimeout(swapTimer);
-  input.value = '';
-  input.dispatchEvent(new Event('input')); // shrink the field back to one line
 
   // /<skill> task sends the skill's instructions as the message; every other slash command runs locally.
   const named = text.match(/^\/([\w-]+)\s*([\s\S]*)$/);
   const skill = named && !hasCommand(named[1]) ? findSkill(named[1]) : null;
   const skillText = skill ? skillPrompt(skill, named[2].trim()) : null;
+  const command = text.startsWith('/') && !skill;
+
+  if (!command && serverMode() && !isOnline()) { // nothing goes out, nothing runs here instead, and the text stays where it is
+    if (!typed) giveBack(text);
+    sayNotSent();
+    return;
+  }
+  busy = true;
+  following = true; // a new message always brings the reader back to the bottom
+  clearTimeout(swapTimer);
+  taken();
 
   // Slash commands run locally and never reach the model.
-  if (text.startsWith('/') && !skill) {
+  if (command) {
     try {
       const reply = await runCommand(text);
       if (!quiet) addLine('user', text, { meta: '' });
@@ -600,9 +632,10 @@ async function send() {
     return;
   }
 
-  // Images only work on a model with vision: the Ternary Bonsai 2.5 27B.
+  // Images only work on a model with vision: Bonsai 2.5.
   if (hasImages() && getMode() !== 'coding') selectMode('coding');
-  const { content, names } = takeAsContent(skillText ?? text);
+  const { content, files } = takeAsContent(skillText ?? text);
+  renameDraft(session.id);
   lastSent = text;
   document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
 
@@ -613,24 +646,24 @@ async function send() {
   const userMsg = history[base];
   if (skillText) userMsg.shown = text;
   let consistent = history.length; // the history up to here is complete, with no tool call left unanswered
-  const userLine = addLine('user', text, { files: names });
+  const userLine = addLine('user', text, { files });
   markUser(userLine, userMsg);
   workspace.classList.add('has-output');
   let pending = pendingLine();
   // The line says what is really happening: a model is loaded or unloaded only when LM Studio is
   // doing that (llm-client phase events); every other wait before the first token is the model
-  // reading the message, which is thinking.
+  // reading the prompt.
   const shortName = (key) => String(key ?? '').split('/').pop();
   const offPhase = onEvent((e) => {
     if (e.type !== 'phase' || !pending?.classList.contains('pending')) return;
-    if (e.phase === 'loading') setText(pending, `Loading ${shortName(e.model)}...`);
-    else if (e.phase === 'unloading') setText(pending, `Unloading ${shortName(e.model)}...`);
-    else setText(pending, 'Thinking...');
+    const words = e.phase === 'unloading' ? `Unloading ${shortName(e.model)}...` : phaseText(e.phase === 'loading' ? 'loading' : 'processing', e);
+    if (pending.hidden) setStatus(pending, e.phase === 'loading' || e.phase === 'unloading' ? words : ''); else setText(pending, words);
   });
   output.scrollTop = output.scrollHeight;
 
   let latest = { content: '', reasoning: '' };
   let thinkStart = null;
+  let thoughtInRun = false;
   let frame = 0;
   // The whole reply is redrawn on every paint, so a long reply gets expensive (about 10 ms at 5K
   // characters, 20 ms at 10K): drawing it every frame stalls the page. While it streams, a paint
@@ -650,22 +683,22 @@ async function send() {
     paintCost = lastPaint - started;
   }
   const paint = (done) => {
-    renderThought(pending, latest.reasoning, { startedAt: thinkStart ?? performance.now(), answered: !!latest.content || done });
+    const answered = !!latest.content || done;
+    if (latest.reasoning && pending.hidden) thoughtInRun = true; // between two steps the thought is a row of the run
+    if (!thoughtInRun) renderThought(pending, latest.reasoning, { startedAt: thinkStart ?? performance.now(), answered });
+    else { work.think(latest.reasoning); if (answered) work.thought(Math.max(1, Math.round((performance.now() - thinkStart) / 1000))); }
     if (latest.content) renderAssistant(pending, latest.content, { done });
   };
   const stamp = (stats, final = false) => {
-    const m = document.createElement('span');
-    m.className = 'chat-meta';
-    m.textContent = `${clock()}  ${getPreset().model}${stats?.tps ? `  ${stats.tps.toFixed(1)} t/s` : ''}`;
-    if (stats) m.title = `First token after ${stats.ttft?.toFixed(1) ?? '?'} s, ${stats.promptTokens ?? '?'} prompt and ${stats.completionTokens ?? '?'} reply tokens`;
-    pending.append(m);
-    replyButtons(pending, latest.content, final);
+    const s = stats?.completionTokens ? { completionTokens: stats.completionTokens, tokensPerSec: stats.tps ? stats.tps.toFixed(1) : null, ttftMs: stats.ttft == null ? null : stats.ttft * 1000 } : null;
+    replyRow(pending, latest.content, { regen: final, facts: [clock()], stats: s, more: [stats?.promptTokens ? `${stats.promptTokens} prompt tokens` : '', getPreset().model] });
   };
 
   const speech = beginTurn(); // null unless the reply is to be spoken (voice.js)
   const controller = new AbortController();
-  const mine = { controller, text, userLine, speech, base, lines: [pending], files: names.length > 0, taken: false };
+  const mine = { controller, text, userLine, speech, base, lines: [pending], files: files.length > 0, taken: false };
   turn = mine;
+  const work = turnWork({ lines: mine.lines });
   try {
     // Stable context goes in the system message; what changes per turn rides on the newest user message (llm-client.js
     // withReminder), so the prompt prefix stays identical and LM Studio reuses its cache. The effort note is the same one
@@ -677,12 +710,14 @@ async function send() {
       latest = { content: '', reasoning: '' };
       resetMeshFeed();
       thinkStart = null;
+      thoughtInRun = false;
       if (round > 0 && shouldCompact(lastUsed, contextMax())) trimToolResults(history, 8); // long agent job: shorten old tool output
       const result = await chat(history, {
         context,
         reminder: [turnContext, workContext()].filter(Boolean).join('\n\n'), // the task list and plan mode can change between rounds
         signal: controller.signal,
         tools: round < MAX_TOOL_ROUNDS ? toolDefinitions() : null,
+        onTool(tool) { if (!mine.taken) setStatus(pending, phaseText('writing', { tool })); },
         onDelta({ content: visible, reasoning, thinking }) {
           if (mine.taken) return;
           pending.className = 'chat-line assistant';
@@ -692,7 +727,7 @@ async function send() {
           if (!thinking) { pulse(); speech?.push(spoken + visible); }
           feedMeshTotal('content', visible ?? '');
           feedMeshTotal('reasoning', reasoning ?? '', 0.5); // thought text is writing too, a little quieter
-          if (thinking && !reasoning) setText(pending, 'Thinking...');
+          setStatus(pending, ''); // the thought row or the reply says the rest
           latest = { content: visible, reasoning };
           if (!frame) frame = requestAnimationFrame(paintStreaming);
         },
@@ -707,9 +742,8 @@ async function send() {
       const stick = nearBottom();
       pending.className = 'chat-line assistant';
       latest.content = reply;
-      if (reply) paint(true);
-      else {
-        renderThought(pending, latest.reasoning, { startedAt: thinkStart ?? performance.now(), answered: true });
+      paint(true);
+      if (!reply) {
         if (!latest.reasoning && !toolCalls.length) setText(pending, result.toolCalls.length ? `(Stopped after ${MAX_TOOL_ROUNDS} rounds of actions. Send a message to carry on.)` : '(empty response)');
       }
 
@@ -724,26 +758,25 @@ async function send() {
       // The model asked for actions: run each through the permission gate, record the round in the
       // history (the model must see its own calls and their results), then let it continue.
       history.push(assistantToolMessage(reply, toolCalls));
-      if (!reply && !latest.reasoning) { pending.remove(); mine.lines.splice(mine.lines.indexOf(pending), 1); }
-      else stamp(result.stats);
+      if (reply) stamp(result.stats);
       if (reply) spoken += `${reply}\n\n`;
       for (const call of toolCalls) {
+        controller.signal.throwIfAborted();
+        const row = work.step(call.name, '', 'running', parseArgs(call.arguments));
+        tellTool({ type: 'tool.call', name: call.name, args: parseArgs(call.arguments) });
+        if (!reply) { pending.remove(); mine.lines = mine.lines.filter((l) => l !== pending); } // nothing was written in it
+        follow(following);
         const r = await runToolCall(call);
+        tellTool({ type: 'tool.result', name: call.name, ok: !!r.ok, denied: r.decision === 'deny' });
         if (mine.taken) return;
         history.push(toolResultMessage(call, r.content));
         if (r.display?.undo) turnEdits.set(userMsg, [...(turnEdits.get(userMsg) ?? []), r.display.undo]); // for rewind
-        if (r.display) {
-          const card = actionCard(r.display, { onUndo: async (u) => { await undoEdit(u); u.undone = true; } });
-          output.appendChild(card);
-          follow(following);
-          mine.lines.push(card);
-        } else {
-          const label = r.ok ? 'Action' : r.decision === 'deny' ? 'Refused' : 'Failed';
-          mine.lines.push(addLine('system', `${label}  ${call.name}  ${r.content}`, { meta: '' }));
-        }
+        const card = r.display && actionCard(r.display, { onUndo: async (u) => { await undoEdit(u); u.undone = true; } });
+        row?.set(r.ok ? 'ok' : r.decision === 'deny' ? 'denied' : 'failed', { card, detail: r.content, flag: r.display?.kind === 'diff' && r.ok ? card.querySelector('.tc-state').textContent : undefined });
+        follow(following);
       }
       consistent = history.length;
-      pending = pendingLine();
+      pending = waitingLine(work);
       mine.lines.push(pending);
       follow(stick);
     }
@@ -755,13 +788,30 @@ async function send() {
     const stopped = e?.name === 'AbortError';
     // Work already done in earlier rounds stays in the history, so the model knows about it; a turn
     // that never got an answer is dropped as before so the message can be sent again.
-    if (stopped) { history.length = consistent; history.push({ role: 'assistant', content: '(Stopped by the user.)' }); }
-    else history.length = consistent > base + 1 ? consistent : base;
-    pending.className = stopped ? 'chat-line system' : 'chat-line error';
-    pending.querySelector('.thought')?.remove();
-    setText(pending, stopped ? 'Stopped' : `Could not reach the model: ${e.message}`);
+    if (stopped) {
+      // what was written stays, on screen and in the history
+      const partial = history.length === consistent ? latest.content : ''; // a round already in the history is not added again
+      history.length = consistent;
+      history.push({ role: 'assistant', content: partial ? `${partial}\n\n(Stopped by the user.)` : '(Stopped by the user.)' });
+      if (latest.content || latest.reasoning) {
+        pending.className = 'chat-line assistant';
+        paint(true);
+        stamp(null, true);
+        addLine('system', 'Stopped', { meta: '' });
+      } else {
+        pending.className = 'chat-line system';
+        setText(pending, 'Stopped');
+      }
+    } else {
+      history.length = consistent > base + 1 ? consistent : base;
+      pending.className = 'chat-line error';
+      pending.querySelector('.thought')?.remove();
+      setText(pending, `Could not reach the model: ${e.message}`);
+    }
   } finally {
     offPhase();
+    if (pending.hidden) pending.remove();
+    work.end();
     settleLogo();
     if (!mine.taken) { setThinking(false); busy = false; setWorking(false); saveSoon(); }
   }
@@ -819,27 +869,59 @@ function contextReport() {
   ].join('\n');
 }
 
-// --- reply buttons: copy, and ask again on the latest reply ---------------
-const replyTexts = new WeakMap(); // assistant line -> its markdown
-function replyButtons(line, text, regen) {
+// --- the row under a message: small icons, then the time, the computer and the speed, all on one line ---------------
+const lineTexts = new WeakMap(); // message line -> its text (a reply: its Markdown), for Copy
+const barOf = (line) => line.querySelector(':scope > .chat-meta') ?? line.appendChild(Object.assign(document.createElement('div'), { className: 'chat-meta' }));
+function rowButton(cls, iconName, label, title = label) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: `row-btn ${cls}`, title, innerHTML: `<span class="icon" data-icon="${iconName}" data-size="16" aria-hidden="true"></span>` });
+  b.setAttribute('aria-label', label);
+  hydrateIcons(b);
+  return b;
+}
+function copyButton(line, text, label) {
   if (!text) return;
-  replyTexts.set(line, text);
-  const bar = line.querySelector(':scope > .chat-meta') ?? line.appendChild(Object.assign(document.createElement('span'), { className: 'chat-meta' }));
-  const btn = (cls, label, title) => bar.appendChild(Object.assign(document.createElement('button'), { type: 'button', className: `chat-edit ${cls}`, textContent: label, title }));
-  btn('chat-copy', 'Copy', 'Copy this reply as Markdown');
+  lineTexts.set(line, text);
+  barOf(line).append(rowButton('chat-copy', 'copy', label));
+}
+// The quiet text of a row. With numbers behind it, it is a button: the tooltip and its name hold all of them, a click shows them in place.
+function rowFacts(facts, stats = null, more = []) {
+  const speed = stats?.tokensPerSec ? [`${stats.tokensPerSec} tok/s`] : [];
+  const el = Object.assign(document.createElement(stats ? 'button' : 'span'), { className: 'chat-facts', textContent: [...facts, ...speed].join(' \u00b7 ') });
+  if (!stats) return el;
+  const rest = [statsLine({ ...stats, tokensPerSec: null }), ...more].filter(Boolean).join('  \u00b7  ');
+  Object.assign(el, { type: 'button', title: [...speed, rest].join('  \u00b7  ') });
+  el.setAttribute('aria-expanded', 'false');
+  el.append(Object.assign(document.createElement('span'), { className: 'chat-stats', textContent: ` \u00b7 ${rest}` }));
+  return el;
+}
+function replyRow(line, text, { regen = false, facts = [], stats = null, more = [] } = {}) {
+  copyButton(line, text, 'Copy reply');
   if (regen && !serverMode()) {
     output.querySelectorAll('.chat-regen').forEach((b) => b.remove()); // only the newest reply can be asked again
-    btn('chat-regen', 'Retry', 'Ask the last message again (same model; pick another in the model menu first to compare)');
+    barOf(line).append(rowButton('chat-regen', 'refresh', 'Retry', 'Ask the last message again (same model; pick another in the model menu first to compare)'));
   }
+  if (facts.length) barOf(line).append(rowFacts(facts, stats, more));
+}
+// Copy says so on the button itself: a tick (or a cross) for 1.2 s.
+function showCopied(btn, ok) {
+  btn.dataset.label ??= btn.getAttribute('aria-label') ?? btn.textContent.trim();
+  setIcon(btn.querySelector('[data-icon]'), ok ? 'check' : 'close');
+  btn.setAttribute('aria-label', ok ? 'Copied' : 'Could not copy');
+  clearTimeout(btn._back);
+  btn._back = setTimeout(() => { setIcon(btn.querySelector('[data-icon]'), 'copy'); btn.setAttribute('aria-label', btn.dataset.label); }, 1200);
 }
 
+// Edit and Retry cut the conversation this window holds. With the server on, the server holds it and only ever adds to it, so the
+// model would get the old question and the new one: both are left out there (their buttons too), and the commands say why.
+const needsLocal = (what) => `${what} needs local mode: with the JARVIS server on, the server keeps the chat and would answer both the old message and the new one.`;
 function retryLast() {
+  if (serverMode()) return needsLocal('Retry');
   if (working) return 'JARVIS is busy. Use /stop first.';
   if (!lastSent) return 'Nothing to retry yet.';
   const at = history.map((m) => m.role).lastIndexOf('user');
   if (at >= 0) history.length = at; // the old question and everything it led to, so the model sees it once
   const again = lastSent;
-  setTimeout(() => { input.value = again; send(); }, 0); // after this command has released the field
+  setTimeout(() => send(again), 0); // after this command has ended
   return 'Asking again.';
 }
 
@@ -854,15 +936,18 @@ const lineMsgs = new WeakMap(); // line -> message
 function markUser(line, msg) {
   userLines.set(msg, line);
   lineMsgs.set(line, msg);
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'chat-edit';
-  b.textContent = 'Edit';
-  b.title = 'Rewind to here and edit this message. The files JARVIS changed since are put back; Shift+click leaves them.';
-  line.append(b);
+  if (!serverMode()) addEdit(line);
 }
+const addEdit = (line) => barOf(line).append(rowButton('chat-edit', 'edit', 'Edit message', 'Rewind to here and edit this message. The files JARVIS changed since are put back; Shift+click leaves them.'));
+// The server was turned on or off in Settings with a chat on screen.
+onLink((e) => {
+  if (e.type !== 'settings') return;
+  output.querySelectorAll('.chat-edit, .chat-regen').forEach((b) => b.remove());
+  if (!serverMode()) userLines.forEach((line) => addEdit(line));
+});
 
 async function rewindTo(msg, { code = true } = {}) {
+  if (serverMode()) return needsLocal('Going back to a message');
   if (working) return 'JARVIS is busy. Use /stop first.';
   const at = history.indexOf(msg);
   if (at < 0) return 'That message was summarised by /compact, so it cannot be rewound to.';
@@ -874,7 +959,7 @@ async function rewindTo(msg, { code = true } = {}) {
       try { await undoEdit(u); u.undone = true; restored++; } catch (e) { failed.push(`${u.path} (${e?.message ?? e})`); }
     }
   }
-  const text = msg.shown ?? messageText(msg.content);
+  const text = msg.shown ?? splitAttached(messageText(msg.content)).text;
   history.slice(at).forEach((m) => { turnEdits.delete(m); userLines.delete(m); });
   history.length = at;
   const line = [...output.children].find((l) => lineMsgs.get(l) === msg);
@@ -896,11 +981,12 @@ async function rewindTo(msg, { code = true } = {}) {
 
 // /rewind lists your messages; /rewind <n> [chat] rewinds to message n.
 async function rewindCommand(args) {
+  if (serverMode()) return needsLocal('Going back to a message');
   const users = history.filter((m) => m.role === 'user' && !m.summary);
   const [n, flag] = args.trim().split(/\s+/);
   if (!n) {
     if (!users.length) return 'Nothing to rewind to yet.';
-    return `${users.map((m, i) => `${i + 1}  ${(m.shown ?? messageText(m.content)).split('\n')[0].slice(0, 80)}`).join('\n')}\n/rewind <n> goes back to just before that message (add "chat" to leave the files alone). The EDIT button on a message does the same.`;
+    return `${users.map((m, i) => `${i + 1}  ${(m.shown ?? splitAttached(messageText(m.content)).text).split('\n')[0].slice(0, 80)}`).join('\n')}\n/rewind <n> goes back to just before that message (add "chat" to leave the files alone). The Edit button under a message does the same.`;
   }
   const msg = users[Number(n) - 1];
   if (!msg) return `No message ${n}. Type /rewind to list them.`;
@@ -922,7 +1008,7 @@ function saveSoon() {
   }, 400);
 }
 const announceName = (animate) => document.dispatchEvent(new CustomEvent('jarvis:session-name', { detail: { id: session.id, name: session.name, animate } }));
-const startSession = (keep = {}) => { session = { id: newSessionId(), name: '', created: Date.now(), ...keep }; announceName(false); };
+const startSession = (keep = {}) => { session = { id: newSessionId(), name: '', created: Date.now(), ...keep }; openDraft(null); announceName(false); };
 
 // The model names the chat itself: it is asked (in the turn's context) to start its reply with a <jarvis-title> tag
 // after the first exchange and again every 10 of the user's messages, only when the old name no longer fits.
@@ -951,24 +1037,32 @@ async function sessionsCommand() {
   return `${lastListing.map((s, i) => `${i + 1}  ${s.name}  (${s.messages} messages, ${ago(s.updated)})${s.id === session.id ? '  <- this one' : ''}`).join('\n')}\n/resume <n or part of the name> opens one.`;
 }
 
+// When and where a saved message was written; local chats do not keep it.
+const when = (m) => (m.ts ? [clock(m.ts), ...(m.target ? [(link.machines[m.target]?.label ?? m.target).toUpperCase()] : [])] : []);
 // Redraws a saved conversation from its history (replies as text, actions as short lines).
 function renderHistory() {
   output.replaceChildren();
   userLines.clear();
-  let steps = null; // calls and results between two pieces of text share one row
+  let work = null; // the task card and the run rows of the turn being drawn
   const rowOf = new Map(); // tool_call_id -> its row
   for (const m of history) {
     if (m.summary) { if (m.role === 'user') addLine('system', 'Earlier conversation summarised', { meta: '' }); continue; }
-    if (m.role === 'user') { steps = null; markUser(addLine('user', m.shown ?? messageText(m.content), { meta: '' }), m); }
+    if (m.role === 'user') {
+      work?.end();
+      work = null;
+      const saved = splitAttached(messageText(m.content));
+      markUser(addLine('user', m.shown ?? saved.text, { files: saved.files, meta: when(m) }), m);
+    }
     else if (m.role === 'assistant') {
       const text = messageText(m.content);
-      if (text) { steps = null; const line = addLine('assistant', '', { meta: '' }); renderAssistant(line, text, { done: true, quiet: true }); replyButtons(line, text, false); }
+      if (text) { const line = addLine('assistant', '', { meta: '' }); renderAssistant(line, text, { done: true, quiet: true }); replyRow(line, text, { facts: when(m), stats: m.stats ?? null }); }
       if (m.tool_calls) {
-        steps ??= stepsGroup();
-        for (const c of m.tool_calls) rowOf.set(c.id, steps.add(c.function.name, link.machines[m.target]?.label ?? m.target, 'stopped', parseArgs(c.function.arguments)));
+        work ??= turnWork({ still: true });
+        for (const c of m.tool_calls) rowOf.set(c.id, work.step(c.function.name, link.machines[m.target]?.label ?? m.target, 'stopped', parseArgs(c.function.arguments)));
       }
-    } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(resultState(m.content), summarizeSaved(m.name, m.content));
+    } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result?.state ?? resultState(m.content), m.result ?? summarizeSaved(m.name, m.content)); // the server has already summed its results up
   }
+  work?.end();
   const lastReply = [...output.querySelectorAll('.chat-line.assistant')].at(-1);
   if (lastReply) moveLogo(lastReply, { rest: true }); // a saved chat: the stamp is already under its last reply
   workspace.classList.toggle('has-output', history.length > 0);
@@ -985,6 +1079,7 @@ async function resumeCommand(arg) {
   if (!pick) return `No saved session matches "${q}". Type /sessions.`;
   const saved = await loadSession(pick.id);
   if (serverMode()) setConvId(pick.id);
+  openDraft(pick.id);
   history.length = 0;
   history.push(...saved);
   turnEdits.clear();
@@ -1028,11 +1123,18 @@ onLink((e) => {
 onLink((e) => {
   if (!serverMode()) return;
   if (e.type === 'status' && link.status === 'online') document.dispatchEvent(new CustomEvent('jarvis:sessions-changed'));
-  if (e.type === 'state' && !working && !history.length && !output.querySelector('.chat-line') && link.conversation.messages.length) {
-    history.push(...link.conversation.messages.map(({ role, content }) => ({ role, content })));
-    session.name = link.conversation.title || session.name;
-    renderHistory();
-    announceName(false);
+  const untouched = e.type === 'state' && !working && !history.length && !output.querySelector('.chat-line');
+  if (untouched && !link.conversation.messages.length && !link.conversation.streaming) renameDraft(null); // nothing was sent in it yet
+  else if (untouched) {
+    const { id, title, messages } = link.conversation;
+    openDraft(id);
+    loadSession(id).catch(() => messages).then((saved) => { // all of it; the snapshot holds the newest messages only
+      if (working || history.length || getConvId() !== id) return;
+      history.push(...(saved.length ? saved : messages));
+      session.name = title || session.name;
+      renderHistory();
+      announceName(false);
+    });
   }
   // A reply finished in the open chat, but this window was not waiting for it (it was started, then the chat was left and opened again):
   // the server has saved it, so read it back.
@@ -1068,11 +1170,7 @@ function btw(question) {
   const body = document.createElement('div');
   body.className = 'btw-a';
   body.textContent = working ? 'Thinking (JARVIS is busy with your task, so this may be slow)...' : 'Thinking...';
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'chat-edit btw-x';
-  close.textContent = '×';
-  close.title = 'Dismiss this answer';
+  const close = rowButton('btw-x', 'close', 'Dismiss this answer');
   close.addEventListener('click', () => line.remove());
   line.replaceChildren(head, body, close);
   follow(following);
@@ -1103,6 +1201,7 @@ document.addEventListener('jarvis:session-op', async (e) => {
       if (working && mine) { toast('JARVIS is busy. Stop it first.'); return; }
       if (mine) await runCommand('/clear');
       await deleteSession(id);
+      forgetDraft(id);
       changed();
     } else if (op === 'duplicate') {
       if (mine && history.length) await saveSession({ ...session, updated: Date.now(), messages: history.length }, history);
@@ -1134,14 +1233,11 @@ async function copyText(text) {
 
 output.addEventListener('click', async (e) => {
   const copyReply = e.target.closest('.chat-copy');
-  if (copyReply) {
-    const ok = await copyText(replyTexts.get(copyReply.closest('.chat-line')) ?? '');
-    copyReply.textContent = ok ? 'Copied' : 'Failed';
-    setTimeout(() => { copyReply.textContent = 'Copy'; }, 1200);
-    return;
-  }
+  if (copyReply) { showCopied(copyReply, await copyText(lineTexts.get(copyReply.closest('.chat-line')) ?? '')); return; }
+  const facts = e.target.closest('button.chat-facts');
+  if (facts) { facts.setAttribute('aria-expanded', String(facts.getAttribute('aria-expanded') !== 'true')); return; }
   if (e.target.closest('.chat-regen')) { const why = retryLast(); if (why !== 'Asking again.') addLine('system', why, { meta: '' }); return; }
-  const edit = e.target.closest('.chat-edit:not(.btw-x)');
+  const edit = e.target.closest('.chat-edit');
   if (edit) {
     const msg = lineMsgs.get(edit.closest('.chat-line'));
     if (msg) rewindTo(msg, { code: !e.shiftKey });
@@ -1153,9 +1249,7 @@ output.addEventListener('click', async (e) => {
   const copy = e.target.closest('.copy-btn');
   if (copy) {
     const code = copy.closest('.code-box')?.querySelector('code');
-    const ok = code && await copyText(code.innerText);
-    copy.textContent = ok ? 'Copied' : 'Failed';
-    setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
+    showCopied(copy, !!code && await copyText(code.innerText));
     return;
   }
 
@@ -1175,7 +1269,7 @@ input.addEventListener('keydown', (e) => {
 });
 bindChat({
   input,
-  submit: send,
+  submit: (text) => send(text),
   interrupt,
   notify: (text) => { addLine('system', text, { meta: '' }); follow(following); },
 });
@@ -1245,6 +1339,7 @@ registerCommandHost({
     await saveSession({ ...session, updated: Date.now(), messages: history.length }, history); // keep the original as it is
     const original = session.name;
     session = { id: newSessionId(), name: name || `${original} (branch)`, created: Date.now(), project: session.project, manual: !!name };
+    if (!serverMode()) renameDraft(session.id);
     announceName(false);
     saveSoon();
     return `Branched. You are now in "${session.name}"; "${original}" is saved as it was (/resume to go back).`;
@@ -1255,7 +1350,7 @@ registerCommandHost({
     if (text.toLowerCase() === 'off') { setPlanMode(false); return 'Plan mode off.'; }
     setPlanMode(true);
     if (!text) return 'Plan mode on: JARVIS can read and search but not change anything until you approve a plan. /plan off leaves it.';
-    setTimeout(() => { input.value = text; send(); }, 0); // after this command has released the field
+    setTimeout(() => send(text), 0); // after this command has ended
     return 'Plan mode on. Planning that now.';
   },
   tasks: (arg) => {

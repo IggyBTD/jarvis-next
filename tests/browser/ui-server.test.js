@@ -16,6 +16,7 @@ let rig; let api; let vite; let browser; let page; const errors = [];
 
 before(async () => {
   rig = await makeRig({ enableAll: true, edit: (f) => { f['machines.json'].server.origins.push(`http://localhost:${VITE_PORT}`); } });
+  rig.model.native.loaded.set('ternary-bonsai-2.5-27b', 98304); // the chip's dot means loaded on the PC, not just downloaded
   api = await startApi(rig);
   vite = await createServer({ configFile: path.join(ROOT, 'vite.config.js'), server: { port: VITE_PORT, strictPort: true }, logLevel: 'error' });
   await vite.listen();
@@ -43,20 +44,20 @@ test('connects, shows the switcher with the PC active and both computers reachab
   await waitFor(async () => (await page.getAttribute('#target-switch button[data-target="pc"]', 'data-online')) === 'true');
   assert.equal(await page.getAttribute('#target-switch button[data-target="pc"]', 'aria-pressed'), 'true');
   assert.equal(await page.getAttribute('#target-switch button[data-target="mac"]', 'data-online'), 'true');
-  assert.equal((await page.textContent('#target-tag')).trim(), 'PC');
+  assert.equal(await page.locator('#target-tag').count(), 0, 'the computer is named in the sidebar only');
   assert.equal(await page.getAttribute('#target-switch', 'data-link'), 'on');
 });
 
 test('the model chip and the context meter come from the server, not from an LM Studio on this computer', async () => {
-  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Ternary Bonsai 2.5 27B');
+  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Bonsai 2.5');
   assert.equal(await page.isDisabled('#model-chip'), false);
   assert.equal(await page.getAttribute('#model-chip', 'data-loaded'), 'yes'); // the dot: this model is loaded on the PC
   assert.equal(await page.locator('#model-menu:not([hidden])').count(), 0);
-  await page.click('#ws-tabs [data-id="system"] .t-label');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'system' } })));
   await waitFor(async () => /server/.test(await page.textContent('#model-info-body')));
   assert.equal(await page.locator('#model-info-body .model-eject').count(), 0);
   assert.match(await page.textContent('#model-info-body'), new RegExp(rig.cfg.models.modelId.split('/').pop().replace('.', '\\.')));
-  await page.click('#ws-tabs [data-id="server"] .t-label');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'server' } })));
 });
 
 test('the switcher lists only the ticked models; Settings lists all of them with their full names and a checkbox each', async () => {
@@ -64,6 +65,7 @@ test('the switcher lists only the ticked models; Settings lists all of them with
   await waitFor(async () => (await page.locator('#model-server-list button:not(#model-claude)').count()) === 1); // the coder model is not one of the three shown by default
   await page.keyboard.press('Escape');
   await page.click('#sidebar [data-page="settings"]');
+  await page.click('#set-nav [data-to="models"]');
   await page.waitForSelector('#set-models-list input[type="checkbox"]');
   assert.match(await page.textContent('#set-models-list'), /ternary-bonsai-2\.5-27b[\s\S]*qwen\/qwen3-coder-30b/);
   assert.deepEqual(await page.locator('#set-models-list input').evaluateAll((i) => i.map((x) => x.checked)), [true, false]);
@@ -107,7 +109,7 @@ test('the effort level is plain text beside the model name; hovering outlines it
   const border = (sel) => page.$eval(sel, (e) => getComputedStyle(e).borderTopColor);
   const rest = await border('#effort-chip');
   await page.hover('#effort-chip');
-  assert.notEqual(await border('#effort-chip'), rest);
+  await waitFor(async () => (await border('#effort-chip')) !== rest); // the border eases in over 150 ms
   await page.click('#effort-chip');
   assert.deepEqual(await page.locator('#effort-menu [data-effort]').evaluateAll((b) => b.map((x) => x.dataset.effort)), ['low', 'medium', 'high', 'max']);
   await page.click('#effort-menu [data-effort="high"]');
@@ -116,6 +118,47 @@ test('the effort level is plain text beside the model name; hovering outlines it
   await send('check effort');
   await waitFor(() => rig.model.requests.some((r) => JSON.stringify(r.body.messages).includes('[Effort: high.')));
   await page.click('#effort-chip'); await page.click('#effort-menu [data-effort="medium"]');
+});
+
+test('Thinking: a toggle in the model menu that really turns thinking off for the message', async () => {
+  const t = page.locator('#think-btn');
+  const { thinking, thinkingMethod } = rig.cfg.models;
+  Object.assign(rig.cfg.models, { thinking: { chat: 'effort', tools: 'effort', digest: false, agent: 'none' }, thinkingMethod: 'request_field' });
+  try {
+    await waitFor(async () => !(await t.isDisabled()), { timeout: 15_000 }); // the next health push
+    const ask = async (text) => { rig.model.script({ content: 'ok' }); await send(text); await waitFor(() => rig.model.requests.some((r) => JSON.stringify(r.body.messages.at(-1)).includes(text))); return rig.model.requests.findLast((r) => JSON.stringify(r.body.messages.at(-1)).includes(text)).body.reasoning_effort; };
+    await page.click('#model-chip');
+    assert.equal(await t.getAttribute('aria-checked'), 'true');
+    assert.equal(await ask('thinking is on'), 'low'); // Medium
+    if (await page.isHidden('#model-menu')) await page.click('#model-chip');
+    await t.click();
+    assert.equal(await t.getAttribute('aria-checked'), 'false');
+    assert.equal(await page.isVisible('#model-menu'), true, 'the menu stays open');
+    assert.equal(await ask('thinking is off'), 'none');
+    // Low never thinks: the toggle says so, and turning it on goes to Medium
+    await page.keyboard.press('Escape');
+    await page.click('#effort-chip'); await page.click('#effort-menu [data-effort="low"]');
+    await page.click('#model-chip');
+    assert.equal(await t.getAttribute('aria-checked'), 'false');
+    await t.click();
+    assert.equal((await page.textContent('#effort-chip')).trim(), 'Medium');
+    assert.equal(await t.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+  } finally { Object.assign(rig.cfg.models, { thinking, thinkingMethod }); }
+});
+
+test('the waiting line says when a thought was cut and asked for again, and no status stays under text already written', async () => {
+  const { thinking, thinkingMethod } = rig.cfg.models; // the rig runs with thinking off: switched on for this test, the way the Bonsai profile has it
+  Object.assign(rig.cfg.models, { thinking: { chat: 'effort', tools: 'effort', digest: false, agent: 'none' }, thinkingMethod: 'request_field' });
+  try {
+    // past the Medium budget on the first send; the second is slow to start, so its line can be read
+    rig.model.script({ reasoning: 'thinking about it again. '.repeat(1200), chunk: 2000 }, { content: 'Let me look.', toolCalls: [{ name: 'read_file', arguments: { path: 'notes.txt' } }], chunk: 100, delayMs: 700 }, { content: 'The real answer.' });
+    await send('think too long');
+    await waitFor(async () => (await page.locator('#chat-output .think-label').last().textContent()) === 'Thought too long, writing the answer...');
+    assert.match(await page.locator('#chat-output .thought .t-label').last().textContent(), /^Thought for \d+s$/);
+    await waitFor(async () => (await lastLine('.chat-line.assistant').textContent()).includes('The real answer.'), { timeout: 15_000 });
+    assert.deepEqual((await page.locator('#chat-output .chat-line.assistant .think-label').allTextContents()).filter(Boolean), []);
+  } finally { Object.assign(rig.cfg.models, { thinking, thinkingMethod }); }
 });
 
 test('the model menu lists the PC\'s models with the loaded one marked; picking one loads it on the PC and renames the chip', async () => {
@@ -127,65 +170,40 @@ test('the model menu lists the PC\'s models with the loaded one marked; picking 
   assert.equal(rows.length, 2);
   const active = rows.find((r) => r.current === 'true');
   assert.equal(active.loaded, 'true');
-  assert.match(active.sub, /active, loaded · 96k context/);
+  assert.match(active.sub, /^active, loaded$/);
   assert.match(rows.find((r) => r.current !== 'true').sub, /^not loaded$/);
   await page.screenshot({ path: path.join(SHOTS, 'server-model-menu.png'), clip: { x: 0, y: 0, width: 520, height: 320 } });
   await page.click('#model-server-list button:not(#model-claude)[data-loaded="false"]');
-  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Qwen 3 Coder 30B');
+  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Qwen 3 Coder');
   assert.equal(await page.getAttribute('#model-chip', 'data-loaded'), 'yes');
   assert.deepEqual(rig.model.native.log.map((x) => x.path.split('/').pop()), ['unload', 'load']);
   assert.equal(await page.locator('#model-menu:not([hidden])').count(), 0);
 });
 
-test('the eye: only a model with vision shows it; a click reloads that model without vision and with more context, the sizes in the menu reload it too', async () => {
+test('vision: a toggle in the model menu, only for the model that has it; off reloads it without vision and with more context by itself', async () => {
   const native = rig.model.native;
   native.installed.add('ternary-bonsai-2.5-27b-text'); native.vision.add('ternary-bonsai-2.5-27b'); // LM Studio lists the vision model and its text-only twin
   native.log.length = 0;
   const loads = () => native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`);
   const eye = page.locator('#dock-vision');
-  // the Coder (the active model here) has no vision, so there is no eye
-  assert.equal(await eye.isVisible(), false);
+  const flip = async () => { await page.click('#model-chip'); await waitFor(async () => !(await eye.isDisabled())); await eye.click(); };
   await page.click('#model-chip');
-  await page.click('#model-server-list button:not(#model-claude)'); // the 27B is the first row
-  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Ternary Bonsai 2.5 27B');
-  await waitFor(() => eye.isVisible());
-  assert.equal(await eye.getAttribute('aria-pressed'), 'true');
-  assert.match(await eye.getAttribute('aria-label'), /Vision on/); // the title is moved into a tooltip by native-chrome.js, the label stays
-  assert.equal(await eye.locator('.icon svg').count(), 1);
+  assert.equal(await eye.isVisible(), false, 'the Coder has no vision, so there is no toggle');
+  await page.click('#model-server-list button:not(#model-claude)'); // Bonsai is the first row
+  await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Bonsai 2.5');
   assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 98304']);
-  // the eye sits with the other switches, in the same row
-  const rows = await page.evaluate(() => ['dock-web', 'dock-vision'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top)));
-  assert.equal(new Set(rows).size, 1, 'one row');
-
-  // off: the text-only twin, with the bigger context
-  await eye.click();
-  await waitFor(async () => (await eye.getAttribute('aria-pressed')) === 'false');
-  assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 98304', 'ternary-bonsai-2.5-27b-text 131072']);
-  assert.match(await eye.getAttribute('aria-label'), /Vision off/);
-  assert.equal((await page.textContent('#model-chip-label')).trim(), 'Ternary Bonsai 2.5 27B'); // still the one model
-
-  // the menu: the active model's sizes, the loaded one pressed, one past what fits dashed
+  await waitFor(async () => (await eye.getAttribute('aria-checked')) === 'true');
+  await flip();
+  await waitFor(async () => loads().length === 2 && (await eye.getAttribute('aria-checked')) === 'false');
+  assert.equal(loads()[1], 'ternary-bonsai-2.5-27b-text 131072');
   await page.click('#model-chip');
-  await page.waitForSelector('#model-context .ctx-chip');
-  const chips = await page.locator('#model-context .ctx-chip').evaluateAll((cs) => cs.map((c) => ({ text: c.textContent, on: c.getAttribute('aria-pressed'), over: c.dataset.over ?? null })));
-  assert.deepEqual(chips.map((c) => c.text), ['32K', '64K', '96K', '128K', '160K', '192K']);
-  assert.deepEqual(chips.filter((c) => c.on === 'true').map((c) => c.text), ['128K']);
-  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['160K', '192K']);
-  assert.match(await page.textContent('#model-server-list'), /loaded · 128k context · vision off/);
+  await waitFor(async () => /loaded · vision off/.test(await page.textContent('#model-server-list')));
+  assert.equal(await page.locator('.ctx-chip').count(), 0);
   await page.screenshot({ path: path.join(SHOTS, 'server-model-menu-vision.png'), clip: { x: 0, y: 0, width: 1440, height: 900 } });
-  await page.locator('#model-context .ctx-chip', { hasText: '96K' }).click();
-  await waitFor(async () => loads().length === 3);
-  assert.equal(loads()[2], 'ternary-bonsai-2.5-27b-text 98304'); // vision stays off
-  assert.equal(await eye.getAttribute('aria-pressed'), 'false');
-
-  // on again: the model itself, with its own context
-  await eye.click();
-  await waitFor(async () => (await eye.getAttribute('aria-pressed')) === 'true');
-  assert.equal(loads().at(-1), 'ternary-bonsai-2.5-27b 98304');
-
-  // a model with no vision: the eye goes
-  await page.click('#model-chip');
-  await page.locator('#model-server-list button:not(#model-claude)', { hasText: 'Qwen 3 Coder' }).click().catch(() => {});
+  await page.keyboard.press('Escape');
+  await flip();
+  await waitFor(async () => (await eye.getAttribute('aria-checked')) === 'true' && loads().length === 3);
+  assert.equal(loads()[2], 'ternary-bonsai-2.5-27b 98304');
 });
 
 test('a reply streams in and carries the PC tag', async () => {
@@ -217,10 +235,10 @@ test('several steps in a row: every step reads as a sentence with where it ran, 
   assert.match(await steps.locator('.steps-label').textContent(), /^Checked your computer and opened an app or page$/); // the header says it all, the way Claude's own transcript does
   assert.equal(await steps.locator('details.steps-box').evaluate((d) => d.open), false); // folded: the turn is over
   await steps.locator('.steps-head').click();
-  assert.equal(await steps.locator('li').count(), 3);
+  assert.equal(await steps.locator('.steps-list > li').count(), 3);
   assert.equal(await steps.locator('.step-flag:not(:empty), .step-dot, .step-meta').count(), 0); // quiet: no badges and no columns on a normal step
   assert.ok((await steps.locator('.step-facts').allTextContents()).every((r) => /^on PC/.test(r)), 'where it ran, how long and what came back are inside each step');
-  await steps.locator('details.step:not(.plain) .step-line').first().click();
+  await steps.locator('details.step .step-line').first().click();
   await steps.scrollIntoViewIfNeeded();
   const box = await steps.boundingBox();
   await page.screenshot({ path: path.join(SHOTS, 'server-steps.png'), clip: { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - 24), width: 760, height: box.height + 48 } });
@@ -261,19 +279,64 @@ test('Approve runs the action, and Enter on the dialog does not approve by itsel
 test('switching to the Mac moves the tag and the next tool runs there', async () => {
   await page.click('#target-switch button[data-target="mac"]');
   await waitFor(() => rig.target.get() === 'mac');
-  await waitFor(async () => (await page.textContent('#target-tag')).trim() === 'MAC'); // the tag follows the server's broadcast, a moment after the target changes
+  await waitFor(async () => (await page.getAttribute('#target-switch button[data-target="mac"]', 'aria-pressed')) === 'true');
   assert.equal(await page.getAttribute('#target-switch button[data-target="mac"]', 'aria-pressed'), 'true');
   rig.model.script({ toolCalls: [{ name: 'get_volume', arguments: {} }] }, { content: 'Mac volume read.' });
   await send('volume on the mac');
-  await waitFor(() => rig.mac.calls.length === 1);
+  await waitFor(async () => (await lastLine('.chat-line.assistant').textContent()).includes('Mac volume read.')); // both model requests are in
+  assert.equal(rig.mac.calls.length, 1);
   assert.match(rig.model.requests.at(-2).body.messages[0].content, /ACTIVE TARGET: Mac/);
   assert.match(await page.textContent('#chat-output .chat-line.assistant:last-of-type .chat-meta'), /MAC/);
   await page.click('#target-switch button[data-target="pc"]');
   await waitFor(() => rig.target.get() === 'pc');
 });
 
+test('Stop halts the reply where it is and keeps what was written', async () => {
+  rig.model.script({ content: `First words. ${'and more '.repeat(200)}THE END`, chunk: 8, delayMs: 40 });
+  await send('talk for a long time');
+  const reply = page.locator('#chat-output .chat-line.assistant').last();
+  await waitFor(async () => (await reply.textContent()).includes('First words.'));
+  await page.click('#dock-stop');
+  await page.waitForSelector('#dock-stop', { state: 'hidden' });
+  const kept = await reply.textContent();
+  assert.ok(kept.includes('First words.') && !kept.includes('THE END'));
+  assert.match(await page.locator('#chat-output .chat-line.system').last().textContent(), /Stopped/);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(await reply.textContent(), kept); // nothing more arrives
+});
+
+test('a message with a long attached file is answered, and the line says so while LM Studio loads the model', async () => {
+  rig.model.native.loaded.clear(); // ejected in LM Studio
+  await waitFor(async () => (await page.getAttribute('#model-chip', 'data-loaded')) === 'no', { timeout: 12_000 });
+  rig.model.native.loadDelayMs = 1500;
+  // two files, 48,644 characters together: more than the old 48,000, inside what even a 32K context takes (49,152)
+  await page.setInputFiles('#attach-input', [1, 2].map((n) => ({ name: `long${n}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`${'a line of a long file\n'.repeat(1105)}FINAL LINE ${n}`) })));
+  await waitFor(async () => (await page.locator('.attach-chip').count()) === 2);
+  rig.model.script({ content: 'Read the whole file.' });
+  await send('summarise this');
+  await waitFor(async () => /^Loading .+\.\.\.$/.test((await page.locator('#chat-output .think-label').last().textContent().catch(() => '')) ?? ''));
+  await waitFor(async () => (await lastLine('.chat-line.assistant').textContent()).includes('Read the whole file.'), { timeout: 8000 });
+  const sent = rig.model.requests.at(-1).body.messages.at(-1).content;
+  assert.match(sent, /FINAL LINE 1[\s\S]*FINAL LINE 2/);
+  assert.ok(!sent.includes('truncated='), 'neither file was cut');
+  await waitFor(async () => (await page.getAttribute('#model-chip', 'data-loaded')) === 'yes', { timeout: 12_000 });
+  rig.model.native.loadDelayMs = 0;
+});
+
+test('a reply the server no longer has after a reconnect ends with a reason instead of waiting for ever', async () => {
+  rig.model.script({ hang: true });
+  await send('this one gets lost');
+  await waitFor(async () => (await page.locator('#chat-output .think-label').last().textContent()) === 'Waiting for the model...');
+  const conv = await page.evaluate(async () => { const l = await import('/src/core/server-link.js'); l.disconnect(); return l.getConvId(); });
+  rig.orchestrator.abort(conv); // while the app is away
+  await waitFor(() => !rig.orchestrator.isBusy(conv));
+  await page.evaluate(async () => (await import('/src/core/server-link.js')).connect());
+  await waitFor(async () => /The server stopped before it answered/.test(await lastLine('.chat-line.error').textContent()));
+  await page.waitForSelector('#dock-stop', { state: 'hidden' });
+});
+
 test('the Server tab shows the connection, the model and both computers', async () => {
-  await page.click('#ws-tabs [data-id="server"] .t-label');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'server' } })));
   await page.waitForSelector('#ws-server:not([hidden]) .sys-card');
   const text = await page.textContent('#ws-server');
   assert.match(text, /Connected/);
@@ -285,6 +348,7 @@ test('the Server tab shows the connection, the model and both computers', async 
 
 test('settings card is filled from the saved settings', async () => {
   await page.click('[data-page="settings"].nav-item');
+  await page.click('#set-nav [data-to="server"]');
   assert.equal(await page.isChecked('#srv-enabled'), true);
   assert.match(await page.inputValue('#srv-url'), /^ws:\/\/127\.0\.0\.1/);
   assert.equal(await page.inputValue('#srv-token'), api.uiToken);
@@ -298,12 +362,14 @@ test('offline: nothing is sent, nothing runs locally, the text comes back, and i
   await page.waitForFunction(() => document.querySelector('#target-switch')?.dataset.link === 'off', null, { timeout: 8000 });
   const before = rig.model.requests.length;
   await send('anyone there?');
-  await waitFor(async () => (await page.locator('#chat-output .chat-line.system').allTextContents()).some((t) => /not reachable.*nothing was run on this computer/s.test(t)));
+  await waitFor(async () => /not sent.*JARVIS server is offline/s.test(await page.textContent('#link-banner'))); // one line above the card, no box per try (input.test.js)
   assert.equal(await page.inputValue('#hud-chat-input'), 'anyone there?');
   assert.equal(rig.model.requests.length, before);
   await page.screenshot({ path: path.join(SHOTS, 'server-offline.png') });
   api = await startApi(rig, { port: Number(port) });
   await page.waitForFunction(() => document.querySelector('#target-switch')?.dataset.link === 'on', null, { timeout: 30000 });
+  assert.equal(await page.textContent('#link-banner'), '');
+  await page.fill('#hud-chat-input', ''); // the draft stays with this chat, also over the reload below
 });
 
 // Outside the desktop app there is no Tauri bridge, so the original telemetry start-up logs one rejection; that is not ours.
@@ -328,7 +394,7 @@ test('Ctrl+L swaps the input for a maths editor: "2^" opens the exponent at once
   assert.match(await page.$eval('#latex-field', (e) => e.value), /^2\^\{/);
   await page.keyboard.type('3');
   assert.equal(await page.$eval('#latex-field', (e) => e.value), '2^3');
-  assert.equal(await page.$eval('#hud-chat-input', (e) => e.value), '$2^3$');
+  await waitFor(async () => (await page.$eval('#hud-chat-input', (e) => e.value)) === '$2^3$'); // the editor reports it a moment later
   rig.model.script({ content: 'ok' });
   await page.keyboard.press('Enter');
   await waitFor(() => rig.model.requests.some((r) => r.body.messages.some((m) => typeof m.content === 'string' && m.content.includes('$2^3$'))));
@@ -393,6 +459,58 @@ test('a svg fence is drawn as a diagram once it closes; hostile or broken SVG ne
   assert.equal(await page.locator('#chat-output .chat-line.assistant .diagram-pending').count(), 0);
   const box = await page.$eval('#chat-output .chat-line.assistant .diagram svg', (e) => { const r = e.getBoundingClientRect(); return { w: Math.round(r.width), parent: Math.round(e.parentElement.getBoundingClientRect().width) }; });
   assert.ok(box.w > 100 && box.w <= box.parent, 'it scales to the bubble');
+});
+
+test('each attached file gets a preview card, in the composer and above the sent message', async () => {
+  const pdf = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 60>>stream
+BT /F1 24 Tf 20 150 Td (Quarterly report) Tj ET
+0 0 200 40 re f
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`;
+  await page.setInputFiles('#attach-input', [
+    { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) },
+    { name: 'notes-with-a-rather-long-name.txt', mimeType: 'text/plain', buffer: Buffer.from('shopping list\n- apples\n- pears\n- a much longer line that has to wrap inside the card\n') },
+  ]);
+  await waitFor(async () => (await page.locator('#attach-row .file-card').count()) === 2);
+  assert.equal(await page.locator('#attach-row .file-card img[alt="report.pdf"]').count(), 1, 'a PDF shows its first page');
+  assert.match(await page.locator('#attach-row .file-peek').textContent(), /shopping list/);
+  rig.model.script({ content: 'Two files, thanks.' });
+  await send('summarise these');
+  await waitFor(async () => (await lastLine('.chat-line.assistant').textContent()).includes('Two files, thanks.'));
+  assert.equal(await lastLine('.chat-line.user').locator('.file-card').count(), 2);
+  assert.equal(await page.locator('#attach-row .file-card').count(), 0);
+});
+
+test('an attached image is uploaded and reaches the model; with vision off the message and the picture stay in the composer and it says why', async () => {
+  const native = rig.model.native;
+  for (const key of native.installed) native.vision.add(key); // whichever model the tests above left chosen can see
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const png = { name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') };
+  await page.setInputFiles('#attach-input', png);
+  await page.waitForSelector('#attach-row .attach-chip');
+  rig.model.script({ content: 'A single dot.' });
+  await send('what is in this picture?');
+  await waitFor(async () => (await lastLine('.chat-line.assistant').textContent()).includes('A single dot.'));
+  assert.equal(rig.model.requests.at(-1).body.messages.at(-1).content[1].image_url.url, `data:image/png;base64,${data}`);
+  assert.equal(await lastLine('.chat-line.user').locator('.file-card img[alt="dot.png"]').count(), 1);
+  assert.equal(await page.locator('#attach-row .attach-chip').count(), 0);
+
+  native.vision.clear();
+  const before = rig.model.requests.length;
+  await page.setInputFiles('#attach-input', png);
+  await send('and this one?');
+  await waitFor(async () => /Not sent: the model cannot see images now/.test(await lastLine('.chat-line.system').textContent()));
+  assert.equal(await page.inputValue('#hud-chat-input'), 'and this one?');
+  assert.equal(await page.locator('#attach-row .attach-chip').count(), 1);
+  assert.equal(rig.model.requests.length, before);
+  await page.click('#attach-row .attach-chip'); // leave the composer as it was
+  await page.fill('#hud-chat-input', '');
 });
 
 test('no script errors on the page', () => { assert.deepEqual(errors.filter((e) => !/transformCallback/.test(e)), []); });

@@ -2,19 +2,20 @@
 // It only moves and fills DOM; every behaviour (chat, tools, telemetry, voice) stays in its module.
 import { hydrateIcons } from '../icons/index.js';
 import { setMathText } from './inline-math.js';
-import { PAGES, setPage, currentPage } from './whiteboard-mode.js';
+import { PAGES, setPage, currentPage, toggleSettings } from './whiteboard-mode.js';
 import { openWidget, openArtifact } from './whiteboard.js';
 import { listArtifacts, onArtifactsChange } from './artifacts.js';
 import { getTelemetry, onTelemetry } from './telemetry-view.js';
 import { getModelHealth, onModelHealth } from './model-panel.js';
-import { getServices } from './service-status.js';
+import { getServices, servicesLine } from './service-status.js';
 import { SHORTCUTS } from './shortcuts.js';
 import { getPreset } from './llm-client.js';
 import { serverMode, state as link, onLink } from './server-link.js';
 import { run } from './chat-list.js';
 import './context-menus.js';
 import './projects-page.js';
-import './pages-extra.js';
+import { emptyState } from './pages-extra.js';
+import './settings-page.js';
 import './pages-accounts.js';
 import './effort-ui.js';
 import './mode-ui.js';
@@ -26,6 +27,7 @@ import './panel-llm.js';
 import './panel-outputs.js';
 import './panel-tasks.js';
 import './panel-env.js';
+import { greet as greetingLine } from './greet.js';
 
 const $ = (id) => document.getElementById(id);
 const input = $('hud-chat-input');
@@ -40,7 +42,7 @@ const titlebar = $('titlebar');
 new ResizeObserver(() => document.documentElement.style.setProperty('--wc-w', `${Math.ceil(titlebar.getBoundingClientRect().width) + 8}px`)).observe(titlebar);
 
 // A control that is on (pressed, listening) carries data-active; its icon then uses the set's filled variant.
-const isOn = (b) => !['dock-web', 'dock-attach'].includes(b.id) && (b.getAttribute('aria-pressed') === 'true' || (b.id === 'dock-mic' && b.classList.contains('is-on')) || b.classList.contains('recording'));
+const isOn = (b) => b.id !== 'dock-attach' && (b.getAttribute('aria-pressed') === 'true' || (b.id === 'dock-mic' && b.classList.contains('is-on')) || b.classList.contains('recording'));
 function syncActive(b) {
   if (b.closest('#cli-float, .cli-float-panel')) return;
   const was = b.hasAttribute('data-active');
@@ -57,6 +59,8 @@ new MutationObserver((records) => records.forEach((r) => { if (r.target.matches?
 const pageButtons = [...document.querySelectorAll('[data-page]')].filter((b) => b.tagName === 'BUTTON' && PAGES.includes(b.dataset.page));
 // Code always opens a fresh chat; switching back to Chat keeps the chat that is open.
 pageButtons.forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.page === 'settings') { toggleSettings(); return; }
+  if (b.dataset.page === 'jarvis') { document.dispatchEvent(new CustomEvent('jarvis:mode')); return; } // with the wave (jarvis-mode.js)
   const toCode = b.dataset.page === 'code' && currentPage() !== 'code';
   setPage(b.dataset.page);
   if (toCode) run('/clear');
@@ -81,7 +85,7 @@ document.addEventListener('jarvis:page', () => {
 // --- model menu ---------------------------------------------------------------------
 const chip = $('model-chip');
 const menu = $('model-menu');
-const presets = [...menu.querySelectorAll('.matrix-btn')];
+const presets = [...menu.querySelectorAll('[data-preset]')];
 // The menu opens above the chip (the chip sits at the bottom of the window); below it when there is no room above.
 const setMenu = (open) => {
   menu.hidden = !open;
@@ -102,15 +106,25 @@ syncChip();
 // --- composer ---------------------------------------------------------------------
 $('send-btn').addEventListener('click', () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 192)}px`; });
+// the context: a ring, and on a click the numbers with a wider bar
 const ctx = $('ctx-meter');
+const ctxPop = $('ctx-pop');
 const paintCtx = () => {
   const { ctxUsed, ctxMax } = getModelHealth();
-  ctx.textContent = ctxMax ? `${ctxUsed == null ? '--' : fmtK(ctxUsed)} / ${fmtK(ctxMax)}` : '';
-  const ratio = ctxMax && ctxUsed != null ? Math.min(1, ctxUsed / ctxMax) : 0;
-  ctx.style.setProperty('--ctx', String(ratio));
-  ctx.dataset.level = level(ratio);
-  ctx.title = 'Context used / available (tokens)';
+  $('ctx-wrap').hidden = !ctxMax;
+  if (!ctxMax) return;
+  const ratio = ctxUsed == null ? 0 : Math.min(1, ctxUsed / ctxMax);
+  const share = ctxUsed == null ? '' : ratio > 0 && ratio < 0.01 ? 'under 1%' : `${Math.round(ratio * 100)}%`;
+  for (const n of [ctx, ctxPop]) { n.style.setProperty('--ctx', String(ratio)); n.dataset.level = level(ratio); }
+  $('ctx-share').textContent = share;
+  $('ctx-numbers').textContent = ctxUsed == null ? `-- of ${ctxMax.toLocaleString('en-US')} tokens` : `${Math.round(ctxUsed).toLocaleString('en-US')} of ${ctxMax.toLocaleString('en-US')} tokens`;
+  ctx.title = share ? `Context: ${share} used` : 'Context';
+  ctx.setAttribute('aria-label', ctx.title);
 };
+const setCtx = (open) => { ctxPop.hidden = !open; ctx.setAttribute('aria-expanded', String(open)); };
+ctx.addEventListener('click', () => setCtx(ctxPop.hidden));
+document.addEventListener('pointerdown', (e) => { if (!ctxPop.hidden && !e.target.closest('#ctx-wrap')) setCtx(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ctxPop.hidden) { setCtx(false); ctx.focus(); } });
 onModelHealth(paintCtx);
 
 // --- chat list and title (chat-list.js), context menus, projects, toasts ---------------------------------------------------------------------
@@ -123,25 +137,40 @@ document.addEventListener('jarvis:toast', (e) => {
   t._timer = setTimeout(() => t.classList.remove('on'), 3200);
 });
 
-// --- services (sidebar footer and settings) ---------------------------------------------------------------------
+// --- services (the row at the sidebar's foot, its menu, and settings) ---------------------------------------------------------------------
+const svcToggle = $('svc-toggle');
+const svcMenu = $('mini-services');
+const setServices = (open) => { svcMenu.hidden = !open; svcToggle.setAttribute('aria-expanded', String(open)); };
+svcToggle.addEventListener('click', () => setServices(svcMenu.hidden));
+svcToggle.addEventListener('blur', (e) => { if (e.relatedTarget) setServices(false); }); // the keyboard went elsewhere
+document.addEventListener('pointerdown', (e) => { if (!svcMenu.hidden && !e.target.closest('#svc-toggle, #mini-services')) setServices(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !svcMenu.hidden) { e.preventDefault(); e.stopPropagation(); setServices(false); svcToggle.focus(); } }, true); // first, so Esc does nothing else as well
 let servicesSeen = '';
 function paintServices() {
   const services = getServices();
   const signature = JSON.stringify(services); // the list is rebuilt only when a service changed, not every second
   if (signature === servicesSeen) return;
   servicesSeen = signature;
-  const dot = (s, detail) => {
-    const el = Object.assign(document.createElement('span'), { className: 'svc', textContent: s.label ?? s.id });
+  // the mark's shape shows the state (shell.css), the words next to it say it
+  const words = (s) => [{ ok: 'OK', error: 'Error', waiting: 'Waiting', off: 'Off' }[s.state], s.detail].filter(Boolean).join(', ');
+  const mark = (s) => {
+    const el = Object.assign(document.createElement('span'), { className: 'svc', textContent: s.label, title: `${s.label}: ${words(s)}` });
     el.dataset.state = s.state;
-    if (detail) el.title = `${s.state}: ${s.detail}`;
     return el;
   };
-  const names = { lmstudio: 'LM Studio', sensors: 'Sensors', voice: 'Voice', server: 'JARVIS server' };
-  const named = services.map((s) => ({ ...s, label: names[s.id] ?? s.id }));
-  $('mini-services').replaceChildren(...named.map((s) => dot(s, true)));
-  $('set-services').replaceChildren(...named.map((s) => {
+  const line = servicesLine(services);
+  svcToggle.firstElementChild.dataset.state = line.state;
+  svcToggle.querySelector('.svc-line').textContent = line.text;
+  svcMenu.replaceChildren(...services.map((s) => {
+    const el = Object.assign(document.createElement('div'), { className: 'svc' });
+    el.dataset.state = s.state;
+    el.setAttribute('role', 'listitem');
+    el.append(Object.assign(document.createElement('span'), { className: 'svc-name', textContent: s.label }), Object.assign(document.createElement('span'), { className: 'svc-detail', textContent: words(s) }));
+    return el;
+  }));
+  $('set-services').replaceChildren(...services.map((s) => {
     const row = Object.assign(document.createElement('div'), { className: 'set-row' });
-    row.append(dot(s, false), Object.assign(document.createElement('span'), { className: 'does', textContent: s.detail || s.state }));
+    row.append(mark(s), Object.assign(document.createElement('span'), { className: 'does', textContent: words(s) }));
     return row;
   }));
 }
@@ -152,7 +181,7 @@ paintServices();
 function renderArtifacts() {
   const box = $('art-list');
   const all = listArtifacts();
-  if (!all.length) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty-note', textContent: 'No artifacts yet. Ask for a chart, a page, a diagram or a document and it will appear here.' })); return; }
+  if (!all.length) { box.replaceChildren(emptyState('No artifacts yet', 'Ask for a chart, a page, a diagram or a document and it will appear here.', 'Start a chat', () => setPage('chat'))); return; }
   const grid = Object.assign(document.createElement('div'), { className: 'art-grid' });
   all.slice().reverse().forEach((a) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'art-tile' });
@@ -195,6 +224,11 @@ $('set-keys').replaceChildren(...SHORTCUTS.map((s) => {
 }));
 $('open-commands').addEventListener('click', () => {
   setPage('chat');
+  if (input.value.trim() && !input.value.startsWith('/')) { // what is typed stays
+    document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text: 'Send or clear your message first, then type / for the commands.' } }));
+    input.focus();
+    return;
+  }
   input.value = '/';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.focus();
@@ -210,13 +244,28 @@ function setSidebar(open) {
 }
 sideToggle.addEventListener('click', () => setSidebar(document.body.classList.contains('side-off')));
 document.addEventListener('jarvis:sidebar', () => setSidebar(document.body.classList.contains('side-off')));
-try { if (localStorage.getItem('jarvis.side') === 'off') setSidebar(false); } catch { /* storage blocked */ }
+try {
+  if (localStorage.getItem('jarvis.side') === 'off') {
+    // start closed, without playing the slide on load
+    const app = $('app');
+    app.style.transition = 'none';
+    setSidebar(false);
+    void app.offsetWidth;
+    app.style.transition = '';
+  }
+} catch { /* storage blocked */ }
 
 // --- empty state: a greeting and what this machine is doing right now -------------------------------------
 const greet = $('greet');
 const machine = $('machine');
-const hour = new Date().getHours();
-greet.textContent = hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+// the page draws its own full stop in the accent colour (the <b> after it)
+const newGreeting = () => { const line = greetingLine(); greet.textContent = line.slice(0, -1); greet.nextElementSibling.textContent = line.at(-1); };
+newGreeting();
+let greetingGone = false; // the same line while the page stays open; a new one each time it comes back
+new IntersectionObserver(([e]) => {
+  if (!e.isIntersecting) greetingGone = true;
+  else if (greetingGone) { greetingGone = false; newGreeting(); }
+}).observe($('chat-empty'));
 const fact = (label, value) => {
   const el = Object.assign(document.createElement('span'), { className: 'fact' });
   el.append(`${label} `, Object.assign(document.createElement('b'), { textContent: value }));

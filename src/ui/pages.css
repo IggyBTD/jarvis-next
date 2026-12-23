@@ -26,9 +26,8 @@
 
 #app-tip { position: fixed; left: 0; top: 0; z-index: 400; max-width: 320px; padding: var(--s-1) var(--s-2); background: var(--surface-3); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-sm); font: 400 var(--fs-2)/var(--lh-xs) var(--sans); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
 #app-tip.on { opacity: 1; visibility: visible; transition-delay: 0s; }
-#app-menu { position: fixed; left: 0; top: 0; z-index: 410; min-width: 200px; padding: var(--s-1); display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); animation: menu-in var(--dur-fast) var(--ease-out); }
+#app-menu { position: fixed; left: 0; top: 0; z-index: 410; min-width: 200px; padding: var(--s-1); display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); transform-origin: top left; animation: pop-in var(--dur-fast) var(--ease-out); }
 #app-menu[hidden] { display: none; }
-@keyframes menu-in { from { opacity: 0; } to { opacity: 1; } }
 #app-menu button { height: var(--h-md); padding: 0 var(--s-4); border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: var(--fs-3); text-align: left; }
 #app-menu button:hover:not(:disabled), #app-menu button:focus-visible { background: var(--surface-3); outline: none; }
 #app-menu button:disabled { color: var(--text-3); }
@@ -114,31 +113,66 @@
 #osint-mine[aria-pressed="false"], #osint-login-btn[aria-pressed="false"] { opacity: 0.75; }
 #osint-login-btn[aria-pressed="true"] { border-color: var(--accent-dim); }
 
-/* Accounts */
 .page-inner > .hint { color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); margin-bottom: var(--s-4); }
-#acct-root { max-width: 1040px; container-type: inline-size; }
-.acct-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
-@container (max-width: 700px) { .acct-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 440px) { .acct-grid { grid-template-columns: minmax(0, 1fr); } }
-.acct-card { display: flex; flex-direction: column; min-height: 280px; margin-bottom: 0; padding-bottom: var(--card-pad); transition: border-color var(--dur-fast) var(--ease-out); }
-.acct-card:hover { border-color: var(--border-strong); }
-.acct-head { margin-bottom: var(--s-4); }
-.acct-head h2 { margin: var(--s-4) 0 var(--s-1); }
-.acct-head p { margin: 0; }
-.acct-mark { display: grid; place-items: center; width: var(--s-7); height: var(--s-7); border-radius: var(--r-md); background: var(--surface-4); color: var(--text); }
-.acct-mark svg { width: var(--s-5); height: var(--s-5); fill: currentColor; }
-.acct-mark img { width: var(--s-5); height: var(--s-5); }
-.acct-list { display: flex; flex-direction: column; gap: var(--s-2); }
-.acct-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface-1); font-size: var(--fs-3); line-height: var(--lh-sm); }
-.acct-row .does { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; color: var(--text-2); font-size: var(--fs-2); }
-.acct-who { display: flex; flex: 1; align-items: center; min-width: 0; }
-.acct-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acct-kind { margin-left: var(--s-2); padding: 0 var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm); color: var(--text-2); font-size: var(--fs-2); }
-.acct-foot { margin-top: auto; padding-top: var(--s-4); }
-.acct-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3) 0; border-top: 1px solid var(--border); }
 .av-input, .av-select { height: var(--h-md); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text); font: inherit; }
+
+/* Settings: the menu of sections stays on the left, one section beside it; in a narrow pane the menu is a row of tabs on top */
+#page-settings { container-type: inline-size; }
+.set-page { display: grid; grid-template-columns: 184px minmax(0, 1fr); column-gap: var(--s-7); max-width: 960px; }
+.set-side { position: sticky; top: calc(var(--strip-h) + var(--s-5)); align-self: start; }
+#set-nav { display: grid; gap: var(--s-3); }
+.set-nav-group { display: grid; gap: 2px; /* optical: like the rows of the sidebar */ }
+.set-nav-group + .set-nav-group { padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.set-nav-item { display: flex; align-items: center; gap: var(--s-3); height: var(--h-md); padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font: 400 var(--fs-4)/var(--lh-sm) var(--sans); text-align: left; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.set-nav-item:hover { background: var(--surface-3); color: var(--text); }
+.set-nav-item[aria-current] { background: var(--surface-4); color: var(--text); }
+.set-nav-item[aria-current] .icon { color: var(--accent); }
+.set-main > .set-card { margin-bottom: 0; animation: set-in var(--dur-fast) var(--ease-out); }
+.set-main > [hidden] { display: none !important; }
+#page-settings .set-main > .set-card > h2 { font: 600 var(--fs-6)/var(--lh-lg) var(--sans); }
+#page-settings .set-main > .set-card > p { max-width: 60ch; margin-bottom: var(--s-4); }
+@keyframes set-in { from { opacity: 0; transform: translateY(var(--s-1)); } }
+@media (prefers-reduced-motion: reduce) { .set-main > .set-card { animation: none; } }
+@container (max-width: 700px) {
+  .set-page { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-5); }
+  .set-side { position: static; }
+  #set-nav { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+  .set-nav-group { display: contents; }
+}
+
+/* Settings, Accounts: one block per service, a row per account; what each says is checked with the service itself */
+.acct-item { padding: var(--s-4) 0; border-top: 1px solid var(--border); }
+.acct-head { display: flex; align-items: center; gap: var(--s-3); }
+.acct-text { flex: 1; min-width: 0; }
+.acct-item h3 { font: 600 var(--fs-4)/var(--lh-md) var(--sans); color: var(--text); }
+.acct-item .does { color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); text-align: left; }
+.acct-mark { display: grid; place-items: center; flex: none; width: var(--h-lg); height: var(--h-lg); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.acct-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); padding: var(--s-3) 0 0 calc(var(--h-lg) + var(--s-3)); /* under the name of the service */ border-top: 1px solid var(--border); }
+.acct-item.later .acct-row { padding-left: 0; }
+.acct-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); overflow-wrap: anywhere; }
+.acct-who b { font-weight: 600; }
+.acct-state { margin-top: var(--s-1); color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); white-space: normal; align-items: baseline; }
+.acct-state[data-state="error"] { color: var(--danger); }
+#page-settings .acct-missing { margin: var(--s-3) 0 0; padding-left: calc(var(--h-lg) + var(--s-3)); color: var(--text-2); }
+.acct-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); padding: var(--s-3) 0 0 calc(var(--h-lg) + var(--s-3)); border-top: 1px solid var(--border); }
 .acct-form .av-input { flex: 1 1 160px; min-width: 0; }
+.acct-mono { width: 20px; height: 20px; background: var(--text); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+@media (forced-colors: active) { .acct-mono { forced-color-adjust: none; background: CanvasText; } }
+/* the form for a token made on the service's site: what to do there, then the fields, one under the other */
+.acct-form.token { flex: 1 1 100%; display: grid; gap: var(--s-3); }
+.acct-form.token > * { max-width: 432px; }
+.acct-row > .acct-form.token { padding-left: 0; }
+.acct-steps { display: grid; gap: var(--s-1); margin: 0; padding-left: var(--s-4); list-style: decimal; color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); }
+.acct-pair { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--s-3); }
+.acct-field { display: grid; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); }
+.acct-field > * { width: 100%; box-sizing: border-box; }
+.acct-buttons { display: flex; gap: var(--s-2); }
+#page-settings .acct-say { margin: 0; color: var(--danger); }
+.acct-say:empty { display: none; }
+#page-settings .acct-form:has(.primary:disabled) .acct-say { color: var(--text-2); } /* still asking: not a fault */
 .acct-blocked { margin: 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--warm); border-radius: var(--r-md); background: var(--warm-wash); color: var(--text); font-size: var(--fs-3); line-height: var(--lh-sm); }
+#page-settings .set-main > .set-card > .acct-blocked { max-width: none; }
+.acct-row .av-btn.danger:not(:hover, :focus-visible) { border-color: var(--border-strong); color: var(--text-2); } /* red is for the moment you mean it */
 .acct-paste { display: flex; flex: 1 1 100%; gap: var(--s-2); }
 .acct-paste .av-input { flex: 1 1 auto; min-width: 0; }
 
@@ -150,3 +184,20 @@
 .chats-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--fs-4); }
 .chats-when { flex: none; font-size: var(--fs-1); color: var(--text-3); }
 .chats-sum { font-size: var(--fs-3); color: var(--text-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Settings: plain rows, no boxes. A section is a title and its rows with a hairline between; the control sits at the right edge.
+   Scoped to the page, so Scheduled and Projects keep the card. */
+#page-settings .set-card { background: none; border: 0; border-radius: 0; padding: 0; margin-bottom: var(--s-7); }
+#page-settings .set-card > :last-child { margin-bottom: 0; }
+#page-settings .set-card h2 { margin-bottom: var(--s-1); }
+#page-settings .set-card p { margin-bottom: var(--s-2); }
+#page-settings .set-row:last-child { margin-bottom: 0; }
+#page-settings .set-row:has(:is(label, .set-label) .does) { min-height: 68px; /* optical: a row with a description */ }
+#page-settings .set-row > :is(label, .set-label) { flex: 1; min-width: 0; }
+#page-settings .set-row :is(label, .set-label) .does { display: block; text-align: left; }
+#page-settings .set-row > .does:first-child { text-align: left; } /* a status line beside its button */
+/* fields end on the right edge; the pairing code and its button together are as wide as one field */
+#page-settings .set-row .set-input { flex: none; width: min(320px, 55%); }
+#page-settings #srv-code { width: calc(min(320px, 55%) - 64px - var(--s-4)); }
+#page-settings #srv-pair { width: 64px; }
+/* an on/off setting is a flat switch: the thumb moves, so the state is not colour alone */

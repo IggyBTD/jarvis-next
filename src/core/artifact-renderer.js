@@ -46,7 +46,7 @@ const pal = () => ({
   bg: token('--bg'), fg: token('--text'), muted: token('--text-2'), text3: token('--text-3'), line: token('--border'), lineStrong: token('--border-strong'),
   ctl: token('--surface-3'), ctlLine: token('--border-strong'), accent: token('--accent'), accentMid: token('--accent-mid'), accentDim: token('--accent-dim'),
   warm: token('--warm'), err: token('--danger'), sel: token('--accent-wash'),
-  atomRim: token('--atom-rim') || token('--accent'), mono: token('--mono') || "'JetBrains Mono', ui-monospace, monospace",
+  mono: token('--mono') || "'JetBrains Mono', ui-monospace, monospace",
 });
 const baseCss = () => {
   const p = pal();
@@ -165,27 +165,19 @@ export async function buildSrcdoc(type, content) {
             var yTicks = { callback: function (v) { return v + unit; }, padding: 8 };
             var y = (spec.options && spec.options.scales && spec.options.scales.y) || {};
             if (unit && y.min === 0 && y.max === 100) yTicks.stepSize = 25;
-            // series colour: one quiet blue for a single series; area fades to nothing
+            // series colour: one quiet blue for a single series; the area under a line is one flat tint
             function rgba(hex, a) { var h = hex.replace('#', ''); if (h.length === 3) h = h.replace(/(.)/g, '$1$1'); var n = parseInt(h, 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')'; }
             var palette = [P.accentMid, P.warm, P.muted, P.accentDim];
             sets.forEach(function (d, i) {
               var colour = single ? P.accentMid : (d.borderColor || palette[i % palette.length]);
               d.borderColor = colour;
               if (!d.fill && !d.backgroundColor) d.backgroundColor = colour; // bars and points get the series colour, not Chart.js's 10 % grey
-              if (d.fill) {
-                d.fill = true;
-                d.backgroundColor = function (ctx) {
-                  var area = ctx.chart.chartArea; if (!area) return 'transparent';
-                  var g = ctx.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-                  g.addColorStop(0, rgba(P.accent, 0.25)); g.addColorStop(1, rgba(P.accent, 0));
-                  return g;
-                };
-              }
+              if (d.fill) { d.fill = true; d.backgroundColor = rgba(P.accent, 0.12); }
             });
             var o = spec.options = Object.assign({ responsive: true, maintainAspectRatio: false }, spec.options || {});
             o.layout = Object.assign({ padding: { top: 12, right: 12, bottom: 8, left: 8 } }, o.layout || {});
             o.plugins = o.plugins || {};
-            o.plugins.legend = Object.assign({ display: !single, labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true } }, o.plugins.legend || {});
+            o.plugins.legend = Object.assign({ display: !single, labels: { boxHeight: 6, usePointStyle: true } }, o.plugins.legend || {});
             o.plugins.tooltip = Object.assign({ backgroundColor: P.bg, titleColor: P.fg, bodyColor: P.muted, borderColor: P.line, borderWidth: 1, padding: 8, displayColors: false, titleFont: { family: mono }, bodyFont: { family: mono } }, o.plugins.tooltip || {});
             o.scales = o.scales || {};
             o.scales.x = Object.assign({ grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, padding: 6 } }, o.scales.x || {});

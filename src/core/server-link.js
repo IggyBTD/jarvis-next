@@ -3,7 +3,7 @@
 // Settings (server address, UI token) live in localStorage; the desktop build can move the token to the OS keychain later.
 // Reconnects with exponential backoff and jitter, never blocks the interface, and shows a plain "offline" state.
 import { ingestTelemetry, useTelemetrySource } from './telemetry-view.js';
-import { getEffort } from './effort-ui.js';
+import { getEffort, getThinking } from './effort-ui.js';
 import { chatStates as chatStatesOf } from './chat-states.js';
 
 const KEY = 'jarvis.server';
@@ -36,7 +36,14 @@ export function saveSettings(next) {
 }
 
 const newConv = () => `c-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
-let convId = (() => { try { return localStorage.getItem(CONV_KEY) || newConv(); } catch { return newConv(); } })();
+let convId = (() => {
+  let id = '';
+  try {
+    id = localStorage.getItem(CONV_KEY) || newConv();
+    localStorage.setItem(CONV_KEY, id); // saved at once: the first reload opens this chat again
+  } catch { /* storage blocked */ }
+  return id || newConv();
+})();
 export const getConvId = () => convId;
 // Opens a saved chat: this window talks in it from now on.
 export function setConvId(id) {
@@ -58,7 +65,7 @@ export function newConversation() {
   return convId;
 }
 
-// 'off' (not enabled) | 'connecting' | 'online' | 'offline' | 'refused' (the server said no: wrong token or address)
+// 'off' (not enabled) | 'connecting' | 'online' | 'offline' | 'refused' (the server said no to the token, or the address is not valid)
 export const state = {
   status: 'off', target: 'pc', machines: {}, health: null, pending: [], telemetry: {}, digest: null, agentTasks: [], reminders: [],
   conversation: { id: convId, title: '', messages: [], streaming: null }, voice: { enabled: false }, audit: [], lastError: '', attempts: 0,
@@ -100,6 +107,7 @@ function setStatus(status, lastError = '') {
   if (state.status === status && state.lastError === lastError) return;
   state.status = status;
   state.lastError = lastError;
+  if (status !== 'online') state.health = null; // what the server last said about the model is not true any more
   emit({ type: 'status' });
 }
 
@@ -108,7 +116,7 @@ export function connect() {
   clearTimeout(timer);
   if (!serverMode()) { setStatus('off'); useTelemetrySource('local'); return; }
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
-  setStatus(attempts ? 'offline' : 'connecting');
+  if (!attempts) setStatus('connecting'); // later tries keep saying offline or refused until one works
   let socket;
   try { socket = new WebSocket(wsUrl(), ['jarvis.v1', `bearer.${settings.token}`]); } catch (e) { setStatus('refused', 'The server address is not valid.'); return; }
   ws = socket;
@@ -131,11 +139,22 @@ export function connect() {
     state.attempts = attempts;
     if (!openedAt.t && attempts % 2 === 0 && window.__TAURI_INTERNALS__ && !isLoopback(settings.url)) viaLoopback = !viaLoopback;
     state.streaming = null;
-    // Browsers hide the HTTP status of a refused upgrade, so repeated instant failures are shown as a probable wrong token or address.
-    setStatus(attempts >= 3 && !openedAt.t ? 'refused' : 'offline', attempts >= 3 && !openedAt.t ? 'Cannot connect. Check the server address and the token, and that the server is running.' : '');
+    if (openedAt.t || state.status !== 'refused') setStatus('offline');
+    if (!openedAt.t) checkToken();
     if (wanted && serverMode()) timer = setTimeout(connect, Math.min(30_000, 500 * 2 ** Math.min(attempts, 7)) * (0.5 + Math.random() * 0.5));
   };
 }
+// Browsers hide why a WebSocket was refused, so a plain request with the same token asks: an answer of "no" is a wrong token, silence is
+// a server that is off.
+async function checkToken() {
+  const asked = settings;
+  const code = await serverFetch('/state', { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((r) => r.status, () => 0);
+  if (asked !== settings || !wanted || !['offline', 'refused'].includes(state.status)) return; // things moved on
+  if ([401, 403, 429].includes(code)) setStatus('refused', 'The JARVIS server did not accept this window\'s token. Pair it again or change the token in Settings.');
+  else setStatus('offline');
+}
+// Retry now: the next try starts at once instead of when the wait is over.
+export function retry() { attempts = 0; clearTimeout(timer); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } connect(); }
 export function disconnect() { wanted = false; clearTimeout(timer); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } setStatus(serverMode() ? 'offline' : 'off'); }
 function reconnect() { disconnect(); attempts = 0; viaLoopback = !!window.__TAURI_INTERNALS__; if (serverMode()) { useTelemetrySource('server'); connect(); } else useTelemetrySource('local'); }
 
@@ -182,7 +201,7 @@ function handle(m) {
     case 'agent.status': state.agentTasks = [...state.agentTasks.filter((t) => t.taskId !== m.taskId), m]; emit({ type: 'agent.status', task: m }); emit({ type: 'chat-states' }); return;
     case 'digest.ready': state.digest = { date: m.date, ...(state.digest ?? {}) }; emit({ type: 'digest.ready', date: m.date }); return;
     case 'chat.title': if (m.convId === convId) { state.conversation.title = m.title; emit({ type: 'title', title: m.title }); } return;
-    case 'chat.delta': case 'chat.reasoning': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result':
+    case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result':
       if (m.convId === convId) emit(m);
       else if (m.type === 'chat.done') { unseen.add(m.convId); emit({ type: 'chat-states' }); } // finished in a chat that is not open
       return;
@@ -192,15 +211,31 @@ function handle(m) {
       emit({ type: 'conversations.changed', id: m.id });
       return;
     case 'clipboard.result': answer(m.id, m); return;
+    case 'term.opened': case 'term.data': case 'term.exit': case 'term.refused': emit(m); return;
     case 'error': if (answer(m.id, { ok: false, message: m.reason })) return; emit({ type: 'server-error', reason: m.reason }); return;
     default: emit(m);
   }
 }
 
 // ---- actions ---------------------------------------------------------------------------------------------------------
-export function sendChat(text, { code = false } = {}) {
-  if (!isOnline()) return { ok: false, reason: state.status === 'connecting' ? 'Still connecting to the JARVIS server.' : 'The JARVIS server is not reachable. Nothing was sent, and nothing was run on this computer instead.' };
-  send({ type: 'chat.send', convId, text, effort: getEffort(), ...(code ? { code: true } : {}) });
+const notReachable = () => (state.status === 'connecting' ? 'Still connecting to the JARVIS server.' : 'The JARVIS server is not reachable. Nothing was sent, and nothing was run on this computer instead.');
+// Images are too big for a WebSocket frame: each is uploaded first and the message names them. { ok, ids } or { ok: false, reason }.
+export async function uploadImages(files) {
+  if (!isOnline()) return { ok: false, reason: notReachable() };
+  const ids = [];
+  try {
+    for (const file of files) {
+      const res = await serverFetch(`/conversations/${convId}/images`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, reason: `Not sent: ${body.error ?? `the server refused the image (HTTP ${res.status}).`}` };
+      ids.push(body.id);
+    }
+  } catch { return { ok: false, reason: notReachable() }; }
+  return { ok: true, ids };
+}
+export function sendChat(text, { code = false, images = [], speak = false } = {}) { // speak: the reply is also said aloud (Jarvis Mode)
+  if (!isOnline()) return { ok: false, reason: notReachable() };
+  send({ type: 'chat.send', convId, text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}), ...(speak ? { speak: true } : {}), ...(images.length ? { images } : {}) });
   return { ok: true };
 }
 export const abortChat = () => send({ type: 'chat.abort', convId });
@@ -215,8 +250,8 @@ export function setTarget(target) {
   send({ type: 'target.set', id: reqId(), target });
 }
 export const sendBinary = (bytes) => { if (ws?.readyState === 1) ws.send(bytes); };
-export const voiceStart = (mode = 'push_to_talk') => send({ type: 'voice.start', mode });
-export const voiceStop = () => send({ type: 'voice.stop' });
+export const voiceStart = (mode = 'push_to_talk') => send({ type: 'voice.start', mode, convId, effort: getEffort(), ...(getThinking() ? {} : { think: false }) });
+export const voiceStop = (cancel = false) => send({ type: 'voice.stop', ...(cancel ? { cancel: true } : {}) });
 export const voiceBargeIn = () => send({ type: 'voice.barge_in' });
 export const replyGate = (id, decision, pin = '') => send({ type: 'gate.reply', id, decision, ...(pin ? { pin } : {}) }); // the PIN: only for a T3 approval
 // Replies that answer one request (clipboard.copy): request id -> resolve.
@@ -235,6 +270,8 @@ export const runAction = (name, args = {}) => send({ type: 'action.invoke', id: 
 export const requestDigest = () => send({ type: 'digest.run' });
 export const sendAgentTask = (prompt) => send({ type: 'agent.task', id: reqId(), prompt });
 export const abortAgentTask = (taskId) => send({ type: 'agent.abort', taskId });
+// the Terminal tab (panel-terminal.js): open, input, resize, close; the answers come through onLink as term.* events
+export const termSend = (what, body) => send({ type: `term.${what}`, ...body });
 export const dismissReminder = (reminderId) => send({ type: 'reminder.dismiss', reminderId });
 
 export async function fetchAudit(n = 15) {

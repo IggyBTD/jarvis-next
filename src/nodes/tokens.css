@@ -15,6 +15,7 @@
   --surface-2:     #FFFFFF;
   --surface-3:     #E3E9E7;
   --surface-4:     #D6DFDC;
+  --lit:           color-mix(in srgb, var(--text) 14%, transparent); /* behind an icon button that is pointed at or open; works on any surface */
   --border:        #DBE2E0;
   --border-strong: #BFCAC8;
 
@@ -79,7 +80,7 @@
   --lh-sm: 20px;
   --lh-md: 24px;
   --lh-lg: 28px;
-  --lh-prose: 27px;
+  --lh-prose: 24px;
   --sans:  'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif;
   --serif: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif; /* replies read in the interface face */
   --display: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -95,21 +96,21 @@
   --dur-fast: 150ms; --dur: 200ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-move: cubic-bezier(0.45, 0, 0.15, 1); /* something already on screen that moves to another place */
 
   --bar: var(--text-3);   /* bars and traces are grey until they cross 75 % */
 
   /* the carbon rail (the sidebar), the same in both themes */
-  --rail: #151B1C; --rail-hover: #202829; --rail-active: #263032; --rail-line: #2A3436;
+  --rail: #151B1C; --rail-hover: #202829; --rail-active: #263032; --rail-line: #2A3436; --rail-thumb: #38464A;
   --rail-ink-1: #E9EFED; --rail-ink-2: #A9B8B6; --rail-ink-3: #8A9A98;
-  --rail-teal: #5FD6C6; --rail-atom: #3FC1B0; --rail-atom-rim: #1F7D71; --rail-rod: #4A5856; --rail-danger: #F07A6E; --rail-danger-rim: #8E2F27;
-  --rail-shine: rgba(255, 255, 255, 0.45);
+  --rail-teal: #5FD6C6; --rail-atom: #3FC1B0; --rail-danger: #F07A6E;
 
-  /* atoms drawn in CSS (the step chain, tiles, the services molecule) */
-  --atom-shine: rgba(255, 255, 255, 0.6);
-  --atom-rim: #06594F;
-  --rod: #9AA8A6;
-  --rod-atom: #B5C0BE;
-  --rod-rim: #7F8E8C;
+  /* flat state marks: the two shapes a border cannot draw. Disc = ok, cross = error, ring = waiting, open ring = running, dash = off */
+  --mark-cross: polygon(0 17%, 17% 0, 50% 33%, 83% 0, 100% 17%, 67% 50%, 100% 83%, 83% 100%, 50% 67%, 17% 100%, 0 83%, 33% 50%);
+  --mark-dash: inset(37.5% 0 round 1px);
+
+  --rod: #9AA8A6;       /* the context ring at rest */
+  --rod-atom: #7F8E8C;  /* the mark of a step row or an idle tab, at least 3:1 on the ground */
   --bubble: #E2E9E7;
   --scrim: rgba(19, 24, 25, 0.28);
 
@@ -129,9 +130,8 @@
     --warm-wash: rgba(63, 193, 176, 0.14); --danger-wash: rgba(240, 122, 110, 0.14); --ok-wash: rgba(127, 197, 150, 0.14);
     --syn-key: #5FD6C6; --syn-string: #B3C0BE; --syn-number: #5FD6C6; --syn-literal: #5FD6C6;
     --shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.45);
-    --rail: #0B0F10; --rail-hover: #161C1D; --rail-active: #1D2526; --rail-line: #1F2729;
-    --atom-shine: rgba(255, 255, 255, 0.45); --atom-rim: #2A8F82;
-    --rod: #4F5E5C; --rod-atom: #56645F; --rod-rim: #6D7D7A; --bubble: #222A2C; --scrim: rgba(0, 0, 0, 0.5);
+    --rail: #0B0F10; --rail-hover: #161C1D; --rail-active: #1D2526; --rail-line: #1F2729; --rail-thumb: #2F3B3D;
+    --rod: #4F5E5C; --rod-atom: #6D7D7A; --bubble: #222A2C; --scrim: rgba(0, 0, 0, 0.5);
     --core-atom: #3FC1B0; --core-rim: #2A8F82; --core-back: #33403F; --core-back-rim: #45524F; --core-rod: #4F5E5C; --core-ground: #121718;
   }
 }
@@ -145,9 +145,8 @@
   --warm-wash: rgba(63, 193, 176, 0.14); --danger-wash: rgba(240, 122, 110, 0.14); --ok-wash: rgba(127, 197, 150, 0.14);
   --syn-key: #5FD6C6; --syn-string: #B3C0BE; --syn-number: #5FD6C6; --syn-literal: #5FD6C6;
   --shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.45);
-  --rail: #0B0F10; --rail-hover: #161C1D; --rail-active: #1D2526; --rail-line: #1F2729;
-  --atom-shine: rgba(255, 255, 255, 0.45); --atom-rim: #2A8F82;
-  --rod: #4F5E5C; --rod-atom: #56645F; --rod-rim: #6D7D7A; --bubble: #222A2C; --scrim: rgba(0, 0, 0, 0.5);
+  --rail: #0B0F10; --rail-hover: #161C1D; --rail-active: #1D2526; --rail-line: #1F2729; --rail-thumb: #2F3B3D;
+  --rod: #4F5E5C; --rod-atom: #6D7D7A; --bubble: #222A2C; --scrim: rgba(0, 0, 0, 0.5);
   --core-atom: #3FC1B0; --core-rim: #2A8F82; --core-back: #33403F; --core-back-rim: #45524F; --core-rod: #4F5E5C; --core-ground: #121718;
 }
 :root[data-theme="light"] { color-scheme: light; }

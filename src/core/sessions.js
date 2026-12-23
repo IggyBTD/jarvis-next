@@ -29,7 +29,7 @@ export function toMarkdown(name, history) {
     if (m.role === 'user') out.push(`**You:** ${textOf(m.content)}`, '');
     else if (m.role === 'assistant' && textOf(m.content)) out.push(`**JARVIS:** ${textOf(m.content)}`, '');
     else if (m.role === 'assistant' && m.tool_calls) out.push(`_JARVIS used: ${m.tool_calls.map((c) => c.function.name).join(', ')}_`, '');
-    else if (m.role === 'tool') out.push('```', textOf(m.content).slice(0, 1500), '```', '');
+    else if (m.role === 'tool') out.push('```', (m.result?.detail ?? textOf(m.content)).slice(0, 1500), '```', '');
   }
   return out.join('\n');
 }
@@ -44,7 +44,7 @@ export const saveSession = (meta, history) => (serverMode() ? Promise.resolve() 
 export const listSessions = async () => (serverMode()
   ? (await api('/conversations')).conversations.map((c) => ({ id: c.id, name: c.title || 'Untitled', updated: Date.parse(c.updatedAt), created: Date.parse(c.updatedAt), messages: c.messages, pinned: c.pinned, project: c.project ?? undefined, mode: c.mode === 'code' ? 'code' : 'chat', manual: false }))
   : call('session_list'));
-export const loadSession = async (id) => (serverMode() ? (await api(`/conversations/${id}`)).messages.map(({ role, content }) => ({ role, content })) : JSON.parse(await call('session_load', { id })));
+export const loadSession = async (id) => (serverMode() ? (await api(`/conversations/${id}`)).messages : JSON.parse(await call('session_load', { id })));
 export const deleteSession = (id) => (serverMode() ? api(`/conversations/${id}`, { method: 'DELETE' }) : call('session_delete', { id }));
 export const exportSession = (id, text) => call('session_export', { id, text });
 

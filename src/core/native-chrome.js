@@ -3,6 +3,7 @@
 // The CSS side (scrollbars, selection colour, caret, disclosure markers) is in index.html.
 import { enterWhiteboardMode, exitWhiteboardMode, isWhiteboardMode } from './whiteboard-mode.js';
 import { isWidgetOpen, toggleWidget } from './whiteboard.js';
+import { pageZoom } from './zoom.js';
 
 // --- tooltips ------------------------------------------------------------
 // A `title` attribute makes the OS draw its own tooltip. Every title is moved to `data-tip`
@@ -41,8 +42,10 @@ function showTip(el) {
   // Inside the composer the tip sits above the whole box, so it can never cover the text being typed.
   const box = el.closest('.composer-bar') ? document.getElementById('composer').getBoundingClientRect() : null;
   const above = (box ? box.top : r.top) - t.height - 8;
-  const y = above >= 8 ? above : r.bottom + 8;
-  tip.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+  const under = !!el.closest('.jm-bar') && r.bottom + 4 + t.height <= window.innerHeight; // Jarvis Mode: the caption is above the buttons
+  const y = under ? r.bottom + 4 : above >= 8 ? above : r.bottom + 8;
+  const z = pageZoom();
+  tip.style.translate = `${Math.round(x / z)}px ${Math.round(y / z)}px`;
 }
 
 function hideTip() {
@@ -158,7 +161,8 @@ function openMenu(x, y, target) {
   }));
   menu.hidden = false;
   const r = menu.getBoundingClientRect();
-  menu.style.translate = `${Math.round(Math.min(x, window.innerWidth - r.width - 8))}px ${Math.round(Math.min(y, window.innerHeight - r.height - 8))}px`;
+  const z = pageZoom();
+  menu.style.translate = `${Math.round(Math.min(x, window.innerWidth - r.width - 8) / z)}px ${Math.round(Math.min(y, window.innerHeight - r.height - 8) / z)}px`;
   menu.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
 }
 
@@ -194,6 +198,7 @@ document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.cont
 window.addEventListener('blur', closeMenu); // also fires when a click lands inside an artifact frame
 window.addEventListener('resize', closeMenu);
 menu.addEventListener('keydown', (e) => {
+  if (menu.hidden) return; // focus can stay on it for a frame after it closes
   const live = [...menu.querySelectorAll('button:not(:disabled)')];
   const i = live.indexOf(document.activeElement);
   if (e.key === 'Escape') closeMenu();
@@ -221,3 +226,10 @@ window.addEventListener('keydown', (e) => {
 document.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
 // Dragging a link, image or selected text shows the browser's drag ghost.
 document.addEventListener('dragstart', (e) => e.preventDefault());
+
+// The title bar that Edge draws around an app window takes this colour, so the window is one piece (the Tauri window has no such bar).
+const bar = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
+const paintBar = () => { bar.content = getComputedStyle(document.body).backgroundColor; };
+paintBar();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBar);
+new MutationObserver(paintBar).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });

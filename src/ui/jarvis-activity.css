@@ -1,0 +1,78 @@
+/* What JARVIS is using, around the sphere of Jarvis Mode (src/core/jarvis-activity.js places them and draws their lines). The words are on
+   the outer side of each disc, so they never lie on the ring. Over the canvas (z-index), so a line ends under the edge of its disc. */
+#jm-act { position: absolute; top: 50%; left: 50%; z-index: 1; width: 0; height: 0; pointer-events: none; --badge: calc(var(--disc) * 0.4); }
+.jm-sat { position: absolute; transition: opacity var(--dur) var(--ease-out); }
+@starting-style { .jm-sat { opacity: 0; } }
+.jm-sat[data-leaving] { opacity: 0; }
+
+/* the ground is the same in every state: what is going on is said by the edge, the line and the badge, never by a tint over a logo */
+.jm-sat-disc { position: absolute; width: var(--disc); height: var(--disc); box-sizing: border-box; translate: -50% -50%; display: grid; place-items: center; border: 1.5px solid var(--border-strong); border-radius: 50%; background: var(--surface-2); color: var(--text); transition: border-color var(--dur) var(--ease-out); }
+.jm-sat[data-state="running"] .jm-sat-disc { border-color: var(--accent); }
+.jm-sat[data-state="waiting"] .jm-sat-disc { border: 1.5px dashed var(--accent); }
+.jm-sat[data-state="failed"] .jm-sat-disc { border-color: var(--danger); }
+
+/* the sign: a line icon, a logo, or the globe with the site's own icon fading in over it. All in one cell, so nothing jumps */
+.jm-sat-sign { display: grid; place-items: center; }
+.jm-sat-sign > * { grid-area: 1 / 1; }
+.jm-sat-sign > .icon { --icon-size: calc(var(--disc) * 0.5); color: inherit; transition: opacity var(--dur) var(--ease-out); }
+.jm-sat-sign > :is(img, i) { width: calc(var(--disc) * var(--size, 0.54)); height: calc(var(--disc) * var(--size, 0.54)); } /* --size: logoSize in brands.js */
+.jm-sat-sign > img { object-fit: contain; }
+.jm-sat-sign > i { background: currentColor; mask: var(--logo) center / contain no-repeat; -webkit-mask: var(--logo) center / contain no-repeat; }
+.jm-sat-sign > .icon + img { opacity: 0; transition: opacity var(--dur) var(--ease-out); }
+@starting-style { .jm-sat[data-site] .jm-sat-sign > .icon + img { opacity: 0; } } /* a small picture is ready before it was ever drawn */
+.jm-sat[data-site] .jm-sat-sign > .icon { opacity: 0; }
+.jm-sat[data-site] .jm-sat-sign > img { opacity: 1; }
+.jm-sat-sign > .icon + img { box-sizing: border-box; padding: calc(var(--disc) * 0.045); color-scheme: light; }
+/* a site draws its icon for a light tab: on the dark ground it stands on a light tile, or a black one would be lost */
+.jm-sat-sign::before { content: ""; grid-area: 1 / 1; width: calc(var(--disc) * 0.54); height: calc(var(--disc) * 0.54); border-radius: calc(var(--disc) * 0.1); background: light-dark(transparent, var(--text)); opacity: 0; transition: opacity var(--dur) var(--ease-out); }
+.jm-sat[data-site] .jm-sat-sign::before { opacity: 1; }
+
+/* how it went, on the shoulder of the disc: a filled badge, set off by a rim in the page's colour */
+.jm-sat-mark { position: absolute; right: calc(var(--badge) * -0.3); bottom: calc(var(--badge) * -0.3); width: var(--badge); height: var(--badge); box-sizing: content-box; display: grid; place-items: center; border: 2px solid var(--bg); border-radius: 50%; background: var(--accent); background-clip: padding-box; color: var(--on-accent); font: 600 calc(var(--badge) * 0.72)/1 var(--sans); }
+.jm-sat-mark.icon { --icon-size: calc(var(--badge) * 0.72); --icon-stroke: 3; }
+.jm-sat-mark .ic-check path { animation-duration: var(--dur); }
+.jm-sat[data-state="running"] .jm-sat-mark { display: none; }
+.jm-sat[data-state="failed"] .jm-sat-mark { background-color: var(--danger); color: var(--on-danger); }
+
+.jm-sat-text { position: absolute; left: calc(var(--disc) / 2 + var(--s-3)); top: 0; translate: 0 -50%; display: grid; width: max-content; grid-template-columns: minmax(0, auto); max-width: min(var(--words, 280px), calc(50cqw - var(--orbit) - var(--disc) / 2 - var(--s-5))); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); color: var(--text-3); }
+.jm-sat[data-left] .jm-sat-text { left: auto; right: calc(var(--disc) / 2 + var(--s-3)); text-align: right; }
+.jm-sat-name { display: flex; min-width: 0; }
+.jm-sat[data-left] .jm-sat-name { justify-content: flex-end; }
+:is(.jm-sat-name b, .jm-sat-note) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jm-sat-name b { font-weight: 400; color: var(--text); }
+.jm-sat-name i:not(:empty) { margin-left: var(--s-1); }
+.jm-sat-name i { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
+.jm-sat[data-state="ok"] .jm-sat-name b { color: var(--text-2); }
+.jm-sat[data-state="ok"] .jm-sat-note { display: none; }
+
+/* the ring's ticks step back where a line crosses them */
+.jm-ring line { transition: opacity var(--dur) var(--ease-out); }
+.jm-ring line[data-under] { opacity: 0; }
+
+/* the steps of a long job, over the ring */
+#jm-job { position: absolute; left: 50%; bottom: calc(50% + var(--ring) + var(--s-5)); translate: -50% 0; margin: 0; display: grid; max-width: calc(var(--ring) * 1.3); text-align: center; font: 400 var(--fs-3)/var(--lh-sm) var(--sans); color: var(--text-3); pointer-events: none; }
+#jm-job[hidden] { display: none; }
+#jm-job b { font-weight: 400; color: var(--text); }
+#jm-job span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* what he is doing now, under the ring: small and muted, with a band of brightness passing through the letters, which runs only while he works */
+#jm-status { position: absolute; left: 50%; top: calc(50% + var(--jm-ring) / 2 + var(--jm-gap) - var(--jm-row) - var(--s-2)); translate: -50% 0; margin: 0; max-width: min(calc(40 * var(--jm-words)), calc(100% - 2 * var(--jm-side))); font: 400 var(--fs-3)/var(--jm-row) var(--sans); color: var(--text-3); opacity: 0; transition: opacity var(--dur) var(--ease-out); pointer-events: none; }
+#page-jarvis[data-working] > #jm-status { opacity: 1; }
+#jm-status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #page-jarvis[data-working] > #jm-status span { color: transparent; background: linear-gradient(100deg, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%) 100% 0 / 300% 100%; background-clip: text; -webkit-background-clip: text; animation: jm-band 2.2s linear infinite; }
+}
+@keyframes jm-band { to { background-position: 0 0; } }
+/* below 900 px there is no line to spare between the ring and the caption: the status takes the first of the caption's two while he works */
+@container (max-height: 899px) {
+  #jm-status { top: calc(50% + var(--jm-ring) / 2 + var(--jm-gap) + (var(--jm-line) - var(--jm-row)) / 2); }
+  #page-jarvis[data-working] > #jm-caption { top: calc(50% + var(--jm-ring) / 2 + var(--jm-gap) + var(--jm-line)); height: var(--jm-line); }
+  #page-jarvis[data-working] > #jm-caption:not([data-more]) span { -webkit-line-clamp: 1; }
+}
+
+/* a very low window: names only */
+@container (max-height: 480px) { .jm-sat-note, #jm-job span { display: none; } }
+/* the words grow with the sphere and the discs */
+@container (min-height: 960px) { .jm-sat-text, #jm-job, #jm-status { --words: 320px; font-size: var(--fs-4); } }
+@container (min-height: 1200px) { .jm-sat-text, #jm-job { --words: 400px; line-height: var(--lh-md); } .jm-sat-text, #jm-job, #jm-status { font-size: var(--fs-5); } }
+@media (forced-colors: active) { .jm-sat-sign > i { forced-color-adjust: none; background: CanvasText; } .jm-sat-mark { border-color: CanvasText; } }

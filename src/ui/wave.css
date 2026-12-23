@@ -1,0 +1,11 @@
+/* Page-switch wave (src/core/wave-transition.js). The old view is a layer of the browser's view transition, "jw-old": the group slides down
+   under the wave-shaped mask, the picture in it moves up by as much and so stands still. "jw-line" is the line. Only transform and opacity animate. */
+::view-transition { pointer-events: none; }
+::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+::view-transition-group(jw-old) { width: 100%; height: var(--jw-h, 100%); transform: none; overflow: clip; mask: var(--jw-mask, none) 0 0 / 100% 100% no-repeat; }
+::view-transition-old(jw-old), ::view-transition-new(jw-old) { width: 100%; height: auto; }
+::view-transition-group(jw-line) { z-index: 1; }
+.jw-overlay { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.jw-line { position: absolute; left: 0; top: 0; view-transition-name: jw-line; }
+body[data-sweeping="out"] #page-jarvis { display: block; pointer-events: none; } /* left, and still there under the wave */
+@media print { .jw-overlay { display: none; } }

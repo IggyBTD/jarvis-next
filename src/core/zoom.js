@@ -18,4 +18,7 @@ async function apply() {
 export const zoomBy = (dir) => { level += dir * STEP; apply(); };
 export const zoomReset = () => { level = 1; apply(); };
 export const getZoom = () => level;
+// The CSS zoom of the page (1 in the desktop app). getBoundingClientRect, clientX and innerWidth are pixels of the window; what is written
+// into a style is multiplied by the zoom. So anything placed by such a number is divided by this first.
+export const pageZoom = () => document.documentElement.currentCSSZoom ?? (Number(document.documentElement.style.zoom) || 1);
 if (level !== 1) apply();

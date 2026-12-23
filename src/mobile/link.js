@@ -9,6 +9,8 @@ import { DEFAULT_EFFORT, EFFORTS } from '../../shared/effort.js';
 const KEY = 'jarvis.phone';
 const CONV_KEY = 'jarvis.phone.conv';
 const EFFORT_KEY = 'jarvis.phone.effort';
+const NEW_KEY = 'jarvis.phone.new'; // the id of the new chat nothing has been sent in yet: New chat goes back to it, and to its draft
+const DRAFTS_KEY = 'jarvis.phone.drafts';
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: lasts until the app closes */ } },
@@ -29,13 +31,27 @@ export async function pair(code, name = 'iPhone') {
   store.set(KEY, JSON.stringify({ token }));
   return { ok: true };
 }
-export function forget() { store.del(KEY); store.del(CONV_KEY); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
+export function forget() { store.del(KEY); store.del(CONV_KEY); store.del(NEW_KEY); store.del(DRAFTS_KEY); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
 
 const newId = () => `p-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
-let convId = store.get(CONV_KEY) || newId();
+const firstId = () => { const id = newId(); store.set(CONV_KEY, id); store.set(NEW_KEY, id); return id; }; // saved at once, so a reload opens the same chat
+let convId = store.get(CONV_KEY) || firstId();
 export const getConvId = () => convId;
 export const getEffort = () => { const e = store.get(EFFORT_KEY); return EFFORTS.includes(e) ? e : DEFAULT_EFFORT; };
+const THINK_KEY = 'jarvis.phone.think'; // the Thinking toggle, as on the desktop (src/core/effort-ui.js): Low never thinks, turning it on there goes to Medium
+export const getThinking = () => store.get(THINK_KEY) !== '0' && getEffort() !== 'low';
+export const setThinking = (on) => { store.set(THINK_KEY, on ? '1' : '0'); if (on && getEffort() === 'low') setEffort(DEFAULT_EFFORT); };
 export const setEffort = (e) => { if (EFFORTS.includes(e)) store.set(EFFORT_KEY, e); emit({ type: 'effort' }); };
+
+// Unsent text, per chat: { convId: [text, when] }. Empty ones are dropped, and so is anything older than a month or past the newest 50.
+const drafts = () => { try { return JSON.parse(store.get(DRAFTS_KEY)) ?? {}; } catch { return {}; } };
+export const getDraft = (id) => drafts()[id]?.[0] ?? '';
+export function setDraft(id, text) {
+  const all = drafts();
+  if (text.trim()) all[id] = [text, Date.now()]; else delete all[id];
+  const kept = Object.entries(all).filter(([, d]) => Date.now() - d[1] < 30 * 86_400_000).sort((a, b) => b[1][1] - a[1][1]).slice(0, 50);
+  if (kept.length) store.set(DRAFTS_KEY, JSON.stringify(Object.fromEntries(kept))); else store.del(DRAFTS_KEY);
+}
 
 // 'connecting' | 'online' | 'offline' | 'refused' (the server said no: wrong token) | 'off' (no token)
 export const state = {
@@ -144,7 +160,7 @@ function handle(m) {
     case 'agent.status': state.agentTasks = [...state.agentTasks.filter((t) => t.taskId !== m.taskId), m]; emit({ type: 'agent.status', task: m }); return;
     case 'agent.step': emit(m); return;
     case 'chat.title': if (m.convId === convId) { state.conv.title = m.title; emit({ type: 'title', title: m.title }); } return;
-    case 'chat.delta': case 'chat.reasoning': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result': case 'chat.note':
+    case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result': case 'chat.note':
       if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
       return;
     case 'error': emit({ type: 'server-error', reason: m.reason }); return;
@@ -155,7 +171,8 @@ function handle(m) {
 // ---- what you do ------------------------------------------------------------------------------------------------------------------
 export function sendChat(text, { code = false } = {}) {
   if (!isOnline()) return { ok: false, reason: state.status === 'connecting' ? 'Still connecting.' : 'Not connected to the PC. Nothing was sent.' };
-  send({ type: 'chat.send', convId, text, effort: getEffort(), ...(code ? { code: true } : {}) });
+  send({ type: 'chat.send', convId, text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}) });
+  if (store.get(NEW_KEY) === convId) store.del(NEW_KEY);
   return { ok: true };
 }
 export const abort = () => send({ type: 'chat.abort', convId });
@@ -173,7 +190,8 @@ export const setMode = (mode, pin = '') => send({ type: 'mode.set', mode, ...(pi
 export const patchChat = (id, patch) => api(`/conversations/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 export const getChat = (id) => api(`/conversations/${id}`);
 export function newChat() {
-  convId = newId();
+  convId = store.get(NEW_KEY) || newId();
+  store.set(NEW_KEY, convId);
   store.set(CONV_KEY, convId);
   state.conv = { id: convId, title: '', messages: [], streaming: null };
   emit({ type: 'conversation' });
@@ -190,7 +208,7 @@ export const listChats = async () => (await api('/conversations')).conversations
 // projects live on the server (the desktop keeps them there too), so the phone lists the same ones
 export const listProjects = async () => (await api('/projects')).projects ?? [];
 export const saveProjects = (projects) => api('/projects', { method: 'PUT', body: JSON.stringify({ projects }) });
-export const deleteChat = (id) => api(`/conversations/${id}`, { method: 'DELETE' });
+export const deleteChat = async (id) => { await api(`/conversations/${id}`, { method: 'DELETE' }); setDraft(id, ''); };
 
 // iOS suspends sockets in the background: come back to a live link.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && wanted && !ws) { attempts = 0; connect(); } });

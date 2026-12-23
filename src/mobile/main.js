@@ -9,7 +9,7 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { mountLogos } from '../core/node-mesh.js';
 import { prettyModelName } from '../core/model-name.js';
-import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, patchChat, getConvId } from './link.js';
+import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, patchChat, getConvId, getDraft, setDraft } from './link.js';
 import * as chat from './chat.js';
 import { openChats, openSettings, openApproval, openAttach, openModels } from './panels.js';
 import { sheetOpen } from './sheets.js';
@@ -85,7 +85,9 @@ function refreshSend() {
   setIcon(send.querySelector('.icon'), busy ? 'stop' : 'send');
 }
 chat.onBusyChange(refreshSend);
-input.addEventListener('input', () => { grow(); refreshSend(); });
+const keepDraft = () => setDraft(getConvId(), input.value);
+function showDraft() { input.value = getDraft(getConvId()); grow(); refreshSend(); } // the field holds the open chat's unsent text
+input.addEventListener('input', () => { keepDraft(); grow(); refreshSend(); });
 // the button does not take focus, so sending does not close the keyboard
 // None of them takes focus, so the keyboard stays and the layout does not move before the tap lands. iOS ignores preventDefault on pointerdown for focus
 // (the field blurs, the model pill vanishes and the tap hits whatever is under it), so mousedown is stopped too and the layout is held until the tap ends.
@@ -119,6 +121,7 @@ function submitMessage() {
   chat.beginTurn();
   chat.afterSend();
   input.value = '';
+  keepDraft(); // sent: no draft left
   grow();
   refreshSend();
   renderBar();
@@ -184,9 +187,10 @@ onLink((e) => {
       refreshSend();
       break;
     case 'resume': chat.onResume(e.text); refreshSend(); break;
-    case 'conversation': chat.clearConversation(); renderBar(); refreshSend(); break;
+    case 'conversation': chat.clearConversation(); renderBar(); showDraft(); break;
     case 'chat.reasoning': chat.onReasoning(e.text); break;
     case 'chat.delta': chat.onDelta(e.text); break;
+    case 'chat.phase': chat.onPhase(e); break;
     case 'tool.call': chat.onToolCall(e); break;
     case 'tool.result': chat.onToolResult(e); break;
     case 'chat.note': chat.onNote(e); break;
@@ -238,7 +242,7 @@ function setPage(next) {
   for (const p of ['projects', 'code', 'artifacts']) $(`m-p-${p}`).hidden = p !== next;
   for (const b of document.querySelectorAll('#m-tabs [data-tab]')) { if (b.dataset.tab === next) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   renderBarRight(next);
-  if (back) { if (chatPos.atEnd) chat.afterSend(); else sc.scrollTop = chatPos.top; }
+  if (back) { grow(); if (chatPos.atEnd) chat.afterSend(); else sc.scrollTop = chatPos.top; }
   if (next !== 'chat') showPage(next);
   renderBar();
 }
@@ -252,7 +256,7 @@ initDrawer({ onOpen: goChat, onNew: () => startChat(), onSettings: () => { if (!
 let pendingProject = null; // a "New chat in this project": filed as soon as the server has the chat
 initPages({ openChat: goChat, newSession: () => startChat({ code: true }), newChatIn: (p) => { startChat(); pendingProject = p.id; } });
 $('m-menu').addEventListener('click', () => { if (!sheetOpen()) { if (drawerOpen()) closeDrawer(); else openDrawer(); } });
-$('m-plus').addEventListener('click', () => { if (sheetOpen()) return; input.blur(); openAttach({ onText: (t) => { input.value = (input.value ? input.value + '\n\n' : '') + t; grow(); refreshSend(); input.focus(); }, onSettings: () => openSettings(), toast }); });
+$('m-plus').addEventListener('click', () => { if (sheetOpen()) return; input.blur(); const into = getConvId(); openAttach({ onText: (t) => { if (getConvId() !== into) return; input.value = (input.value ? input.value + '\n\n' : '') + t; keepDraft(); grow(); refreshSend(); input.focus(); }, onSettings: () => openSettings(), toast }); });
 $('m-title').addEventListener('click', () => { if (!sheetOpen()) openSettings(); });
 renderBarRight('chat');
 
@@ -288,5 +292,5 @@ if (!hasToken()) {
   renderStatus();
   connect();
 }
-refreshSend();
+showDraft();
 

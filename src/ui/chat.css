@@ -1,18 +1,23 @@
 /* Chat column: one flex column with one gap, so spacing cannot compound. 24 between the user's message
-   and the answer, 32 between one exchange and the next (the user line adds 8 on top of the 24 gap). */
+   and the answer; between one exchange and the next the reply's own row (28) comes on top of the 24. */
 #chat-host { flex: 1; min-height: 0; display: flex; }
 #chat-stack { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 #chat-output { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: var(--s-5); padding: var(--pane-gutter) max(var(--chat-gutter), calc((100% - var(--measure)) / 2)) var(--s-8); user-select: text; }
 
 .chat-line { max-width: 100%; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 96px; overflow-clip-margin: var(--s-5); position: relative; }
+#chat-output > * { flex-shrink: 0; } /* the pane scrolls: lines never give up height. Off-screen ones (content-visibility) collapsed to nothing in a long chat */
+/* a new line lands instead of popping in: it fades in and rises 4 px (200 ms, ease-out). The line is never moved or rebuilt, so this plays once */
+#chat-output > .chat-line { animation: line-in var(--dur) var(--ease-out) backwards; }
+@keyframes line-in { from { opacity: 0; transform: translateY(var(--s-1)); } }
+@media (prefers-reduced-motion: reduce) { #chat-output > .chat-line { animation: none; } }
 .chat-line .chat-text { white-space: pre-wrap; }
 .chat-line .chat-text:has(> .md), .chat-line .chat-text:has(> .artifact-card) { white-space: normal; }
 
 /* the user's message: a bubble that hugs its text, time and edit under it */
-.chat-line.user { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); }
-.chat-line.user:not(:first-child) { padding-top: var(--s-2); }
+.chat-line.user { align-self: flex-end; min-width: min(80%, calc(var(--s-8) * 3)); /* room for the row under a short message */ max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); }
+.chat-line.user:not(:first-child, .chat-line.assistant + *) { padding-top: var(--s-2); } /* a reply brings its row */
 .chat-line.user .chat-text { width: fit-content; max-width: 100%; padding: var(--s-2) var(--s-4); background: var(--surface-4); border-radius: var(--r-lg); font: 400 var(--fs-5)/var(--lh-md) var(--sans); }
-.chat-line.user .chat-attach { text-align: right; }
+.chat-line.user .chat-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
 
 /* the assistant: prose in the serif, no bubble */
 .chat-line.assistant { align-self: stretch; font: 400 var(--fs-5)/var(--lh-prose) var(--serif); }
@@ -28,21 +33,25 @@
 .chat-line.btw { padding: var(--s-3) var(--s-5) var(--s-3) var(--s-4); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); }
 .btw-q { font-size: var(--fs-2); line-height: var(--lh-xs); font-weight: 600; color: var(--accent); margin-bottom: var(--s-1); }
 .btw-a { white-space: pre-wrap; color: var(--text-2); }
-.btw-x { position: absolute; top: var(--s-1); right: var(--s-1); opacity: 1; }
+.btw-x { position: absolute; top: var(--s-1); right: var(--s-1); }
 
-/* what the reply cost the local model: tokens per second, tokens, time to the first token, total time */
-.chat-stats { margin-top: var(--s-2); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); }
-
-/* the time lives in the gap under the message, so showing it never moves anything */
-.chat-meta { position: absolute; top: calc(100% + var(--s-1)); left: 0; white-space: nowrap; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.chat-line.user .chat-meta { left: auto; right: 0; }
-/* the stamp rests under the newest reply at the left edge: the time starts after it and centres on it, so the two never overlap */
-.chat-line.assistant:has(> .orb) .chat-meta { left: calc(var(--s-5) + var(--s-2)); line-height: var(--s-5); }
-.chat-line:hover .chat-meta, .chat-line:focus-within .chat-meta { opacity: 1; }
-.chat-attach { display: block; font-size: var(--fs-2); line-height: var(--lh-xs); color: var(--text-3); }
-.chat-edit { height: var(--h-sm); padding: 0 var(--s-2); background: none; border: 1px solid var(--border-strong); border-radius: var(--r-sm); color: var(--text-3); font-size: var(--fs-2); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.chat-line:hover .chat-edit, .chat-edit:focus-visible { opacity: 1; }
-.chat-edit:hover { color: var(--text); }
+/* the row under a message: small icons, then the time, the computer and the speed in quiet text, all on one line. The newest reply (the one
+   the logo rests at) shows it; the others on hover or when something in the line has the focus. Its room is always kept, so nothing moves. */
+.chat-meta { display: flex; align-items: center; gap: 2px; /* optical: the buttons bring their own 6 px of air */ min-height: var(--h-sm); margin: var(--s-1) 0 0 -6px; /* optical: the first icon starts on the text's edge */ color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--sans); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.chat-line:is(:hover, :focus-within, :has(> .orb)) > .chat-meta { opacity: 1; }
+/* under your own message, and under words the model wrote before it went on with a step, the row lies in the gap to the next line */
+.chat-line.user > .chat-meta, .chat-line.assistant:has(+ .chat-line:is(.steps, .tool, .assistant)) > .chat-meta:not(:has([aria-expanded="true"])) { position: absolute; top: 100%; min-height: var(--s-5); margin-top: 0; }
+.chat-line.user > .chat-meta { right: -6px; width: max-content; margin: 0; }
+.row-btn, .chat-facts { flex: none; height: var(--h-sm); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.row-btn { display: grid; place-items: center; width: var(--h-sm); padding: 0; }
+.chat-facts { position: relative; padding: 0 6px; font: inherit; text-align: left; } /* optical: room to click around small text */
+span.chat-facts { display: flex; align-items: center; }
+:is(.row-btn, button.chat-facts):hover { background: var(--surface-3); color: var(--text); }
+:is(.row-btn, .chat-facts, .copy-btn):focus-visible { outline-offset: -2px; } /* a line clips what is drawn outside it */
+.chat-line.user > .chat-meta :is(.row-btn, .chat-facts), .chat-line.assistant:has(+ .chat-line:is(.steps, .tool, .assistant)) > .chat-meta:not(:has([aria-expanded="true"])) :is(.row-btn, .chat-facts) { height: var(--s-5); }
+/* all the numbers of a reply (tokens, time to the first token, total time, tool calls): read aloud and in the tooltip, shown in place when opened */
+.chat-facts[aria-expanded="true"] { flex: 0 1 auto; height: auto; min-height: var(--h-sm); }
+.chat-facts[aria-expanded="false"] > .chat-stats, .copy-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* the model's reasoning, as Claude shows it: a quiet "Thinking" row with a chevron above the reply, folded; a click opens the whole text.
    The chevron turns over (transform, 150 ms, ease-out) and does not move with reduced motion. */
@@ -52,14 +61,12 @@
 .thought summary::-webkit-details-marker { display: none; }
 .thought summary:hover { color: var(--text-2); }
 .thought summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.thought .t-chev { flex: none; transition: transform var(--dur-fast) var(--ease-out); }
-.thought[open] .t-chev { transform: rotate(180deg); }
+.thought .t-chev { flex: none; order: 1; transform: rotate(-90deg); transition: transform var(--dur-fast) var(--ease-out); }
+.thought[open] .t-chev { transform: none; }
 .thought-body { margin: var(--s-2) 0 var(--s-2) var(--s-2); padding-left: var(--s-4); border-left: 2px solid var(--border); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.thought-line + .chat-line.pending .think-label { display: none; } /* the row above already says Thinking: the orb stands alone */
 @media (prefers-reduced-motion: reduce) { .thought .t-chev { transition: none; } }
 
 /* ---- the logo: the node mesh as a still picture (node-mesh.js mountLogos); the same mesh moves as the loading icon and rests under the newest reply ---- */
-@keyframes core-breathe { 0%, 100% { transform: scale(0.8); } 50% { transform: scale(1); } }
 @keyframes ring-out { 0% { transform: scale(0.55); opacity: 0.7; } 100% { transform: scale(1.35); opacity: 0; } }
 .chat-line.pending .chat-text { position: relative; display: inline-flex; align-items: center; gap: var(--s-3); height: var(--lh-md); color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
 
@@ -69,56 +76,15 @@
 .chat-line.pending { display: flex; align-items: center; gap: var(--s-3); }
 .chat-line.pending > .orb { order: -1; }
 .chat-line.pending .think-label { display: block; }
-.chat-line.assistant:not(.pending) > .orb { --orb-size: var(--s-5); position: absolute; top: 100%; left: 0; margin-top: var(--s-1); }
+.chat-line.assistant:not(.pending) > .think-label { display: block; margin-top: var(--s-2); color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); } /* a tool call being written under text already on screen */
+.chat-line.assistant:not(.pending) > .orb { --orb-size: var(--s-5); position: absolute; top: 100%; left: 0; margin-top: 6px; } /* optical: centred on the 28 px row that comes under the reply, so it stays put when the row appears */
+.chat-line.assistant:has(> .chat-meta) > .orb { top: auto; bottom: 2px; }
+.chat-line.assistant:has(> .orb) > .chat-meta { padding-left: calc(var(--s-5) + var(--s-2)); }
 .chat-line.assistant:not(.pending):has(> .orb) { content-visibility: visible; }
 
-/* ---- the steps row: every tool call of one stretch lives in ONE quiet row (the current step while it runs, "Ran 3 steps" after), which opens to the list ---- */
-.chat-line.steps { align-self: stretch; content-visibility: visible; }
-.chat-line.steps .chat-text { white-space: normal; }
-.steps-box { color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
-.steps-head { display: flex; align-items: center; gap: var(--s-2); height: var(--lh-md); list-style: none; cursor: pointer; user-select: none; }
-.steps-head::-webkit-details-marker { display: none; }
-.steps-head:hover, .steps-head:focus-visible { color: var(--text-2); }
-.steps-lead { display: grid; place-items: center; flex: none; width: var(--icon-lg); height: var(--icon-lg); }
-.steps-lead .icon svg { width: var(--icon-sm); height: var(--icon-sm); }
-.steps-lead .orb { --orb-size: var(--s-5); }
-.steps-lead .icon { display: none; } /* no check mark: the header is plain text, and the logo shows only while a step runs */
-.steps:not(.live) .steps-lead { display: none; }
-.steps-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps.bad .steps-label { color: var(--danger); }
-.steps-count { flex: none; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); }
-.steps-head > .icon { flex: none; transition: rotate var(--dur-fast) var(--ease-out); }
-.steps-box[open] > .steps-head > .icon { rotate: 90deg; }
-.steps-list { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-4); border-left: 1px solid var(--border); list-style: none; }
-/* the header is the whole story ("Searched your email, read 2 emails"); opened, each step is one short quiet line, and its details (where, how long, request, answer) open under it */
-.step-line { display: flex; align-items: baseline; gap: var(--s-2); list-style: none; cursor: pointer; color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
-.step-line::-webkit-details-marker { display: none; }
-.step.plain > .step-line { cursor: default; }
-.step-line:hover, .step-line:focus-visible { color: var(--text-2); }
-.step-name { min-width: 0; overflow-wrap: anywhere; }
-.step-flag { flex: none; color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--sans); }
-.step-flag:empty { display: none; }
-li[data-state="running"] > .step > .step-line { color: var(--accent); }
-li[data-state="failed"] > .step > .step-line, li[data-state="denied"] > .step > .step-line, li[data-state="failed"] .step-flag, li[data-state="denied"] .step-flag { color: var(--danger); }
-li[data-state="queued"] > .step > .step-line, li[data-state="queued"] .step-flag { color: var(--warm); }
-.step-body { display: grid; gap: var(--s-2); margin: var(--s-1) 0 var(--s-2) var(--s-3); }
-.step-facts { color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--sans); overflow-wrap: anywhere; }
-.step-facts:empty { display: none; }
-.step-body pre { margin: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text-2); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(var(--s-8) * 3); overflow: auto; }
-.step-body pre:empty { display: none; }
-.step-body .step-label { display: block; color: var(--text-3); }
-.step-body .hljs-attr { color: var(--syn-key); }
-.step-body .hljs-string { color: var(--syn-string); }
-.step-body .hljs-number { color: var(--syn-number); }
-.step-body .hljs-literal { color: var(--syn-literal); }
-.step.plain > .step-body { display: none; }
-/* what the coding agent did inside a task: plain lines under its step */
-.step-sub { margin: 0 0 var(--s-1) var(--s-3); padding: 0; list-style: none; }
-.step-sub:empty { display: none; }
-.step-sub li { color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); }
-.step-sub li[data-state="running"] { color: var(--accent); }
-.step-sub li[data-state="failed"] { color: var(--danger); }
-.sub-text { min-width: 0; overflow-wrap: anywhere; }
+/* the task card and the run row of a long task are in run.css */
+.chat-line:is(.steps, .tasks) { align-self: stretch; content-visibility: visible; }
+.chat-line[hidden] { display: none; }
 
 /* ---- empty state: the greeting and the input card sit together in the middle of the pane, the way Claude's new chat does ------- */
 #chat-stack:not(:has(.chat-line)) { justify-content: center; padding-bottom: var(--s-6); overflow-y: auto; }
@@ -147,37 +113,42 @@ li[data-state="queued"] > .step > .step-line, li[data-state="queued"] .step-flag
 .artifact-card.busy .ac-state { color: var(--text-3); font-weight: 400; }
 .artifact-card.is-open { background: var(--accent-wash); border-color: var(--border-strong); cursor: default; }
 .artifact-card.is-open .ac-state { color: var(--text-3); font-weight: 400; }
-.ac-source { display: none; }
-body[data-page="code"] .ac-source { display: block; margin-bottom: var(--s-4); }
+.code-box.ac-source { display: none; }
+body[data-page="code"] .code-box.ac-source { display: grid; }
 
 /* ---- markdown ---------------------------------------------------------------------------------------- */
 .md { white-space: normal; }
 .md > :first-child { margin-top: 0; }
-.md > :last-child { margin-bottom: 0; }
-.md p { margin: 0 0 var(--s-4); }
-.md h1, .md h2, .md h3, .md h4 { margin: var(--s-5) 0 var(--s-2); font-family: var(--serif); font-weight: 600; line-height: var(--lh-lg); }
-.md h1 { font-size: var(--fs-6); } .md h2 { font-size: var(--fs-6); } .md h3 { font-size: var(--fs-5); } .md h4 { font-size: var(--fs-5); }
-.md ul, .md ol { margin: 0 0 var(--s-4); padding-left: var(--s-5); }
+.md > :last-child, .md :is(blockquote, li, td, th) > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 var(--s-3); }
+.md h1, .md h2, .md h3, .md h4 { margin: var(--s-5) 0 var(--s-2); font-family: var(--serif); font-size: var(--fs-6); font-weight: 600; line-height: var(--lh-lg); }
+.md h3, .md h4 { margin: var(--s-4) 0 var(--s-1); font-size: var(--fs-5); line-height: var(--lh-md); }
+.md ul, .md ol { margin: 0 0 var(--s-3); padding-left: var(--s-5); }
 .md li { margin: var(--s-1) 0; padding-left: var(--s-1); }
 .md li > p { margin: 0; }
 .md li > ul, .md li > ol { margin: var(--s-1) 0 0; }
 .md li::marker { color: var(--text-3); }
 .md a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; /* optical: underline offset */ cursor: default; }
-.md blockquote { margin: 0 0 var(--s-4); padding: var(--s-2) var(--s-4); background: var(--surface-1); border-radius: var(--r-md); color: var(--text-2); }
-.md hr { border: none; border-top: 1px solid var(--border); margin: var(--s-5) 0; }
+.md blockquote { margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-4); background: var(--surface-1); border-radius: var(--r-md); color: var(--text-2); }
+.md hr { border: none; border-top: 1px solid var(--border); margin: var(--s-4) 0; }
 .md code { font-family: var(--mono); font-size: 0.88em; padding: 0 var(--s-1); background: var(--surface-4); border-radius: var(--r-sm); }
-.md pre { margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); overflow-x: auto; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); }
+.md pre { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-4); overflow-x: auto; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); }
 .md pre code { padding: 0; background: none; font-size: var(--fs-3); line-height: var(--lh-sm); white-space: pre; }
-.md table { border-collapse: collapse; margin: 0 0 var(--s-4); font-size: var(--fs-4); line-height: var(--lh-sm); display: block; overflow-x: auto; }
+.md table { border-collapse: collapse; margin: 0 0 var(--s-3); font-size: var(--fs-4); line-height: var(--lh-sm); display: block; overflow-x: auto; }
 .md th, .md td { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); text-align: left; }
 .md th { font-weight: 600; border-bottom-color: var(--border-strong); }
-.md .katex-display { margin: var(--s-4) 0; overflow-x: auto; overflow-y: hidden; }
-.code-box { margin: 0 0 var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface-1); }
-.code-head { display: flex; justify-content: space-between; align-items: center; height: var(--h-md); padding: 0 var(--s-4); border-bottom: 1px solid var(--border); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); }
-.code-box pre, .md .code-box pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: var(--s-3) var(--s-4); overflow-x: auto; }
+.md .katex-display { margin: var(--s-3) 0; overflow-x: auto; overflow-y: hidden; }
+/* a code box starts with the code. The language and Copy have a column of their own on the right, so they never lie over a line of it */
+.code-box { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface-1); }
+.code-head { grid-area: 1 / 2; align-self: start; display: flex; align-items: center; gap: var(--s-1); height: var(--h-sm); margin: var(--s-2) var(--s-2) 0 0; font: 400 var(--fs-2)/var(--lh-xs) var(--sans); color: var(--text-3); }
+.code-lang { margin-left: var(--s-2); } /* air between a long line and the word */
+.code-lang[data-lang=""] { display: none; }
+@container (max-width: 400px) { .code-lang { display: none; } } /* a narrow box keeps its width for the code */
+.code-box pre, .md .code-box pre { grid-area: 1 / 1; margin: 0; line-height: var(--lh-sm); border: 0; border-radius: 0; background: transparent; padding: var(--s-3) var(--s-4); overflow-x: auto; }
 .code-box code { font-family: var(--mono); font-size: var(--fs-3); line-height: var(--lh-sm); white-space: pre; background: none; padding: 0; }
-.copy-btn { background: none; border: 0; color: var(--text-3); font: inherit; }
-.copy-btn:hover { color: var(--text); }
+.code-box pre:focus-visible { outline-offset: -2px; }
+.copy-btn { position: relative; display: grid; place-items: center; width: var(--h-sm); height: var(--h-sm); padding: 0; background: none; border: 0; border-radius: var(--r-sm); color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.copy-btn:hover { background: var(--surface-3); color: var(--text); }
 .hljs-comment, .hljs-quote { color: var(--text-3); font-style: italic; }
 .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in { color: var(--accent); }
 .hljs-string, .hljs-regexp, .hljs-attr { color: var(--text-2); }
@@ -191,7 +162,12 @@ body[data-page="code"] .ac-source { display: block; margin-bottom: var(--s-4); }
 /* ---- agent action cards, diffs, approvals ---------------------------------------------------------- */
 .tool-card { margin: var(--s-1) 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); color: var(--text-2); overflow: hidden; }
 .tool-card.bad { border-color: var(--danger); }
-.tool-card.approval { border-color: var(--warm); background: var(--warm-wash); }
+.tool-card.approval { border-color: var(--warm); background: var(--warm-wash); transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out); } /* an answer settles the colour */
+/* what is asked is read whole: the command or path wraps (up to five lines, then scrolls in place) instead of being cut */
+.tool-card.approval > .tc-head { align-items: baseline; padding-top: var(--s-1); padding-bottom: var(--s-1); }
+.tool-card.approval .tc-title { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; max-height: calc(5 * var(--lh-sm)); overflow: auto; }
+.tool-card.approval .tc-output { max-height: min(260px, 30dvh); } /* the whole card, buttons included, fits a 600 px window */
+.tc-choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-2); }
 .tool-card.approval.approved { border-color: var(--ok); background: var(--surface-1); }
 .tool-card.approval.denied { border-color: var(--danger); background: var(--surface-1); }
 .tool-card.undone { opacity: 0.6; }
@@ -221,6 +197,7 @@ div.tc-head { cursor: default; }
 .tc-note { font-size: var(--fs-2); line-height: var(--lh-xs); color: var(--text-3); padding: 0 var(--s-3); }
 .tc-bar .tc-note { padding: 0; }
 .tc-rule { margin-left: auto; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
+@media (prefers-reduced-motion: reduce) { .tool-card.approval { transition: none; } }
 
 /* maths inside names and messages sits at the size of the text around it */
 .inline-math .katex { font-size: 1em; }

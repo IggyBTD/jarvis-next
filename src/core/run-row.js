@@ -1,0 +1,258 @@
+// How a long task looks while JARVIS works, on the desktop and the phone (styles: src/ui/run.css):
+//   the task card   the checklist the model keeps (set_tasks): done, doing, still to do. One card per turn, updated where it stands.
+//   the run row     one line for everything it does ("Reading report.pdf  7s"), folded. Opened, it lists the steps and the thoughts between
+//                   them in one box, and a step opens to what was asked and what came back.
+// The rows say each state in words; there are no marks in front of them.
+import { describeCall, summarizeKinds, phaseText } from '../../shared/steps.js';
+import { parseTasks, cleanTitle } from '../../shared/tasks.js';
+import { hydrateIcons } from '../icons/index.js';
+import { codeHead, highlightCode } from './markdown.js';
+
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STATE_WORD = { running: '', ok: '', failed: 'failed', queued: 'waiting for your approval', denied: 'not approved', stopped: 'stopped' };
+const secs = (ms) => (ms == null ? '' : ms < 950 ? `${Math.max(1, Math.round(ms))} ms` : `${(ms / 1000).toFixed(ms < 9500 ? 1 : 0)} s`);
+const clockTime = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
+
+// "Read volume": the verb stays quiet, what it is about stands out.
+function say(node, text, quiet = false) {
+  const at = quiet ? -1 : text.indexOf(' ');
+  if (node._said === text) return;
+  node._said = text;
+  node.replaceChildren(...(at < 0 ? [el('span', 'step-verb', text)] : [el('span', 'step-verb', text.slice(0, at)), el('span', 'step-what', text.slice(at))]));
+}
+
+// ---- the task card ------------------------------------------------------------------------------------------------------------------------
+const MARK_WORD = { done: 'Done', doing: 'Doing now', todo: 'To do' };
+export const isTaskCall = (name) => name === 'set_tasks';
+// Fills `host` and returns { update(args), settle() }. update takes the arguments of a set_tasks call; what cannot be read is left out.
+export function createTaskCard(host) {
+  host.classList.add('live');
+  const card = el('section', 'task-card');
+  card.setAttribute('aria-label', 'Task list');
+  const title = el('p', 'task-title');
+  const list = el('ol', 'task-list');
+  card.append(title, list);
+  host.replaceChildren(card);
+  return {
+    update(args) {
+      const { tasks } = parseTasks(args?.tasks);
+      if (!tasks?.length) return false;
+      const said = cleanTitle(args.title);
+      if (said) title.textContent = said;
+      title.hidden = !title.textContent;
+      while (list.children.length > tasks.length) list.lastChild.remove();
+      tasks.forEach((t, i) => {
+        let li = list.children[i];
+        if (!li) { li = el('li'); li.append(el('span', 'task-mark'), el('span', 'task-text')); li.firstChild.setAttribute('role', 'img'); list.append(li); }
+        if (li.dataset.status !== t.status) {
+          li.dataset.status = t.status;
+          li.firstChild.setAttribute('aria-label', MARK_WORD[t.status]);
+          li.firstChild.innerHTML = t.status === 'done' ? '<span class="icon" data-icon="check" data-size="12" aria-hidden="true"></span>' : '';
+          hydrateIcons(li);
+        }
+        if (li.lastChild.textContent !== t.text) li.lastChild.textContent = t.text;
+      });
+      return true;
+    },
+    settle() { host.classList.remove('live'); }, // the turn is over: a task still marked doing stands still
+  };
+}
+
+// ---- the run row --------------------------------------------------------------------------------------------------------------------------
+const agentRows = new Map(); // coding-agent task id -> its row, so what the agent does later still lands under that step
+
+// Fills `host` (classes live and bad are set on it). still: a saved chat, nothing runs.
+export function createRun(host, { still = false } = {}) {
+  host.innerHTML = '<details class="steps-box"><summary class="steps-head"><span class="steps-lead"></span><span class="steps-label"></span><span class="steps-count"></span><span class="icon" data-icon="chevron-right" data-size="16" aria-hidden="true"></span></summary><ol class="steps-list"></ol></details>';
+  hydrateIcons(host);
+  const [box, head, lead, label, count, list] = ['.steps-box', '.steps-head', '.steps-lead', '.steps-label', '.steps-count', '.steps-list'].map((s) => host.querySelector(s));
+  const rows = [];
+  let live = !still;
+  let status = '';   // what the model is doing between two steps
+  let thought = null; // the thought since the last step
+  const started = performance.now();
+  let timer = 0;
+  const tick = () => {
+    if (live && !host.isConnected) { clearInterval(timer); return; }
+    const s = Math.round((performance.now() - started) / 1000);
+    count.textContent = still || s < 1 ? '' : clockTime(s);
+  };
+  if (live) timer = setInterval(tick, 1000);
+  head.addEventListener('click', (e) => { if (!list.childElementCount) e.preventDefault(); }); // nothing to open yet
+
+  const refresh = () => {
+    const running = rows.find((r) => r.state === 'running');
+    const bad = rows.some((r) => r.state === 'failed' || r.state === 'denied');
+    host.classList.toggle('live', live);
+    host.classList.toggle('bad', !live && bad);
+    host.classList.toggle('empty', !list.childElementCount);
+    const only = rows[0];
+    const alone = !live && !rows.length; // only a thought: the row is named after it
+    say(label, alone ? list.querySelector('.step-name')?.textContent ?? '' : running ? running.doing : live ? (thought && !thought.done ? 'Thinking' : status || 'Working')
+      : rows.length === 1 ? (only.state === 'ok' ? only.did : `${only.doing} (${STATE_WORD[only.state]})`)
+        : summarizeKinds(rows.map((r) => ({ name: r.name, args: r.args, failed: r.state !== 'ok' }))), alone);
+  };
+
+  const line = () => {
+    const li = el('li');
+    li.innerHTML = '<details class="step"><summary class="step-line"><span class="step-name"></span><span class="step-flag"></span><span class="icon" data-icon="chevron-right" data-size="14" aria-hidden="true"></span></summary><div class="step-body"></div></details>';
+    hydrateIcons(li);
+    list.append(li);
+    return li;
+  };
+
+  // The request as you would read it: a command as a command, anything else as its values. highlightCode escapes the text.
+  function request(args) {
+    const command = typeof args?.command === 'string' ? args.command : null;
+    let text = command;
+    try { text ??= Object.keys(args ?? {}).length ? JSON.stringify(args, null, 2) : ''; } catch { text = ''; }
+    if (!text) return '';
+    const shown = text.length > 1500 ? `${text.slice(0, 1500)}…` : text;
+    return `<div class="code-box step-args">${codeHead('')}<pre><code class="hljs">${highlightCode(shown, command ? 'bash' : 'json')}</code></pre></div>`;
+  }
+
+  function add(name, machine, state = 'running', args = {}) {
+    const { doing, did } = describeCall(name, args);
+    const why = thought;
+    thought = null;
+    why?.li.remove();
+    const li = line();
+    const q = (s) => li.querySelector(s);
+    q('.step-body').innerHTML = `<div class="step-facts"></div>${request(args)}<pre class="step-detail"></pre>`;
+    if (why) {
+      const d = el('details', 'step-why');
+      d.append(el('summary', '', why.secs ? `Thought for ${clockTime(why.secs)}` : 'Thought'), el('div', 'step-thought'));
+      d.addEventListener('toggle', () => { if (d.open) d.lastChild.textContent = why.text; });
+      q('.step-body').append(d);
+    }
+    hydrateIcons(li);
+    li.append(el('ol', 'step-sub'));
+    const subs = new Map();
+    const row = {
+      name, args, state, li, doing, did, ms: null, summary: '', note: '',
+      set(s, r = {}) {
+        row.state = s;
+        li.dataset.state = s;
+        if (r.ms != null) row.ms = r.ms;
+        if (r.summary !== undefined) row.summary = r.summary;
+        say(q('.step-name'), s === 'ok' ? did : doing);
+        q('.step-flag').textContent = r.flag ?? STATE_WORD[s];
+        const out = q('.step-detail');
+        if (r.card) { // the local app draws a file change or a command itself, with its Undo
+          const card = r.card.querySelector('.tool-card') ?? r.card;
+          card.open = true;
+          q('.step-args')?.remove();
+          out.replaceWith(card);
+        } else if (out) {
+          const text = r.detail ?? '';
+          out.innerHTML = /^\s*[{[]/.test(text) ? highlightCode(text, 'json') : escapeHtml(text);
+          if (!text) out.textContent = s === 'running' ? 'Running' : s === 'queued' ? 'Waiting for your approval' : s === 'denied' || s === 'stopped' ? 'Did not run' : 'No output';
+          out.classList.toggle('none', !text);
+        }
+        row.facts();
+        refresh();
+      },
+      // "on PC · 1.2 s · 5 messages", shown when the step is opened
+      facts() { q('.step-facts').textContent = [machine ? `on ${machine}` : '', secs(row.ms), row.summary, row.note].filter(Boolean).join(' · '); },
+      // something the coding agent did inside this step: a command, a file read or edited
+      sub({ id, text, status: st = 'running', output }) {
+        let item = subs.get(id);
+        if (!item) { item = el('li'); subs.set(id, item); q('.step-sub').append(item); }
+        item.dataset.state = st === 'done' ? 'ok' : st;
+        item.textContent = st === 'failed' ? `${text}: ${output || 'failed'}` : text;
+        if (output) item.title = output;
+      },
+      endSubs() { for (const item of subs.values()) if (item.dataset.state === 'running') item.dataset.state = 'ok'; },
+    };
+    rows.push(row);
+    status = '';
+    row.set(state);
+    return row;
+  }
+
+  const rest = () => { live = false; clearInterval(timer); if (!still) tick(); refresh(); };
+  refresh();
+  return {
+    host, lead, add,
+    get size() { return list.childElementCount; },
+    finish(state, r) {
+      const row = rows.find((x) => x.state === 'running');
+      row?.set(state, r);
+      if (row && r?.taskId) agentRows.set(r.taskId, row);
+    },
+    status(text) { status = text === phaseText('processing') ? '' : text.replace(/\.\.\.$/, ''); refresh(); }, // between two steps, waiting for the model is just working
+    // The model's reasoning between two steps: a row at the end of the box while it goes on. It moves into the step it leads to (add), so the
+    // box lists steps. The text is written into the page only while it is open.
+    think(text) {
+      if (!thought) {
+        const li = line();
+        const body = el('div', 'step-thought');
+        li.querySelector('.step-body').append(body);
+        thought = { li, body, name: li.querySelector('.step-name'), box: li.querySelector('.step'), text: '', before: '', secs: 0, done: false };
+        const t = thought;
+        t.box.addEventListener('toggle', () => { if (t.box.open) t.body.textContent = t.text; });
+      } else if (thought.done) { thought.before = `${thought.text}\n\n`; thought.done = false; } // nothing was done with the last one: this goes on from it
+      say(thought.name, 'Thinking', true);
+      thought.text = thought.before + text;
+      if (thought.box.open) thought.body.textContent = thought.text;
+      refresh();
+    },
+    thought(s) { if (!thought || thought.done) return; thought.secs += s; thought.done = true; say(thought.name, `Thought for ${clockTime(thought.secs)}`, true); refresh(); },
+    rest,  // the model writes its answer now, or something else came after this row
+    settle() { rows.filter((r) => r.state === 'running').forEach((r) => r.set('stopped')); if (thought && !thought.done) say(thought.name, 'Thought', true); thought = null; rest(); }, // the turn ended: anything still running was stopped
+  };
+}
+
+// ---- both, for one turn --------------------------------------------------------------------------------------------------------------------
+// place(kind) puts an empty line at the end of the conversation ('steps' or 'tasks') and returns { line, host }. onLead(lead) moves the logo
+// into the run row. A run row goes on as long as it is the last thing in the conversation; after words or a question a new one starts.
+export function createWork({ place, onLead = () => {}, still = false }) {
+  let run = null;
+  let card = null;
+  const last = () => { let n = run.line.nextElementSibling; while (n?.hidden) n = n.nextElementSibling; return !n; };
+  function drop() { if (!run) return; if (run.size) run.rest(); else run.line.remove(); run = null; }
+  function row() {
+    if (run && last()) return run;
+    drop();
+    const { line, host } = place('steps');
+    run = createRun(host, { still });
+    run.line = line;
+    if (!still) onLead(run.lead);
+    return run;
+  }
+  return {
+    // A call: its row, or null when it was the task list.
+    step(name, machine, state, args) {
+      if (!isTaskCall(name)) return row().add(name, machine, state, args);
+      if (!card) {
+        if (!parseTasks(args?.tasks).tasks?.length) return null;
+        drop(); // what comes next belongs under the list
+        const { host } = place('tasks');
+        card = createTaskCard(host);
+      }
+      card.update(args);
+      if (!still) row();
+      return null;
+    },
+    finish(state, r) { run?.finish(state, r); },
+    status(text) { if (run) run.status(text); },
+    think(text) { row().think(text); },
+    thought(s) { run?.thought(s); },
+    rest() { if (run?.size === 0) { run.line.remove(); run = null; } else run?.rest(); },
+    end() { card?.settle(); if (!run) return; run.settle(); if (!run.size) run.line.remove(); run = null; },
+  };
+}
+
+// What the coding agent does inside a task shows under that task's step, even after the turn that started it has ended.
+export function agentEvent(e) {
+  if (e.type === 'agent.step') agentRows.get(e.taskId)?.sub(e);
+  else if (e.type === 'agent.status' && ['done', 'failed', 'aborted', 'timeout'].includes(e.task?.state)) {
+    const row = agentRows.get(e.task.taskId);
+    if (!row) return;
+    row.endSubs();
+    row.note = e.task.state === 'done' ? `Finished${e.task.summary ? `: ${e.task.summary.replace(/\s+/g, ' ').slice(0, 160)}` : ''}` : `Task ${e.task.state}${e.task.error ? `: ${e.task.error}` : ''}`;
+    row.facts();
+    agentRows.delete(e.task.taskId);
+  }
+}

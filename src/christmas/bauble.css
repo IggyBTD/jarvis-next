@@ -1,0 +1,10 @@
+/* The glass ball around the sphere on the new-chat page (bauble.js). It lies over the sphere's own box (its size: bauble.js), so nothing on
+   the page moves. The painter reads three colours here: the light in the room, what the rim mirrors, the string of lights above. */
+.xm-hook { position: absolute; left: 50%; top: 0; translate: -50% 0; }
+.xm-glass { position: absolute; inset: 0; width: 100%; height: 100%; color: light-dark(#FFFFFF, #E2EDF6); outline: 0 none light-dark(#4F6573, #CFE0EA); caret-color: var(--xm-light); }
+.xm-thread { stroke: var(--xm-light); stroke-width: 1; opacity: 0.45; vector-effect: non-scaling-stroke; }
+.xm-metal { --lit: light-dark(#F6DFA8, #FFE9BC); --mid: light-dark(#C08A34, #C9964A); --dim: light-dark(#7A5216, #5E431C); }
+.xm-metal .lit { stop-color: var(--lit); } .xm-metal .mid { stop-color: var(--mid); } .xm-metal .dim { stop-color: var(--dim); }
+.xm-ring { fill: none; stroke: var(--mid); stroke-width: 1.5; }
+/* hard presses and very fast writing can throw a node or a ring past the glass: it fades just inside it */
+#chat-empty > canvas.hero { mask: radial-gradient(circle closest-side, #000 84%, transparent 93%); }

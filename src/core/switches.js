@@ -65,6 +65,14 @@ export function setLink(on) {
   notify();
 }
 
+// Why the microphone did not open, in words that say what to do.
+export const micProblem = (e) => ({
+  NotAllowedError: 'The microphone is blocked. Allow it in the site settings of this window and in Windows, then try again, or type instead.',
+  NotFoundError: 'No microphone was found. Connect one and try again, or type instead.',
+  NotReadableError: 'Another program is using the microphone. Close it and try again, or type instead.',
+  InsecureContext: 'This address may not use the microphone. Open the app on the PC itself or over https, or type instead.',
+}[e?.name] ?? `The microphone did not open: ${e?.message || e}`);
+
 export async function setMic(on) {
   if (on === state.mic) return;
   if (on) {

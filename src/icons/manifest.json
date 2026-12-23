@@ -53,7 +53,18 @@
     "play",
     "menu",
     "eye",
-    "eye-off"
+    "eye-off",
+    "expand",
+    "collapse",
+    "computer",
+    "branch",
+    "keyboard",
+    "jarvis",
+    "calendar",
+    "sound",
+    "apps",
+    "github",
+    "notion"
   ],
   "sets": {
     "phosphor": {

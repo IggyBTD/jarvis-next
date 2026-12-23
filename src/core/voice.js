@@ -15,7 +15,7 @@ import models from '../../config/models.json';
 import { onEvent as onModelEvent, getPreset } from './llm-client.js';
 import { invoke } from '@tauri-apps/api/core';
 import { createThinkingTone } from './thinking-tone.js';
-import { getSwitches, onSwitchChange, getMicStream, setMic } from './switches.js';
+import { getSwitches, onSwitchChange, getMicStream, setMic, micProblem } from './switches.js';
 import { setSpeechLevel } from './mesh-state.js';
 import { createSentenceStream } from './speech-text.js';
 import { reportService } from './service-status.js';
@@ -104,8 +104,12 @@ const speaker = createSpeaker({
       if (!listener) scheduleIdleStop();
     }
     updateTone();
+    changeCallbacks.forEach((cb) => cb(phase)); // a typed message can be answered aloud with the microphone off: the phase does not change then
   },
-  onError: (message) => notify(`Voice: ${message}`),
+  onError: (message) => {
+    if (inJarvisMode()) { if (turnMuted) return; turnMuted = true; } // said once for a reply, not for each of its sentences
+    notify(`Voice: ${message}`);
+  },
 });
 
 let turnActive = false; // a reply is being generated for the current message
@@ -124,7 +128,7 @@ function resumeWhileWaiting() {
 // Only for a voice conversation (the microphone is on) or when typed messages are spoken too.
 const tone = createThinkingTone();
 let toneTimer = 0;
-const voiceActive = () => !!listener || prefs.speakTyped;
+const voiceActive = () => !!listener || prefs.speakTyped || inJarvisMode();
 const wantTone = () => turnActive && !replyQueued && prefs.ping && !speaker.busy && voiceActive();
 function updateTone() {
   clearTimeout(toneTimer);
@@ -178,7 +182,7 @@ export function beginTurn() {
   replyQueued = false;
   turnMuted = false;
   if (listener) setPhase('thinking'); // still listening; a talk started now is sent as its own message
-  if (!listener && !prefs.speakTyped) { turnActive = false; return null; }
+  if (!voiceActive()) { turnActive = false; return null; }
   const sentences = createSentenceStream();
   let thinkTimer = 0;
   let thoughtSaid = false;
@@ -212,6 +216,7 @@ export function beginTurn() {
 }
 
 export function stopSpeaking() {
+  turnMuted = true; // nor the rest of this reply
   speaker.cancel();
 }
 
@@ -259,13 +264,14 @@ function onFinal(text) {
   prefix = '';
   setPhase('listening');
   if (!heard) { setField(before); return; }
+  if (inJarvisMode()) { setField(before); chat.submit(heard); return; } // a draft in the message field is not part of what was said
   setField([before, heard].filter(Boolean).join(' '));
   chat.submit(); // when a reply is still in flight the message is sent after it, see chat-ui.js
 }
 
 // Key talk: 'hold' while the hold key is down, 'toggle' between two presses of the toggle key.
 function beginTalk(mode) {
-  if (!getSwitches().mic) { pendingTalk = mode; setMic(true).catch((e) => notify(`Voice offline: ${e.message}`)); return; }
+  if (!getSwitches().mic) { pendingTalk = mode; setMic(true).catch((e) => { pendingTalk = null; notify(micProblem(e)); }); return; }
   if (!listener) { pendingTalk = mode; return; } // still starting: onStartDone picks it up
   if (talk) return;
   // Pressing a talk key while JARVIS is speaking takes over: the speech stops at once (so the
@@ -298,6 +304,12 @@ function endTalk() {
   }
   paintPlaceholder();
 }
+
+// The buttons of Jarvis Mode (jarvis-mode.js), which press the same way as the keys.
+export const startTalking = () => beginTalk('toggle');
+export function stopTalking() { pendingTalk = null; endTalk(); }
+export const isSpeaking = () => speaker.busy;
+const inJarvisMode = () => document.body.dataset.page === 'jarvis'; // there every reply is spoken
 
 // Keys. Function keys only: typing is never affected. Holding repeats keydown, so e.repeat is ignored.
 document.addEventListener('keydown', (e) => {
@@ -358,7 +370,7 @@ function failed(message) {
   stopListening();
   voiceError = message;
   reportService('voice', 'error', message);
-  notify(`VOICE OFFLINE: ${message}`);
+  notify(`Voice is off: ${message}`);
   setMic(false).catch(() => {});
 }
 

@@ -1,9 +1,11 @@
 // Bottom dock: microphone, attach files, internet access.
 import { getSwitches, onSwitchChange, setMic, setInternet } from './switches.js';
-import { addFile, removeAttachment, onAttachmentsChange } from './attachments.js';
+import { addFile, removeAttachment, onAttachmentsChange, currentQueue, fileCard, previewOf } from './attachments.js';
 import { setIcon } from '../icons/index.js';
 import { getThink, setThink, onEvent } from './llm-client.js';
 import { cycleMode } from './mode-ui.js';
+import { getThinking, setThinking } from './effort-ui.js';
+import { serverMode, state as link, onLink } from './server-link.js';
 
 const $ = (id) => document.getElementById(id);
 const micBtn = $('dock-mic');
@@ -23,7 +25,8 @@ function paint(btn, on, glyphOn, glyphOff, titleOn, titleOff) {
 
 function renderSwitches(s) {
   paint(micBtn, s.mic, 'mic', 'mic_off', 'Microphone on (click to turn off)', 'Microphone off (click to turn on)');
-  paint(webBtn, s.internet, 'language', 'public_off', 'Internet access on (click to block)', 'Internet access blocked (click to allow)');
+  webBtn.setAttribute('aria-checked', String(s.internet)); // a toggle in the plus menu; the menu stays open
+  webBtn.querySelector('.m-sub').textContent = s.internet ? 'This app may reach websites' : 'This app stays off the web';
 }
 
 micBtn.addEventListener('click', async () => {
@@ -39,17 +42,13 @@ webBtn.addEventListener('click', () => setInternet(!getSwitches().internet));
 // --- attachments ---------------------------------------------------------
 // Files that could not be read are shown in the attach row (in red) until clicked or until
 // the next pick, so a refused file is never silent.
-let attached = [];
-let errors = [];
-let reading = 0;
-
 function renderRow() {
-  const chips = attached.map((f, i) => {
-    const chip = document.createElement('button');
+  const { items, errors, reading } = currentQueue();
+  const chips = items.map((f, i) => {
+    const chip = fileCard(previewOf(f), 'button');
     chip.type = 'button';
-    chip.className = 'attach-chip';
-    chip.textContent = `+ ${f.name}  x`;
-    chip.title = f.kind === 'image' ? 'Image. Click to remove' : `${f.content.length.toLocaleString()} characters of text. Click to remove`;
+    chip.classList.add('attach-chip');
+    chip.title = `${f.name}. ${f.kind === 'image' ? 'Image' : `${f.content.length.toLocaleString()} characters of text`}. Click to remove`;
     chip.setAttribute('aria-label', `Remove ${f.name}`);
     chip.addEventListener('click', () => removeAttachment(i));
     return chip;
@@ -73,14 +72,14 @@ function renderRow() {
 }
 
 export async function attachFiles(fileList) {
-  errors = [];
-  const files = [...fileList];
-  for (const file of files) {
-    reading += 1;
+  const to = currentQueue(); // the chat they were given in, even when another one is opened meanwhile
+  to.errors = [];
+  for (const file of [...fileList]) {
+    to.reading += 1;
     renderRow();
-    const err = await addFile(file);
-    reading -= 1;
-    if (err) errors.push(err);
+    const err = await addFile(file, to);
+    to.reading -= 1;
+    if (err) to.errors.push(err);
     renderRow();
   }
 }
@@ -103,8 +102,49 @@ fileInput.addEventListener('change', async () => {
   await attachFiles(picked);
 });
 
+// Ctrl+V: a picture or copied files are attached. Text wins when the clipboard holds both (Excel and Word add a picture of the text);
+// the names of copied files, which macOS adds as text, are not text.
+const input = $('hud-chat-input');
+input.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files ?? [])];
+  const text = e.clipboardData?.getData('text/plain') ?? '';
+  if (!files.length || text.split(/[\r\n]+/).some((line) => line.trim() && !files.some((f) => f.name === line.trim()))) return;
+  e.preventDefault();
+  attachFiles(files);
+});
+
+// Files dropped on the conversation are attached. Anywhere else in the window they are refused, so the webview does not open them in
+// place of the app. Something dragged inside the page (a picture in a reply, selected text) is left alone.
+const hint = $('drop-hint');
+let inPage = false;
+document.addEventListener('dragstart', () => {
+  inPage = true;
+  for (const type of ['dragend', 'pointermove']) document.addEventListener(type, () => { inPage = false; }, { once: true }); // no dragend comes when what was dragged has left the page
+});
+const bringsFiles = (e) => !inPage && !!e.dataTransfer?.types.includes('Files');
+const onConversation = (e) => !!e.target.closest?.('#chat-stack');
+const showHint = (on, dragging = on) => {
+  hint.classList.toggle('on', on);
+  document.body.classList.toggle('dragging-files', dragging); // an artifact's frame would take the drag for itself (composer.css)
+};
+window.addEventListener('dragover', (e) => {
+  if (!bringsFiles(e)) return;
+  e.preventDefault();
+  const here = onConversation(e);
+  e.dataTransfer.dropEffect = here ? 'copy' : 'none';
+  showHint(here, true);
+});
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) showHint(false); }); // left the window, or cancelled
+window.addEventListener('drop', (e) => {
+  if (!bringsFiles(e)) return;
+  e.preventDefault();
+  showHint(false);
+  if (!onConversation(e)) return;
+  attachFiles(e.dataTransfer.files);
+  input.focus();
+});
+
 onAttachmentsChange((files) => {
-  attached = files;
   renderRow();
   attachBtn.querySelector('.dock-badge')?.remove();
   if (files.length) {
@@ -118,21 +158,26 @@ onAttachmentsChange((files) => {
 onSwitchChange(renderSwitches);
 renderSwitches(getSwitches());
 
-// Think (local mode): off by default because Qwen overthinks; on, the reasoning is capped at models.json think_budget.
-// Only pages that have the button show it (the nodes design); the server decides thinking for itself.
+// Thinking, a toggle in the model menu. With the server on it is sent with each message (effort-ui.js); a model whose profile never thinks
+// says so and cannot be switched. Without the server it is the local setting (off by default, capped at models.json think_budget).
 const thinkBtn = $('think-btn');
-if (thinkBtn) {
-  const paintThink = () => {
-    thinkBtn.setAttribute('aria-pressed', String(getThink()));
-    thinkBtn.title = getThink() ? 'Thinking on: JARVIS reasons first, up to a budget (click to turn off)' : 'Thinking off: fast answers (click to let JARVIS think first)';
-  };
-  thinkBtn.addEventListener('click', () => setThink(!getThink()));
-  onEvent((e) => { if (e.type === 'think') paintThink(); });
-  paintThink();
-}
+const paintThink = () => {
+  const server = serverMode();
+  const able = !server || link.health?.model?.settings?.thinking === 'effort';
+  const on = able && (server ? getThinking() : getThink());
+  thinkBtn.disabled = !able;
+  thinkBtn.setAttribute('aria-checked', String(on));
+  thinkBtn.querySelector('.m-sub').textContent = !able ? 'This model answers without thinking' : on ? 'Reasons first, as long as the effort allows' : 'Answers at once';
+};
+thinkBtn.addEventListener('click', () => (serverMode() ? setThinking(!getThinking()) : setThink(!getThink())));
+onEvent((e) => { if (e.type === 'think') paintThink(); });
+document.addEventListener('jarvis:thinking', paintThink);
+onLink((e) => { if (['health', 'state', 'status', 'settings'].includes(e?.type)) paintThink(); });
+$('model-chip').addEventListener('click', paintThink); // current whenever the menu opens
+paintThink();
 
 // Shift+Tab in the message box steps through the permission modes (mode-ui.js), on the Code page where the mode is shown.
-$('hud-chat-input')?.addEventListener('keydown', (e) => {
+input.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab' || !e.shiftKey || e.ctrlKey || e.altKey || document.body.dataset.page !== 'code') return;
   e.preventDefault();
   cycleMode();

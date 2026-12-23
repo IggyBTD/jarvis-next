@@ -70,6 +70,10 @@ export function highlightCode(code, lang) {
   return hljs.getLanguage(lang) ? hljs.highlight(code, { language: lang }).value : hljs.highlightAuto(code).value;
 }
 
+// The language and the Copy button of a code box (`lang` already escaped). The desktop draws them small in the top right corner with the
+// icon (hydrateIcons fills it; the word is hidden); the phone, which does not fill it, keeps its own 44 pt bar with the word.
+export const codeHead = (lang) => `<div class="code-head"><span class="code-lang" data-lang="${lang}">${lang || 'code'}</span><button type="button" class="copy-btn" title="Copy code"><span data-icon="copy" data-size="16" aria-hidden="true"></span><span class="copy-word">Copy</span></button></div>`;
+
 const marked = new Marked(
   markedHighlight({
     emptyLangClass: 'hljs',
@@ -80,11 +84,11 @@ const marked = new Marked(
   {
     gfm: true,
     breaks: false,
-    // Code blocks get a header (language + copy button). Highlighting already ran, so `text` is HTML.
+    // Highlighting already ran, so `text` is HTML.
     renderer: {
       code({ text, lang }) {
         const name = escapeHtml((lang || '').split(/\s/)[0]);
-        return `<div class="code-box"><div class="code-head"><span>${name || 'code'}</span><button type="button" class="copy-btn">Copy</button></div><pre><code class="hljs language-${name}">${text}</code></pre></div>`;
+        return `<div class="code-box">${codeHead(name)}<pre><code class="hljs language-${name}">${text}</code></pre></div>`;
       },
     },
   },

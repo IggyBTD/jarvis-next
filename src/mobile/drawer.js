@@ -22,7 +22,7 @@ function row(c) {
   const code = c.mode === 'code';
   const ic = el('span', 'm-drow-icon'); ic.innerHTML = icon(code ? 'code' : 'chat', { size: 20 }); // after the name, not before it
   b.append(el('span', 'm-drow-title', c.title || 'New chat'));
-  if (state.running.has(c.id)) { const d = el('span', 'm-drow-live'); d.setAttribute('aria-label', 'Working'); b.append(d); }
+  if (state.running.has(c.id)) { const d = el('span', 'm-drow-live'); d.setAttribute('role', 'img'); d.setAttribute('aria-label', 'Working'); d.title = 'Working'; b.append(d); }
   if (code) b.append(el('span', 'm-drow-kind', 'Code'));
   b.append(ic);
   b.addEventListener('click', () => { closeDrawer(); handlers.onOpen(c.id); });

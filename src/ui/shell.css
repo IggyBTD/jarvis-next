@@ -1,23 +1,40 @@
 /* Shell, laid out like Claude's app: a sidebar you can hide, the conversation in the middle, a tabbed panel on the right.
    Rows share a centre line; heights come from three tiers (28, 32, 40). */
-#app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
+#app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; transition: grid-template-columns var(--dur) var(--ease-drawer); }
 body.side-off #app { grid-template-columns: 0 minmax(0, 1fr); }
-body.side-off #sidebar { visibility: hidden; }
+/* Hiding closes the column; the rail keeps its width and stays right-aligned in it, so it slides out to the left and nothing inside squeezes.
+   (No transform on it: the show button is position: fixed inside it.) */
+#sidebar { width: var(--sidebar-w); justify-self: end; }
+body.side-off #sidebar { overflow: visible; /* the fixed show button lives inside it */ visibility: hidden; transition: visibility 0s linear var(--dur); }
 
 /* ---- window controls: three buttons of 40 by 40, glyph 16 -------------------------------------- */
 #titlebar { position: fixed; top: 0; right: 0; z-index: 60; display: none; user-select: none; }
-/* Our own window buttons exist only in the Windows and Linux desktop app; everywhere else the window already has them (see window-controls.js). --wc-w is the room the strips leave for them. */
+/* Our own window buttons exist only in a window without a frame: JARVIS's own on Windows (window/) and the Windows and Linux desktop app; everywhere else the window already has them (see window-controls.js). --wc-w is the room the strips leave for them. */
 :root { --wc-w: 0px; }
-html[data-shell="tauri"]:not([data-os="mac"]) { --wc-w: 120px; }
-html[data-shell="tauri"]:not([data-os="mac"]) #titlebar { display: flex; }
+html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) { --wc-w: 120px; }
+html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) #titlebar { display: flex; }
 .window-controls-cluster { display: flex; height: var(--strip-h); }
-.win-control-btn { width: var(--h-lg); height: var(--h-lg); display: grid; place-items: center; background: none; border: 0; color: var(--text-2); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.win-control-btn { position: relative; width: var(--h-lg); height: var(--h-lg); display: grid; place-items: center; padding: 0; background: none; border: var(--s-1) solid transparent; border-radius: var(--r-md); background-clip: padding-box !important; /* the lit box is 32 with the corners of every icon button; the whole 40 takes the click, right into the corner */ color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .win-control-btn:hover { background: var(--surface-3); color: var(--text); }
 .win-control-btn.close-btn:hover { background: var(--danger); color: var(--on-danger); }
+#titlebar .close-btn:hover .icon { color: var(--on-danger); }
+#titlebar .win-control-btn::after { content: ""; position: absolute; inset: calc(-1 * var(--s-1)); } /* the round corners take no click, this does: the corner of a full screen closes */
 .win-control-btn .icon { width: var(--icon-sm); height: var(--icon-sm); color: inherit; }
 .win-control-btn .win-icon-restore, .win-control-btn.is-maximized .win-icon-max { display: none; }
 .win-control-btn.is-maximized .win-icon-restore { display: inline-flex; }
-.win-control-btn:focus-visible { outline-offset: -2px; /* optical: ring stays inside the button */ }
+/* our own window has no frame to pull at: its edges are these, 5 wide, 12 at the corners */
+.win-edge { position: fixed; z-index: 100; }
+html.win-maximized .win-edge { display: none; }
+.win-edge:is([data-edge="n"], [data-edge="s"]) { left: 0; right: 0; height: 5px; cursor: ns-resize; } /* optical: as wide as a Windows frame */
+.win-edge:is([data-edge="e"], [data-edge="w"]) { top: 0; bottom: 0; width: 5px; cursor: ew-resize; } /* optical: as wide as a Windows frame */
+.win-edge:is([data-edge="ne"], [data-edge="nw"], [data-edge="se"], [data-edge="sw"]) { width: 12px; height: 12px; }
+.win-edge:is([data-edge="n"], [data-edge="ne"], [data-edge="nw"]) { top: 0; }
+.win-edge:is([data-edge="s"], [data-edge="se"], [data-edge="sw"]) { bottom: 0; }
+.win-edge:is([data-edge="e"], [data-edge="ne"], [data-edge="se"]) { right: 0; }
+.win-edge:is([data-edge="w"], [data-edge="nw"], [data-edge="sw"]) { left: 0; }
+.win-edge:is([data-edge="nw"], [data-edge="se"]) { cursor: nwse-resize; }
+.win-edge:is([data-edge="ne"], [data-edge="sw"]) { cursor: nesw-resize; }
+.win-control-btn:focus-visible { outline-offset: -6px; /* optical: ring stays inside the button */ }
 
 /* ---- sidebar ------------------------------------------------------------------------------------
    Text left edge is 16 everywhere: nav items (container 8 + item 8), chat rows (8 + 8), labels and status (8 + 8). */
@@ -27,13 +44,15 @@ html[data-shell="tauri"]:not([data-os="mac"]) #titlebar { display: flex; }
 .brand { display: inline-flex; align-items: center; gap: var(--s-2); margin-right: auto; font: 700 var(--fs-5)/var(--lh-md) var(--sans); letter-spacing: 0.04em; pointer-events: none; }
 .brand .logo { --orb-size: var(--s-5); }
 
-/* chat / code / intel: a 82 by 28 track: 2 frame, three segments of 26 by 24, a thumb slides to the one in use */
-.mode-switch { position: relative; display: inline-grid; grid-template-columns: repeat(3, 26px); /* optical: segments of 26 by 24 */ height: var(--h-sm); padding: 2px; /* optical: 2px frame */ background: var(--surface-4); border-radius: var(--r-md); flex: none; }
-.mode-thumb { position: absolute; top: 2px; left: 2px; /* optical: 2px frame */ width: 26px; height: 24px; border-radius: var(--r-sm); background: var(--surface-2); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
-.mode-switch:has(.mode-btn[data-page="code"][aria-pressed="true"]) .mode-thumb { transform: translateX(26px); }
-.mode-switch:has(.mode-btn[data-page="intel"][aria-pressed="true"]) .mode-thumb { transform: translateX(52px); }
-.mode-switch:not(:has([aria-pressed="true"])) .mode-thumb { opacity: 0; }
-.mode-btn { position: relative; z-index: 1; display: grid; place-items: center; width: 26px; height: 24px; /* optical: 2:1 track */ padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--text-3); transition: color var(--dur-fast) var(--ease-out); }
+/* chat / code / intel: a rounded rectangle of 32 by 28 segments. Only the thumb moves, the icons stay still. The thumb fills its whole segment, with the corners of the track, and slides to
+   the one in use; a click half way turns it round from where it is. */
+.mode-switch { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 32px; /* optical: wider than tall, so it reads as a rectangle */ height: var(--h-sm); background: var(--surface-4); border-radius: var(--r-sm); flex: none; }
+.mode-thumb { position: absolute; inset: 0 auto 0 0; width: 32px; border-radius: inherit; background: var(--seg-thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); transition: transform var(--dur) var(--ease-move), opacity var(--dur-fast) var(--ease-out); }
+.mode-switch:has(.mode-btn[data-page="code"][aria-pressed="true"]) .mode-thumb { transform: translateX(100%); }
+.mode-switch:has(.mode-btn[data-page="intel"][aria-pressed="true"]) .mode-thumb { transform: translateX(200%); }
+.mode-switch:not(:has([aria-pressed="true"])) .mode-thumb { opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), transform 0s var(--dur-fast); /* fades out where it is */ }
+@media (forced-colors: active) { .mode-thumb { border: 2px solid Highlight; } }
+.mode-btn { position: relative; z-index: 1; display: grid; place-items: center; padding: 0; border: 0; border-radius: inherit; background: transparent; box-shadow: none; color: var(--text-3); transition: color var(--dur-fast) var(--ease-out); }
 .mode-btn:hover { color: var(--text); }
 .mode-btn .icon { width: var(--icon-sm); height: var(--icon-sm); color: inherit; }
 .mode-btn[aria-pressed="true"], .mode-btn[data-active] { background: transparent; color: var(--accent); }
@@ -46,10 +65,10 @@ body.side-off .col-head, body.side-off .intel-strip { padding-left: 48px; /* opt
 body.side-off .page-inner { padding-top: calc(var(--strip-h) + var(--s-5)); }
 @media (max-width: 1100px) { body.side-off:not(.ws-off) #ws-head { padding-left: 48px; /* optical: the panel fills the window here, clear of the 32 button at 8 */ } }
 
-/* nav: New chat, Search, Customize, then the places (Projects, Artifacts, Scheduled, System, Server) */
+/* nav, one even list: New chat, Search, then the places (Projects, Artifacts, Scheduled, System, Server) */
 .nav-group { display: flex; flex-direction: column; gap: 2px; /* optical: rows breathe without a gap token */ padding: 0 var(--s-2); }
 .nav-main { margin-top: var(--s-2); }
-.nav-more { margin-top: var(--s-2); }
+.nav-more { margin-top: 2px; /* the gap between two rows: the search field opens between the two lists, nothing else sets them apart */ } /* optical: the gap between two rows */
 .nav-item { display: flex; align-items: center; gap: var(--s-3); width: 100%; height: var(--h-md); padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-4); text-align: left; flex: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .nav-item:hover { background: var(--surface-3); color: var(--text); }
 .nav-item[aria-pressed="true"] { background: var(--surface-4); color: var(--text); }
@@ -61,7 +80,7 @@ body.side-off .page-inner { padding-top: calc(var(--strip-h) + var(--s-5)); }
 #chat-search[hidden] { display: none; }
 #chat-search::placeholder { color: var(--text-3); }
 
-/* the list: pinned, folders (a folder opens to show its chats), recents */
+/* the list: Pinned (pinned chats, then folders; an open folder shows its chats behind a thin line), Recents */
 #chat-list { flex: 1; min-height: 0; margin-top: var(--s-2); overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; padding: 0 var(--s-2); }
 .chat-item { display: flex; align-items: center; gap: var(--s-2); width: 100%; height: var(--h-md); padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-4); text-align: left; flex: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .chat-item .ci-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,52 +90,83 @@ body.side-off .page-inner { padding-top: calc(var(--strip-h) + var(--s-5)); }
 .chat-item .ci-kind { display: inline-flex; flex: none; }
 .chat-row:hover .ci-kind { visibility: hidden; } /* the more button takes its place */
 .chat-row { position: relative; flex: none; display: flex; }
-.chat-row.in-folder .chat-item { padding-left: var(--s-6); }
 .ci-more { position: absolute; right: var(--s-1); top: 2px; /* optical: centres the 28 button in the 32 row */ width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .chat-row:hover .ci-more, .ci-more:focus-visible { opacity: 1; }
 .chat-row:hover .ci-tag { visibility: hidden; }
 .ci-more:hover { background: var(--surface-4); color: var(--text); }
-.chat-list-empty.in-folder { padding-left: var(--s-6); }
+/* an open folder: the line runs down from the middle of its icon, the names start under its name */
+.folder-chats { position: relative; display: flex; flex-direction: column; gap: inherit; flex: none; margin-left: calc(var(--s-2) + var(--icon-size)); }
+.folder-chats::before { content: ""; position: absolute; left: calc(var(--icon-size) / -2); top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
+.folder-chats :is(.chat-item, .chat-list-empty) { padding-left: var(--s-3); }
+.folder-all { align-self: flex-start; height: var(--h-sm); padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-size: var(--fs-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.folder-all:hover { background: var(--surface-3); color: var(--text); }
 .ci-edit { flex: 1; min-width: 0; height: var(--h-sm); padding: 0 var(--s-2); border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text); font: inherit; }
 .list-label { display: flex; align-items: center; justify-content: space-between; height: var(--h-md); margin-top: var(--s-2); padding: 0 var(--s-2); font: 600 var(--fs-2)/var(--lh-xs) var(--sans); color: var(--text-3); flex: none; border-radius: var(--r-sm); }
 .list-label.with-action { padding-right: 0; }
 .list-label .icon-btn { width: var(--h-sm); height: var(--h-sm); }
+.sec-toggle { display: inline-flex; align-items: center; gap: var(--s-1); height: var(--h-sm); margin-left: calc(-1 * var(--s-2)); padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.sec-toggle:hover { color: var(--text); }
+.list-label .sec-toggle .icon svg { rotate: none; } /* down while open, right while folded (icons.css turns other chevrons over) */
+.sec-toggle[aria-expanded="false"] .icon { rotate: -90deg; }
 .list-label[data-drop="on"], .folder-item[data-drop="on"] { outline: 2px solid var(--accent); outline-offset: -2px; /* optical: the ring stays inside the row */ }
-.folder-item { display: flex; align-items: center; gap: var(--s-2); width: 100%; height: var(--h-md); padding: 0 var(--s-2); border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-4); text-align: left; flex: none; cursor: pointer; user-select: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.folder-item { display: flex; align-items: center; gap: var(--s-3); width: 100%; height: var(--h-md); padding: 0 var(--s-2); border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-4); text-align: left; flex: none; cursor: pointer; user-select: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .folder-item .ci-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-item .icon { flex: none; color: var(--text-3); }
-.folder-item .chev { display: inline-flex; flex: none; transition: rotate var(--dur-fast) var(--ease-out); }
-.folder-item[aria-expanded="true"] .chev { rotate: 90deg; }
-.folder-item .ci-count { flex: none; font: 400 var(--fs-1)/var(--lh-xs) var(--mono); color: var(--text-3); }
+.folder-item .ci-count { flex: none; font: 400 var(--fs-1)/var(--lh-xs) var(--mono); color: var(--text-3); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.folder-item:is(:hover, :focus-visible) .ci-count { opacity: 1; }
 .folder-item:hover, .chat-item:hover { background: var(--surface-3); color: var(--text); }
-.chat-item.current { background: var(--surface-4); color: var(--text); }
+.chat-item.current, .holds-open { background: var(--surface-4); color: var(--text); } /* the open chat, or the closed folder or section that holds it */
+#chat-list [aria-selected="true"], .chats-row[aria-selected="true"] { background: var(--surface-3); color: var(--text); outline: 1px solid var(--accent-mid); outline-offset: -1px; } /* the match Enter opens */
 
 /* Which chats are working. The span's text (Working, Needs your approval, New reply) is for screen readers: it is pushed out of the
-   12 px box and clipped, and the box draws the mark. Only a chat that is running animates, and only while it runs: eight steps a
-   turn so the CPU-drawn window repaints a few times a second, not every frame. Reduced motion shows the ring still. */
+   12 px box and clipped, and the box draws the mark. Only a chat that is running animates, and only while it runs: a
+   transform on a layer of its own, so it stays smooth while the page is busy. Reduced motion shows the ring still. */
 .chat-item .ci-state { position: relative; flex: none; width: 12px; height: 12px; overflow: hidden; white-space: nowrap; text-indent: 200%; }
 .chat-item:not([data-state]) .ci-state { display: none; }
 .chat-item .ci-state::before { content: ""; position: absolute; inset: 0; border-radius: 50%; }
-.chat-item[data-state="running"] .ci-state::before { border: 2px solid var(--accent-dim); border-top-color: var(--accent-mid); animation: ci-spin 800ms steps(8) infinite; }
+.chat-item[data-state="running"] .ci-state::before { border: 2px solid var(--accent-mid); border-top-color: transparent; animation: ci-spin 900ms linear infinite; will-change: rotate; }
 .chat-item[data-state="running"] { color: var(--text); }
-.chat-item[data-state="waiting"] .ci-state::before { inset: 2px; background: var(--warm); }
+.chat-item[data-state="waiting"] .ci-state::before { inset: 1px; border: 2px solid var(--warm); }
 .chat-item[data-state="unseen"] .ci-state::before { inset: 2px; background: var(--accent); }
-.folder-item[data-state]::after { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-mid); }
-.folder-item[data-state="waiting"]::after { background: var(--warm); }
-.folder-item[data-state="unseen"]::after { background: var(--accent); }
+:is(.folder-item, .sec-toggle)[data-state]::after { content: ""; box-sizing: border-box; flex: none; width: 10px; height: 10px; /* optical: the size of the marks in the rows */ border-radius: 50%; border: 2px solid var(--accent-mid); border-top-color: transparent; }
+:is(.folder-item, .sec-toggle)[data-state="waiting"]::after { border-color: var(--warm); }
+:is(.folder-item, .sec-toggle)[data-state="unseen"]::after { width: 8px; height: 8px; border: 0; background: var(--accent); }
 @keyframes ci-spin { to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .chat-item[data-state="running"] .ci-state::before { animation: none; } }
 .drag-ghost { position: fixed; left: 0; top: 0; z-index: 500; max-width: 240px; height: var(--h-md); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-4); color: var(--text); font-size: var(--fs-3); line-height: var(--h-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: var(--shadow); }
 body.dragging-chat { cursor: grabbing; user-select: none; }
-.chat-list-empty { height: var(--h-md); padding: 0 var(--s-2); line-height: var(--h-md); color: var(--text-3); font-size: var(--fs-3); flex: none; }
+.chat-list-empty { min-height: var(--h-md); padding: 6px var(--s-2); /* optical: one line stands like a 32 px row */ box-sizing: border-box; line-height: var(--lh-sm); color: var(--text-3); font-size: var(--fs-3); flex: none; }
 
-/* foot: services, then Settings, the way Claude puts the account row at the bottom */
-#side-foot { display: flex; flex-direction: column; flex: none; gap: var(--s-1); padding: var(--s-2); border-top: 1px solid var(--border); }
-#mini-services { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-4); min-height: var(--h-sm); padding: 0 var(--s-2); font-size: var(--fs-2); line-height: var(--lh-xs); color: var(--text-3); }
-.svc { display: inline-flex; align-items: center; gap: var(--s-2); }
-.svc::before { content: ""; width: var(--s-2); height: var(--s-2); border-radius: 50%; border: 1.5px solid var(--text-3); /* optical: 1.5px ring */ }
-.svc[data-state="ok"]::before { background: var(--ok); border-color: var(--ok); }
-.svc[data-state="error"]::before { background: var(--danger); border-color: var(--danger); }
+/* foot: one row, the services in a sentence and the Settings gear. The mark sits under the nav icons, the sentence on the nav text's line. */
+#side-foot { position: relative; display: flex; align-items: center; flex: none; gap: var(--s-1); padding: 7px var(--s-2) var(--s-2); /* optical: the line and 7 make 8, the row 48 */ border-top: 1px solid var(--border); }
+#side-foot > .nav-item[data-page] { width: var(--h-md); padding: 0; gap: 0; justify-content: center; font-size: 0; /* the gear alone; its name stays for screen readers */ }
+#svc-toggle { flex: 1; min-width: 0; height: var(--h-md); padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: var(--fs-3); text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
+#svc-toggle:hover, #svc-toggle[aria-expanded="true"] { background: var(--surface-3); }
+#side-foot .svc { display: flex; gap: var(--s-3); min-width: 0; }
+#side-foot .svc::before { margin: 0 calc((var(--icon-size) - var(--s-2)) / 2); }
+.svc-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; transition: color var(--dur-fast) var(--ease-out); }
+/* its menu: every service with its state in words */
+#mini-services { position: absolute; left: var(--s-2); right: var(--s-2); bottom: calc(100% + var(--s-1)); z-index: 40; max-height: 60vh; overflow-y: auto; padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); transform-origin: bottom left; animation: pop-in var(--dur-fast) var(--ease-out); }
+#mini-services[hidden] { display: none; }
+#mini-services .svc { flex-wrap: wrap; row-gap: 0; padding: var(--s-2) var(--s-1); white-space: normal; }
+.svc-name { color: var(--text); font-size: var(--fs-3); line-height: var(--lh-sm); }
+.svc-detail { flex-basis: 100%; padding: 0 var(--s-2) 0 calc(var(--icon-size) + var(--s-3)); color: var(--text-3); font-size: var(--fs-2); line-height: var(--lh-xs); }
+.svc { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+
+/* State marks, one flat shape per state so colour is never the only sign: disc = ok, cross = error, ring = waiting, open ring = working,
+   dash = off or not reachable. One solid fill or one even stroke, nothing else. */
+:where(.svc, .srv-state, #model-chip[data-loaded] .val)::before, :where(.info-row, .llm-title, .target-switch) .dot { content: ""; box-sizing: border-box; flex: none; width: var(--s-2); height: var(--s-2); background: var(--mark, var(--text-3)); clip-path: var(--mark-dash); }
+:is(.svc, .srv-state)[data-state="ok"]::before, #model-chip[data-loaded="yes"] .val::before, .dot[data-state="ok"], [data-online="true"] > .dot { --mark: var(--ok); border-radius: 50%; clip-path: none; }
+:is(.svc[data-state="error"], .srv-state[data-state="bad"])::before, .dot[data-state="bad"] { --mark: var(--danger); clip-path: var(--mark-cross); }
+.svc[data-state="waiting"]::before, #model-chip[data-loaded="loading"] .val::before { --mark: transparent; border: 1.5px solid var(--text-3); border-radius: 50%; clip-path: none; }
+/* Windows contrast themes take every background away, and the marks are backgrounds: they keep one, in the theme's own text colour */
+@media (forced-colors: active) {
+  :is(.svc, .srv-state, #model-chip[data-loaded] .val, .chat-item .ci-state)::before, .dot { forced-color-adjust: none; border-color: CanvasText; }
+  :is(.svc:not([data-state="waiting"]), .srv-state, #model-chip[data-loaded]:not([data-loaded="loading"]) .val)::before, .dot { --mark: CanvasText; }
+  .chat-item[data-state="unseen"] .ci-state::before { background: CanvasText; }
+}
+#model-chip[data-loaded="loading"] .val::before { border-color: transparent var(--warm) var(--warm); }
+#model-chip[data-loaded] .val::before { display: inline-block; margin-right: var(--s-2); vertical-align: 1px; }
 
 /* live readout (it lives in the panel's Environment tab) */
 #mini-sys { display: grid; gap: var(--s-3); }
@@ -135,10 +185,14 @@ body.dragging-chat { cursor: grabbing; user-select: none; }
 body[data-page="chat"] #page-chat, body[data-page="code"] #page-chat { display: grid; }
 body[data-page="intel"] #page-intel { display: flex; flex-direction: column; }
 body[data-page="chats"] #page-chats, body[data-page="projects"] #page-projects, body[data-page="artifacts"] #page-artifacts, body[data-page="settings"] #page-settings,
-body[data-page="accounts"] #page-accounts, body[data-page="scheduled"] #page-scheduled, body[data-page="customize"] #page-customize { display: block; overflow-y: auto; scrollbar-gutter: stable; }
+body[data-page="scheduled"] #page-scheduled { display: block; overflow-y: auto; scrollbar-gutter: stable; }
 
 /* chat and code: conversation, a splitter, the panel. One 40 strip and one divider run across all three. */
 #page-chat { grid-template-columns: minmax(0, 1fr) var(--s-2) clamp(400px, var(--ws-w), calc(100% - 400px)); }
+/* the Overview is a column of one width, with a hairline instead of the splitter (whiteboard.js sets data-ws); the conversation gets the rest */
+body[data-ws="info"] #page-chat { grid-template-columns: minmax(0, 1fr) 0 320px; }
+body[data-ws="info"] #ws-split { display: none; }
+body[data-ws="info"] #workspace { border-left: 1px solid var(--border); }
 body.ws-off #page-chat { grid-template-columns: minmax(0, 1fr); }
 body.ws-off #ws-split, body.ws-off #workspace { display: none; }
 #page-chat::after { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--strip-h) - 1px); height: 1px; /* optical: 1px divider */ background: var(--border); pointer-events: none; z-index: 0; }
@@ -169,6 +223,7 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
   body:not(.ws-off) #page-chat { grid-template-columns: 0 0 minmax(0, 1fr); }
   body:not(.ws-off) #workspace { grid-column: 3; }
   body:not(.ws-off) #center-workspace, body:not(.ws-off) #ws-split { display: none; }
+  body:not(.ws-off) #workspace { border-left: 0; }
   body:not(.ws-off) #page-chat::after { display: none; }
 }
 
@@ -186,22 +241,17 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
 .matrix-btn .m-name { font-weight: 600; }
 .matrix-btn .m-sub { font: var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); }
 .matrix-btn:disabled { opacity: 0.5; }
-/* server mode: the model rows and the chip's loaded dot (an open ring = not loaded, filled green = loaded, amber = loading) */
+/* server mode: the model rows (the chip's loaded mark is with the state marks above) */
 .matrix-btn[aria-current="true"] { background: var(--surface-4); }
 .matrix-btn[data-loaded="true"] .m-sub { color: var(--ok); }
-#model-chip[data-loaded] .val::before { content: ""; display: inline-block; width: var(--s-2); height: var(--s-2); margin-right: var(--s-2); border-radius: 50%; border: 1.5px solid var(--text-3); vertical-align: 1px; }
-#model-chip[data-loaded="yes"] .val::before { background: var(--ok); border-color: var(--ok); }
-#model-chip[data-loaded="loading"] .val::before { border-color: var(--warm); }
 
-/* the context sizes of the active model, under its row: one chip per size, the loaded one pressed; a size past what fits is dashed */
-.ctx-row { margin: var(--s-1) 0 0; padding: var(--s-2) var(--s-3) var(--s-1); border-top: 1px solid var(--border); }
-.ctx-title { display: block; margin-bottom: var(--s-2); font-size: var(--fs-2); line-height: var(--lh-xs); color: var(--text-3); }
-.ctx-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-.ctx-chip { height: var(--h-sm); min-width: var(--s-7); padding: 0 var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: var(--fs-2)/1 var(--mono); font-variant-numeric: tabular-nums; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.ctx-chip:hover { background: var(--surface-3); color: var(--text); }
-.ctx-chip[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent-mid); color: var(--accent); }
-.ctx-chip[data-over="true"] { border-style: dashed; }
-#dock-vision:disabled { opacity: 0.5; cursor: default; }
+/* a setting inside a menu: its name, a line about it, and the toggle on the right */
+.menu-switch { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-3); }
+.menu-switch .switch { grid-column: 2; grid-row: 1 / span 2; }
+.menu-switch .m-sub:empty { display: none; }
+.menu-switch .m-sub { font-family: var(--sans); }
+.menu-switch:disabled .switch { cursor: default; }
+:is(#attach-menu, #model-menu) :is(.menu-switch:not(#think-btn), #dock-vision[hidden] + #think-btn) { margin-top: var(--s-1); border-top: 1px solid var(--border); border-radius: 0 0 var(--r-sm) var(--r-sm); }
 
 .menu-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); }
 
@@ -219,7 +269,7 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
 /* short windows: the sidebar's rows pack tighter so the chat list keeps room above the footer */
 @media (max-height: 640px) { .nav-item { height: var(--h-sm); } #chat-list { min-height: var(--s-8); } }
 #mode-wrap { position: relative; flex: none; }
-#mode-menu { right: auto; left: 0; width: 300px; }
+#mode-menu { width: 300px; }
 
 /* Installed as an app in Edge or Chrome (manifest.webmanifest): the browser's own title bar is gone and it paints the window
    buttons over the page's top-right corner, so ours step aside, the strips keep clear of the browser's buttons, and the strips drag the window. */
@@ -229,3 +279,21 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
   .side-top, .col-head, #ws-head, .intel-strip { -webkit-app-region: drag; app-region: drag; }
   .side-top :is(button, input, .mode-switch), .col-head :is(button, input), #ws-head :is(button, [role="tab"]), .intel-strip :is(button, [role="tab"], input) { -webkit-app-region: no-drag; app-region: no-drag; }
 }
+
+/* ---- polish: menus open from their anchor, the toast rises, controls answer a press -------------------------------------------------- */
+/* a menu fades and scales in from the corner that touches its button (150 ms, ease-out); closing is immediate, so it never lags behind a click */
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96); } }
+#model-menu, #effort-menu, #mode-menu { transform-origin: bottom right; }
+#attach-menu { transform-origin: bottom left; }
+#model-menu[data-dir="down"], #effort-menu[data-dir="down"], #mode-menu[data-dir="down"] { transform-origin: top right; }
+#attach-menu[data-dir="down"] { transform-origin: top left; }
+#model-menu:not([hidden]), #attach-menu:not([hidden]), #effort-menu:not([hidden]), #mode-menu:not([hidden]) { animation: pop-in var(--dur-fast) var(--ease-out); }
+/* the toast rises 8 px as it fades in */
+#toast { translate: -50% var(--s-2); transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur) var(--ease-out), visibility 0s linear var(--dur-fast); }
+#toast.on { translate: -50% 0; }
+/* press: the same small squeeze for everything with words on it; icon buttons only light up (icons.css) */
+.chip-btn, .mode-btn, .ws-tab, .link-btn, .av-btn { transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.chip-btn:active, .ws-tab:active, .av-btn:active:not(:disabled) { transform: scale(0.97); }
+.nav-item, .chat-item, .folder-item { transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.chat-item:active, .folder-item:active { transform: scale(0.99); }
+#chat-search { transition: border-color var(--dur-fast) var(--ease-out); }

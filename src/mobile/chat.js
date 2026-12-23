@@ -1,12 +1,13 @@
 // The conversation on the phone: your messages as bubbles, JARVIS's replies as plain serif text, one quiet steps line for what it did, the node
 // mesh as its loading icon, and the same mesh resting under the newest reply (it glides down to the next one when you send).
 import { renderBlocks } from '../core/markdown.js';
+import { phaseText } from '../../shared/steps.js';
 import { parseReply } from '../core/tool-router.js';
 import { cardHtml, register, openArtifact } from './artifacts.js';
 import { meshIcon, feedMesh, resetMeshFeed, restMesh } from '../core/node-mesh.js';
-import { createSteps, agentEvent } from './steps.js';
+import { createWork, agentEvent } from '../core/run-row.js';
 import { state } from './link.js';
-import { hydrateIcons } from '../icons/index.js';
+import { hydrateIcons, setIcon } from '../icons/index.js';
 
 // Copy on a code block. The clipboard API needs a secure page; over plain http (the home network) the old way still works from a tap.
 function copyText(text) {
@@ -70,6 +71,8 @@ log.addEventListener('click', (e) => {
   const btn = e.target.closest('.copy-btn');
   const code = btn?.closest('.code-box')?.querySelector('code');
   if (!code) return;
+  const ic = btn.closest('.steps-list') && btn.querySelector('[data-icon]'); // in a step the button is the icon alone
+  if (ic) { copyText(code.textContent).then(() => 'check', () => 'close').then((n) => { setIcon(ic, n); setTimeout(() => setIcon(ic, 'copy'), 1400); }); return; }
   copyText(code.textContent).then(() => { btn.textContent = 'COPIED'; setTimeout(() => { btn.textContent = 'COPY'; }, 1400); }, () => { btn.textContent = 'FAILED'; setTimeout(() => { btn.textContent = 'COPY'; }, 1400); });
 });
 
@@ -78,7 +81,7 @@ const syncEmpty = () => { app.dataset.empty = log.children.length ? 'false' : 't
 // ---- the logo: one mesh, resting under the newest reply, loading while JARVIS works ---------------------------------------------------
 let logo = null;
 function moveLogo(host, { rest = false } = {}) {
-  logo ??= meshIcon({ keep: true });
+  logo ??= meshIcon({ keep: true, busy: true });
   logo.classList.add('m-logo');
   const from = logo.isConnected ? logo.getBoundingClientRect() : null;
   if (logo.parentElement !== host) host.append(logo);
@@ -140,14 +143,16 @@ function addAssistant(text) {
 }
 
 // ---- a turn -----------------------------------------------------------------------------------------------------------------------
-let turn = null; // { thinking, live, steps, text, frame }
+let turn = null; // { thinking, live, work, text, frame }
+// The task card and the run rows of one turn, as on the desktop (run-row.js).
+const newWork = (still = false) => createWork({ still, onLead: (lead) => moveLogo(lead), place(kind) { const line = el('div', kind); log.append(line); syncEmpty(); return { line, host: line }; } });
 export const isBusy = () => !!turn;
 let onBusy = () => {};
 export const onBusyChange = (cb) => { onBusy = cb; };
 
 function addThinking() {
   const t = el('div', 'm-think');
-  t.append(el('span', 'm-think-label', 'Thinking...'));
+  t.append(el('span', 'm-think-label', phaseText('processing')));
   log.append(t);
   moveLogo(t);
   syncEmpty();
@@ -165,6 +170,7 @@ function thoughtRow(before) {
   return d;
 }
 function setThought(t, secs = 0) {
+  if (!t.box) { if (secs) turn.work.thought(secs); else turn.work.think(t.text); return; }
   t.box._text = t.text;
   if (t.box.open) t.box.querySelector('.m-thought-body').textContent = t.text;
   t.box.querySelector('.m-thought-label').textContent = secs ? `Thought for ${secs}s` : 'Thinking';
@@ -177,15 +183,23 @@ function settleThought() {
 export function onReasoning(text) {
   if (!text) return;
   if (!turn) beginTurn();
-  if (!turn.thought) { turn.thought = { box: thoughtRow(turn.thinking), text: '', start: performance.now() }; turn.thinking?.querySelector('.m-think-label')?.replaceChildren(); }
+  if (!turn.thought) turn.thought = { box: turn.between ? null : thoughtRow(turn.thinking), text: '', start: performance.now() }; // between two steps it is a row of the run
+  turn.thinking?.querySelector('.m-think-label')?.replaceChildren(); // the thought row says it: a label set since (queued, waiting) must not stay
   turn.thought.text += text;
   setThought(turn.thought);
   syncEmpty();
   follow();
 }
+export function onPhase(e) {
+  if (!turn) beginTurn();
+  if (e.phase === 'writing' || e.phase === 'cut') settleThought();
+  if (turn.between) { turn.work.status(phaseText(e.phase, e)); return; }
+  if (!turn.thinking) turn.thinking = addThinking();
+  turn.thinking.querySelector('.m-think-label').textContent = phaseText(e.phase, e);
+}
 export function beginTurn() {
   if (turn) return;
-  turn = { thinking: addThinking(), live: null, steps: null, groups: [], text: '', frame: 0 };
+  turn = { thinking: addThinking(), live: null, work: newWork(), between: false, text: '', frame: 0 };
   log.setAttribute('aria-busy', 'true'); // VoiceOver waits for the finished reply instead of reading every fragment
   resetMeshFeed();
   app.dataset.busy = 'true';
@@ -200,11 +214,13 @@ export function onDelta(text) {
   if (!text) return;
   if (!turn) beginTurn();
   settleThought();
+  if (turn.live) { turn.thinking?.remove(); turn.thinking = null; }
   if (!turn.live) { // the first letters: the thinking line is replaced by the reply (the logo stays under it)
     turn.thinking?.remove();
     turn.thinking = null;
-    if (turn.steps) { turn.groups.push(turn.steps); turn.steps = null; } // the next tool call starts a new group
     turn.live = newAssistant();
+    turn.between = false;
+    turn.work.rest();
     log.append(turn.live);
     moveLogo(turn.live);
   }
@@ -221,19 +237,17 @@ export function onResume(text) { // coming back to a reply that was still being 
 export function onToolCall(e) {
   if (!turn) beginTurn();
   settleThought();
-  if (turn.live) { cancelAnimationFrame(turn.frame); paint(); turn.live = null; turn.text = ''; if (turn.steps) { turn.groups.push(turn.steps); turn.steps = null; } }
+  if (turn.live) { cancelAnimationFrame(turn.frame); paint(); turn.live = null; turn.text = ''; }
+  turn.work.step(e.name, machineLabel(e.target), 'running', e.args);
   turn.thinking?.remove();
   turn.thinking = null;
-  if (!turn.steps) turn.steps = createSteps(log);
-  turn.steps.add(e.name, machineLabel(e.target), 'running', e.args);
-  moveLogo(turn.steps.lead);
+  turn.between = true; // from here the run row says what is going on, until words come
   syncEmpty();
   follow();
 }
 export function onToolResult(e) {
-  if (!turn?.steps) return;
-  turn.steps.finish(e.ok ? 'ok' : e.queued ? 'queued' : e.denied ? 'denied' : 'failed', { summary: e.summary, detail: e.detail, ms: e.ms, taskId: e.taskId });
-  if (!turn.thinking) { turn.thinking = addThinking(); } // the model is working on what came back
+  if (!turn) return;
+  turn.work.finish(e.ok ? 'ok' : e.queued ? 'queued' : e.denied ? 'denied' : 'failed', { summary: e.summary, detail: e.detail, ms: e.ms, taskId: e.taskId });
   follow();
 }
 function endTurn() {
@@ -241,7 +255,7 @@ function endTurn() {
   settleThought();
   cancelAnimationFrame(turn.frame);
   turn.thinking?.remove();
-  for (const g of [...turn.groups, turn.steps]) g?.settle();
+  turn.work.end();
   turn = null;
   log.setAttribute('aria-busy', 'false');
   settleLogo();
@@ -293,11 +307,16 @@ export function renderConversation() {
   if (turn) { cancelAnimationFrame(turn.frame); turn = null; delete app.dataset.busy; onBusy(false); }
   log.replaceChildren();
   logo?.remove();
+  let work = null;
+  const rowOf = new Map(); // tool_call_id -> its row
   for (const m of state.conv.messages ?? []) {
-    if (!m.content) continue;
-    if (m.role === 'user') addUser(m.content, { animate: false });
-    else if (m.role === 'assistant') addAssistant(m.content);
+    if (m.role === 'user') { work?.end(); work = null; if (m.content) addUser(m.content, { animate: false }); }
+    else if (m.role === 'assistant') {
+      if (m.content) addAssistant(m.content);
+      for (const t of m.tool_calls ?? []) rowOf.set(t.id, (work ??= newWork(true)).step(t.function.name, machineLabel(m.target), 'stopped', t.function.arguments));
+    } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result.state, m.result);
   }
+  work?.end();
   settleLogo();
   syncEmpty();
   stick = true;

@@ -43,7 +43,9 @@ before(async () => {
   api = await startApi(rig);
   vite = await createServer({ configFile: path.join(ROOT, 'vite.config.js'), server: { port: VITE_PORT, strictPort: true, proxy: { '/ws': { target: api.url, ws: true }, '/api': { target: api.url } } }, logLevel: 'error' });
   await vite.listen();
-  browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }));
+  // without the flag, emulating a 3x screen gives a sandboxed frame a viewport a third of its size (an emulation fault, not the app)
+  const launch = { headless: true, args: ['--disable-features=IsolateSandboxedIframes'] };
+  browser = await chromium.launch({ channel: 'chrome', ...launch }).catch(() => chromium.launch(launch));
   await open();
 });
 
@@ -129,16 +131,16 @@ test('steps: tool calls fold into one plain line, which opens to short lines and
   rig.model.script({ toolCalls: [{ name: 'get_volume', arguments: {} }, { name: 'list_running_apps', arguments: {} }] }, { content: 'The volume is fine.' });
   await typeAndSend('check the volume and the apps');
   await waitFor(async () => (await page.locator('.m-msg.assistant').last().textContent()).includes('The volume is fine'));
-  const steps = page.locator('.m-steps').last();
-  assert.match(await steps.locator('.m-steps-label').textContent(), /^Checked your computer$/);
-  assert.equal(await steps.evaluate((d) => d.open), false, 'folded once the turn is over');
-  await steps.locator('.m-steps-head').click();
-  assert.equal(await steps.locator('.m-steps-list > li').count(), 2);
-  const first = steps.locator('.m-step-line').first();
+  const steps = page.locator('#m-log .steps').last();
+  assert.match(await steps.locator('.steps-label').textContent(), /^Checked your computer$/);
+  assert.equal(await steps.locator('.steps-box').evaluate((d) => d.open), false, 'folded once the turn is over');
+  await steps.locator('.steps-head').click();
+  assert.equal(await steps.locator('.steps-list > li').count(), 2);
+  const first = steps.locator('.step-line').first();
   const lineBox = await first.boundingBox();
   assert.ok(lineBox.height >= 44, `a step line is a 44 pt target (${lineBox.height})`);
   await first.click();
-  assert.match(await steps.locator('.m-step-facts').first().textContent(), /^on PC/);
+  assert.match(await steps.locator('.step-facts').first().textContent(), /^on PC/);
   await shot('steps-dark');
 });
 
@@ -267,6 +269,37 @@ test('artifacts: a reply that makes one shows a card, the card opens the viewer,
   await page.click('#m-tabs [data-tab="chat"]');
 });
 
+test('a plot opens full width with its sliders, and maximize and restore keep the slider and never reload the frame', async () => {
+  rig.model.script({ content: ['<jarvis-artifact id="wave" type="chart" title="Sine wave">', '{"type":"function","functions":["a*sin(x)"],"x":{"min":-6,"max":6},"params":{"a":{"value":1,"min":0,"max":3,"step":0.5}}}', '</jarvis-artifact>'].join('\n') });
+  await typeAndSend('plot it');
+  await page.click('.m-art-card[data-art="wave"]');
+  await page.waitForSelector('.m-sheet.open iframe.m-art-frame');
+  const slider = page.frameLocator('iframe.m-art-frame').locator('input[type=range]');
+  await slider.waitFor();
+  await sheetSettled();
+  const inside = () => slider.evaluate((s) => ({ value: s.value, mark: window.mark ?? null, width: innerWidth }));
+  await slider.evaluate((s) => { window.mark = 'same document'; s.value = '2.5'; s.dispatchEvent(new Event('input')); });
+  const panel = () => page.locator('.m-sheet .m-panel').boundingBox();
+  const screen = page.viewportSize();
+  assert.equal((await inside()).width, screen.width, 'the frame fills the viewer');
+  const small = await panel();
+  await page.getByRole('button', { name: 'Maximize' }).click();
+  assert.deepEqual(await panel(), { x: 0, y: 0, width: screen.width, height: screen.height });
+  const restore = await page.getByRole('button', { name: 'Restore' }).boundingBox();
+  assert.ok(restore.width >= 44 && restore.height >= 44);
+  assert.equal(await page.getByRole('button', { name: 'Close' }).isVisible(), false, 'only the restore button is left');
+  assert.deepEqual(await inside(), { value: '2.5', mark: 'same document', width: screen.width });
+  await shot('artifact-max-dark');
+  await page.getByRole('button', { name: 'Restore' }).click();
+  assert.deepEqual(await panel(), small);
+  assert.deepEqual(await inside(), { value: '2.5', mark: 'same document', width: screen.width });
+  await page.getByRole('button', { name: 'Maximize' }).click();
+  await page.keyboard.press('Escape'); // first Esc restores, the next closes
+  assert.deepEqual(await panel(), small);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.m-sheet', { state: 'detached' });
+});
+
 test('the Back swipe closes a sheet instead of leaving the page', async () => {
   const before = page.url();
   await page.click('#m-title');
@@ -280,7 +313,19 @@ test('chat settings: computer and effort are segmented controls (44 pt), the cho
   await page.click('#m-title');
   await page.waitForSelector('.m-seg');
   const seg = await page.locator('.m-seg-btn').first().boundingBox();
-  assert.ok(seg.height >= 36 && (await page.locator('.m-seg').first().boundingBox()).height >= 44);
+  assert.ok(seg.height >= 44, 'a full finger, though the track is drawn shorter');
+  // the thumb lies on the choice, can be told from its track, and the words do not move when pressed
+  const thumb = () => page.locator('.m-seg').first().evaluate((w) => { const t = getComputedStyle(w, '::after'), on = w.querySelector('[aria-checked="true"]'); return { thumb: [new DOMMatrix(t.transform).m41, parseFloat(t.width)].map(Math.round), on: [on.offsetLeft, on.offsetWidth], colours: [t.backgroundColor, getComputedStyle(w, '::before').backgroundColor], press: getComputedStyle(on).transform }; });
+  for (const name of ['Mac', 'PC']) {
+    await page.getByRole('radio', { name }).click();
+    await page.waitForTimeout(300);
+    const s = await thumb();
+    assert.ok(s.thumb.every((v, i) => Math.abs(v - s.on[i]) <= 1), `${name}: ${JSON.stringify(s)}`);
+    const lum = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [x, y] = s.colours.map(lum).sort((p, q) => q - p);
+    assert.ok((x + 0.05) / (y + 0.05) > 1.25, `the thumb stands out from its track: ${s.colours}`);
+    assert.equal(s.press, 'none');
+  }
   await page.getByRole('radio', { name: 'Mac' }).click();
   await waitFor(() => rig.target.get() === 'mac');
   await page.getByRole('radio', { name: 'PC' }).click();
@@ -294,22 +339,22 @@ test('chat settings: computer and effort are segmented controls (44 pt), the cho
   await page.waitForSelector('.m-sheet', { state: 'detached' });
 });
 
-test('the model sheet: the three everyday models only, and for the one in use a vision row and its context sizes, each a 44 pt reload', async () => {
+test('the model sheet: the three everyday models only, and for the one in use a vision row and the Thinking toggle; the context size follows vision', async () => {
   const native = rig.model.native;
   native.installed.add('ternary-bonsai-2.5-27b-text'); native.vision.add('ternary-bonsai-2.5-27b'); // LM Studio lists the vision model and its text-only twin
   native.log.length = 0;
   await page.focus('#m-input'); // the model pill shows while the field has the keyboard
   await page.click('#m-model');
   await page.waitForSelector('.m-sheet.open .m-row');
-  assert.equal(await page.locator('.m-sheet.open .m-list .m-row:not(.m-vision)').count(), 1, 'the Coder is not one of the three, the twin is not a model');
-  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-title'), /Ternary Bonsai 2\.5 27B/);
+  assert.equal(await page.locator('.m-sheet.open .m-list .m-row:not(.m-vision, .m-switch-row)').count(), 1, 'the Coder is not one of the three, the twin is not a model');
+  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision, .m-switch-row) .m-row-title'), /^Bonsai 2\.5$/);
   const vision = page.locator('.m-sheet.open .m-vision');
   assert.equal(await vision.getAttribute('aria-pressed'), 'true');
   assert.match(await vision.textContent(), /Vision on/);
-  const chips = await page.locator('.m-sheet.open .m-ctx-chip').evaluateAll((cs) => cs.map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, over: c.dataset.over ?? null })));
-  assert.deepEqual(chips.map((c) => c.text), ['32K', '64K', '96K', '128K', '160K', '192K']);
-  assert.ok(chips.every((c) => c.h >= 44), 'every size is a 44 pt target');
-  assert.deepEqual(chips.filter((c) => c.over).map((c) => c.text), ['128K', '160K', '192K'], 'sizes past what fits with vision on are dashed');
+  assert.equal(await page.locator('.m-ctx-chip').count(), 0);
+  const think = page.locator('.m-switch-row');
+  assert.ok((await think.boundingBox()).height >= 44);
+  assert.equal(await think.isDisabled(), true); // the rig's profile does not think
   await shot('models-sheet-dark');
   await vision.tap();
   await page.waitForSelector('.m-sheet', { state: 'detached' });
@@ -319,7 +364,7 @@ test('the model sheet: the three everyday models only, and for the one in use a 
   await page.click('#m-model');
   await page.waitForSelector('.m-sheet.open .m-vision');
   assert.match(await page.textContent('.m-sheet.open .m-vision'), /Vision off/);
-  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision) .m-row-sub'), /128k context/); // vision off loads 131072
+  assert.match(await page.textContent('.m-sheet.open .m-list .m-row:not(.m-vision, .m-switch-row) .m-row-sub'), /vision off/);
   await page.goBack(); // the Back swipe closes the sheet
   await page.waitForSelector('.m-sheet', { state: 'detached' });
   await page.evaluate(() => document.activeElement?.blur());
@@ -431,6 +476,63 @@ test('a small phone (iPhone SE) and a large one (Pro Max): everything fits, noth
     assert.ok(g.heroTop >= g.barBottom && g.heroBottom <= g.ft, `${device}: the mesh fits between the bar and the composer`);
     await shot(`empty-${name}`);
   }
+});
+
+const reload = async () => { await page.goto(`http://localhost:${VITE_PORT}/mobile.html`); await page.waitForSelector('#m-app[data-state="online"]', { timeout: 15000 }); };
+const openSheetList = async () => { await page.click('#m-menu'); await page.click('.m-drawer button:has-text("View all")'); await page.waitForSelector('.m-chats .m-row'); await sheetSettled(); };
+const newChatButton = async () => { await page.click('#m-bar-right button[aria-label="New chat"]'); await page.evaluate(() => document.getElementById('m-input').blur()); };
+const draftCount = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('jarvis.phone.drafts') ?? '{}')).length);
+
+test('unsent text stays with its chat over New chat, a chat switch and a reload, and goes once sent; the id is saved as soon as it is made', async () => {
+  await ctx.close();
+  await open();
+  const id = await page.evaluate(() => localStorage.getItem('jarvis.phone.conv'));
+  assert.match(id, /^p-/, 'saved before any switch');
+  await page.fill('#m-input', 'unsent in the new chat');
+  await reload();
+  assert.equal(await page.evaluate(() => localStorage.getItem('jarvis.phone.conv')), id, 'the same chat after a reload');
+  assert.equal(await page.inputValue('#m-input'), 'unsent in the new chat');
+  assert.equal(await page.getAttribute('#m-send', 'aria-disabled'), 'false');
+  rig.model.script({ content: 'Got it.' });
+  await typeAndSend('first message');
+  await waitFor(async () => (await page.locator('.m-msg.assistant').count()) === 1 && (await page.locator('#m-app[data-busy]').count()) === 0);
+  assert.equal(await draftCount(), 0, 'sent: the draft is gone');
+  await page.fill('#m-input', 'half a follow-up');
+  await newChatButton();
+  assert.equal(await page.inputValue('#m-input'), '', 'it does not follow into another chat');
+  await page.fill('#m-input', 'the other draft');
+  await openSheetList();
+  await page.click('.m-chats .m-row:has-text("first message")');
+  await waitFor(async () => (await page.inputValue('#m-input')) === 'half a follow-up');
+  await newChatButton();
+  assert.equal(await page.inputValue('#m-input'), 'the other draft', 'New chat goes back to the unsent new chat');
+  await page.fill('#m-input', '');
+  assert.equal(await draftCount(), 1, 'an emptied field leaves nothing behind');
+});
+
+test('deleting a chat takes a second tap, and the button goes back on a tap elsewhere or after a few seconds', async () => {
+  rig.model.script({ content: 'Sure.' });
+  await typeAndSend('second chat');
+  await waitFor(async () => (await page.locator('#m-app[data-busy]').count()) === 0 && (await page.locator('.m-msg.assistant').count()) === 1);
+  await openSheetList();
+  await page.click('.m-chats ~ * button:has-text("Edit"), .m-sheet button:has-text("Edit")');
+  const dels = page.locator('.m-chats .m-danger-btn');
+  const n = await dels.count();
+  assert.ok(n >= 2, `two chats to delete (${n})`);
+  await dels.nth(0).click();
+  assert.equal(await dels.nth(0).textContent(), 'Tap again');
+  assert.equal(await dels.count(), n, 'one tap deletes nothing');
+  await dels.nth(1).click();
+  assert.deepEqual([await dels.nth(0).textContent(), await dels.nth(1).textContent()], ['Delete', 'Tap again'], 'arming another resets the first');
+  await page.click('.m-chats .m-search');
+  assert.equal(await dels.nth(1).textContent(), 'Delete', 'a tap elsewhere resets it');
+  await dels.nth(1).click();
+  await waitFor(async () => (await dels.nth(1).textContent()) === 'Delete', { timeout: 6000 });
+  await page.waitForTimeout(350);
+  await dels.nth(0).click();
+  await page.waitForTimeout(350); // two taps closer than 300 ms are swallowed (no double-tap zoom)
+  await dels.nth(0).click();
+  await waitFor(async () => (await dels.count()) === n - 1);
 });
 
 test('no script errors on the page', () => { assert.deepEqual(errors, []); });

@@ -1,13 +1,15 @@
 // The sidebar's list of saved chats and the title of the chat that is open.
-// Pinned chats first, then folders (a project is a folder: open it to see its chats, drop a chat on it to file it), then recent
-// chats; search, inline rename, a right-click menu, and a typing animation when the model names a chat.
+// Pinned holds the pinned chats and then the folders (a project is a folder: open it to see its chats, drop a chat on it to file it);
+// Recents holds the rest. Both sections fold. Search, inline rename, a right-click menu, and a typing animation when the model names a chat.
 // Everything that changes a chat goes through `jarvis:session-op` (chat-ui.js owns the open conversation).
 import { listSessions } from './sessions.js';
+import { runAppCommand } from './chat-ui.js';
 import { setMathText } from './inline-math.js';
 import { setPage } from './whiteboard-mode.js';
 import { registerContext } from './native-chrome.js';
 import { listProjects, getProjectById, onProjects, createProject, updateProject, deleteProject } from './projects.js';
 import { icon } from '../icons/index.js';
+import { pageZoom } from './zoom.js';
 import { serverMode, getConvId, chatStates, onLink } from './server-link.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,13 +26,8 @@ let typing = null; // { id, name }: the chat the model just named, typed out onc
 
 const op = (detail) => document.dispatchEvent(new CustomEvent('jarvis:session-op', { detail }));
 
-// Slash commands go through the message field, the one door chat-ui.js guards.
-// Typed by the app, not the user: chat-ui.js does not echo these into the conversation (quiet).
-export function run(text) {
-  input.dataset.quiet = '1';
-  input.value = text;
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-}
+// Commands of the app itself go through chat-ui.js like typed ones, but leave the message field and its draft alone.
+export const run = runAppCommand;
 export function openSession(s) {
   current = s.id;
   setPage(s.mode === 'code' ? 'code' : 'chat');
@@ -63,9 +60,7 @@ export async function refreshChats() {
   syncHead();
 }
 
-function label(text) {
-  return Object.assign(document.createElement('div'), { className: 'list-label', textContent: text });
-}
+const note = (text) => Object.assign(document.createElement('div'), { className: 'chat-list-empty', textContent: text });
 
 // A chat in the list: the row, and a "more" button at its right that shows on hover and opens the right-click menu.
 function row(s) {
@@ -73,6 +68,7 @@ function row(s) {
   const b = chatButton(s);
   const more = Object.assign(document.createElement('button'), { type: 'button', className: 'ci-more', title: 'More', innerHTML: icon('more', { size: 16 }) });
   more.setAttribute('aria-label', `More for ${s.name || 'this chat'}`);
+  more.dataset.key = `m:${s.id}`;
   more.addEventListener('click', (e) => { e.stopPropagation(); openMenuAt(b, more); });
   wrap.append(b, more);
   return wrap;
@@ -84,6 +80,8 @@ function openMenuAt(target, anchor) {
 function chatButton(s) {
   const b = Object.assign(document.createElement('button'), { type: 'button', className: `chat-item${s.id === current ? ' current' : ''}` });
   b.dataset.id = s.id;
+  b.dataset.key = `c:${s.id}`;
+  if (s.id === current) b.setAttribute('aria-current', 'true');
   const name = Object.assign(document.createElement('span'), { className: 'ci-name' });
   if (typing?.id === s.id) { typeInto(name, typing.name); typing = null; } else setMathText(name, s.name || 'Untitled');
   b.append(name);
@@ -99,8 +97,8 @@ function chatButton(s) {
 
 // --- which chats are working ---------------------------------------------------------------------
 // A spinner on a chat the model is answering in, an amber dot where an approval waits, a dot on a chat that finished while another
-// was open. Set in place on the existing rows (no rebuild), so a click or drag in the list is not interrupted. A closed folder
-// carries the most urgent state of its chats.
+// was open. Set in place on the existing rows (no rebuild), so a click or drag in the list is not interrupted. A folder or a folded
+// section carries, for the chats it does not show, the most urgent state and the fill that marks the open chat.
 const STATE_TEXT = { running: 'Working', waiting: 'Needs your approval', unseen: 'New reply' };
 const URGENCY = ['waiting', 'running', 'unseen'];
 function setState(node, st, name) {
@@ -113,11 +111,18 @@ function syncStates() {
   const states = serverMode() ? chatStates() : new Map();
   const nameOf = new Map(sessions.map((s) => [s.id, s.name || 'Untitled']));
   for (const b of list.querySelectorAll('.chat-item')) setState(b, states.get(b.dataset.id) ?? null, nameOf.get(b.dataset.id) ?? '');
-  for (const f of list.querySelectorAll('.folder-item')) {
-    const mine = sessions.filter((s) => s.project === f.dataset.id).map((s) => states.get(s.id)).filter(Boolean);
-    const st = openFolders.has(f.dataset.id) ? null : URGENCY.find((u) => mine.includes(u)) ?? null;
-    if (st) f.dataset.state = st; else delete f.dataset.state;
-  }
+  const shown = new Set([...list.querySelectorAll('.chat-item')].map((b) => b.dataset.id));
+  const stand = (el, name, chats) => { // el stands in for these chats
+    const st = URGENCY.find((u) => chats.some((s) => states.get(s.id) === u));
+    const open = chats.some((s) => s.id === current);
+    if (st) el.dataset.state = st; else delete el.dataset.state;
+    el.classList.toggle('holds-open', open);
+    const says = [open && 'holds the open chat', st && STATE_TEXT[st].toLowerCase()].filter(Boolean).join(', ');
+    el.title = says ? `${name}: ${says}` : el.matches('.folder-item') ? name : '';
+    if (says) el.setAttribute('aria-label', `${name}, ${says}`); else el.removeAttribute('aria-label');
+  };
+  for (const f of list.querySelectorAll('.folder-item')) stand(f, getProjectById(f.dataset.id)?.name ?? '', sessions.filter((s) => s.project === f.dataset.id && !shown.has(s.id)));
+  for (const t of list.querySelectorAll('.sec-toggle')) stand(t, t.textContent, folded.has(t.dataset.section) ? sessions.filter((s) => underPinned(s) === (t.dataset.section === 'pinned')) : []);
 }
 onLink((e) => { if (e.type === 'chat-states') syncStates(); });
 
@@ -127,13 +132,40 @@ let openFolders = new Set();
 try { openFolders = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')); } catch { /* none open */ }
 const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify([...openFolders])); } catch { /* storage blocked */ } };
 let renamingFolder = null;
+const FIRST = 5; // the chats an open folder shows before "View all"
+const wholeFolders = new Set(); // the folders showing every chat, until the app is closed
+let filed = ''; // the chat dropped into a folder last: shown there even when it is an old one
+// The first n, and always the open chat (a pinned one is already at the top).
+const firstOf = (chats, n) => chats.filter((s, i) => i < n || s.id === filed || (s.id === current && !s.pinned));
+const underPinned = (s) => !!(s.pinned || (s.project && getProjectById(s.project)));
+
+// --- the two sections, which fold ---------------------------------------------------------------------
+const FOLD_KEY = 'jarvis.sections.folded';
+let folded = new Set();
+try { folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]')); } catch { /* none folded */ }
+function fold(id, on) {
+  if (on) folded.add(id); else folded.delete(id);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch { /* storage blocked */ }
+  paint();
+}
+function section(id, text) {
+  const head = Object.assign(document.createElement('div'), { className: 'list-label' });
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sec-toggle', innerHTML: `${text}${icon('chevron-down', { size: 14 })}` });
+  b.dataset.section = id;
+  b.dataset.key = `s:${id}`;
+  b.setAttribute('aria-expanded', String(!folded.has(id)));
+  b.addEventListener('click', () => fold(id, !folded.has(id)));
+  head.append(b);
+  return head;
+}
 
 function folderRow(p, chats) {
   const isOpen = openFolders.has(p.id);
   const b = Object.assign(document.createElement('div'), { className: 'folder-item', role: 'button', tabIndex: 0 });
   b.dataset.id = p.id;
+  b.dataset.key = `f:${p.id}`;
   b.setAttribute('aria-expanded', String(isOpen));
-  b.insertAdjacentHTML('beforeend', `<span class="chev">${icon('chevron-right', { size: 14 })}</span>${icon(isOpen ? 'folder-open' : 'folder', { size: 16 })}`);
+  b.insertAdjacentHTML('beforeend', icon(isOpen ? 'folder-open' : 'folder'));
   if (renamingFolder === p.id) {
     const field = Object.assign(document.createElement('input'), { className: 'ci-edit', value: p.name, maxLength: 60, spellcheck: false });
     field.setAttribute('aria-label', 'Folder name');
@@ -155,42 +187,71 @@ function folderRow(p, chats) {
   return b;
 }
 
-function foldersHeader() {
-  const head = Object.assign(document.createElement('div'), { className: 'list-label with-action' });
-  head.append(Object.assign(document.createElement('span'), { textContent: 'Folders' }));
+// What an open folder shows, behind one thin line: up to five chats, newest first, then "View all".
+function folderChats(p, mine) {
+  const box = Object.assign(document.createElement('div'), { className: 'folder-chats' });
+  const whole = wholeFolders.has(p.id);
+  const some = firstOf(mine, whole ? mine.length : FIRST);
+  box.append(...some.map((s) => {
+    const r = row(s);
+    r.classList.add('in-folder');
+    r.querySelector('.ci-tag')?.remove();
+    if (s.pinned) { const b = r.firstChild; b.classList.remove('current'); b.removeAttribute('aria-current'); } // its row at the top carries the mark
+    return r;
+  }));
+  if (!mine.length) box.append(note('Empty. Drag a chat here.'));
+  if (some.length < mine.length || (whole && mine.length > FIRST)) {
+    const all = Object.assign(document.createElement('button'), { type: 'button', className: 'folder-all', textContent: whole ? 'Show less' : 'View all' });
+    all.setAttribute('aria-label', whole ? `Show less of ${p.name}` : `View all ${mine.length} chats in ${p.name}`);
+    all.dataset.key = `a:${p.id}`;
+    all.addEventListener('click', () => { if (whole) wholeFolders.delete(p.id); else wholeFolders.add(p.id); paint(); });
+    box.append(all);
+  }
+  return box;
+}
+
+function pinnedHeader() {
+  const head = section('pinned', 'Pinned');
+  head.classList.add('with-action');
   const add = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-btn', id: 'folder-add', title: 'New folder', innerHTML: icon('folder-plus', { size: 16 }) });
   add.setAttribute('aria-label', 'New folder');
-  add.addEventListener('click', () => { const p = createProject('New folder'); openFolders.add(p.id); saveOpen(); renamingFolder = p.id; paint(); });
+  add.addEventListener('click', () => { const p = createProject('New folder'); openFolders.add(p.id); saveOpen(); renamingFolder = p.id; fold('pinned', false); });
   head.append(add);
   return head;
 }
 
-function paint() {
-  const q = query.trim().toLowerCase();
-  const shown = sessions.filter((s) => !q || (s.name ?? '').toLowerCase().includes(q));
-  if (q) { // searching: one flat list across everything, folder or not
-    list.replaceChildren(...(shown.length ? shown.slice(0, 60).map(row) : [Object.assign(document.createElement('div'), { className: 'chat-list-empty', textContent: 'No chat matches.' })]));
-    syncStates();
-    return;
+function listNodes() {
+  const nodes = [pinnedHeader()];
+  if (!folded.has('pinned')) {
+    nodes.push(...sessions.filter((s) => s.pinned).map(row));
+    listProjects().forEach((p) => {
+      const mine = sessions.filter((s) => s.project === p.id);
+      nodes.push(folderRow(p, mine));
+      if (openFolders.has(p.id)) nodes.push(folderChats(p, mine));
+    });
+    if (nodes.length === 1) nodes.push(note('Pin a chat or add a folder to keep it here.'));
   }
-  const nodes = [];
-  const pinned = shown.filter((s) => s.pinned);
-  if (pinned.length) nodes.push(label('Pinned'), ...pinned.map(row));
-  const projects = listProjects();
-  nodes.push(foldersHeader());
-  if (!projects.length) nodes.push(Object.assign(document.createElement('div'), { className: 'chat-list-empty', textContent: 'No folders yet.' }));
-  projects.forEach((p) => {
-    const mine = shown.filter((s) => s.project === p.id && !s.pinned);
-    nodes.push(folderRow(p, mine));
-    if (openFolders.has(p.id)) nodes.push(...(mine.length ? mine.map((s) => { const r = row(s); r.classList.add('in-folder'); r.querySelector('.ci-tag')?.remove(); return r; }) : [Object.assign(document.createElement('div'), { className: 'chat-list-empty in-folder', textContent: 'Empty. Drag a chat here.' })]));
-  });
-  const loose = shown.filter((s) => !s.pinned && !(s.project && getProjectById(s.project))).slice(0, 60);
-  const recent = label('Recents');
+  const recent = section('recents', 'Recents');
   recent.dataset.dropFolder = ''; // a chat dragged onto Recents leaves its folder
   nodes.push(recent);
-  nodes.push(...(loose.length ? loose.map(row) : [Object.assign(document.createElement('div'), { className: 'chat-list-empty', textContent: sessions.length ? 'Every chat is in a folder.' : 'No saved chats yet.' })]));
-  list.replaceChildren(...nodes);
+  if (!folded.has('recents')) nodes.push(...(sessions.length ? firstOf(sessions.filter((s) => !underPinned(s)), 60).map(row) : [note('No saved chats yet.')]));
+  return nodes;
+}
+function paint() {
+  const q = query.trim().toLowerCase();
+  // the rows are rebuilt: the keyboard stays on the one it was on (a pinned chat in a folder has two)
+  const key = list.contains(document.activeElement) && document.activeElement.dataset.key;
+  const twins = () => [...list.querySelectorAll('[data-key]')].filter((el) => el.dataset.key === key);
+  const at = key ? twins().indexOf(document.activeElement) : -1;
+  if (q) { // searching: one flat list across everything, folder or not
+    const hits = sessions.filter((s) => (s.name ?? '').toLowerCase().includes(q)).slice(0, 60).map(row);
+    hits.forEach((r) => r.setAttribute('role', 'presentation'));
+    list.replaceChildren(...(hits.length ? hits : [note('No chat matches.')]));
+  } else list.replaceChildren(...listNodes());
+  list.setAttribute('role', q ? 'listbox' : 'group');
   syncStates();
+  sideKeys.sync();
+  if (at >= 0) (twins()[at] ?? twins()[0])?.focus({ preventScroll: true });
 }
 
 // --- dragging a chat into a folder ---------------------------------------------------------------------
@@ -212,7 +273,7 @@ document.addEventListener('pointermove', (e) => {
     document.body.append(drag.ghost);
     document.body.classList.add('dragging-chat');
   }
-  drag.ghost.style.translate = `${e.clientX + 12}px ${e.clientY + 12}px`;
+  drag.ghost.style.translate = `${e.clientX / pageZoom() + 12}px ${e.clientY / pageZoom() + 12}px`;
   const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop-folder]') ?? null;
   if (over !== drag.over) { drag.over?.removeAttribute('data-drop'); over?.setAttribute('data-drop', 'on'); drag.over = over; }
 });
@@ -228,7 +289,7 @@ function endDrag(commit) {
   setTimeout(() => { suppressClick = false; }, 0);
   if (!commit || !d.over) return;
   const folder = d.over.dataset.dropFolder || null;
-  if (folder) { openFolders.add(folder); saveOpen(); }
+  if (folder) { openFolders.add(folder); saveOpen(); filed = d.s.id; }
   op({ op: 'patch', id: d.s.id, patch: { project: folder } });
 }
 document.addEventListener('pointerup', () => endDrag(true));
@@ -262,6 +323,36 @@ function rename(btn, s) {
 }
 
 // --- search ---------------------------------------------------------------------
+// The keys of a search field over a list of chats: the arrows move a mark through the matches (the first is marked as you type), Enter
+// opens the marked one, Esc leaves for the message field. The field keeps the focus and names the marked row (aria-activedescendant).
+function searchKeys(field, box, rowSel, { opened = () => {}, leave }) {
+  let marked = ''; // the chat's id, so a repaint keeps the mark
+  const rows = () => (box.getAttribute('role') === 'listbox' ? [...box.querySelectorAll(rowSel)] : []);
+  const typed = () => !!field.value.trim();
+  field.setAttribute('aria-controls', box.id);
+  function mark(all, i) {
+    all.forEach((r, n) => { r.id = `${box.id}-${n}`; r.setAttribute('role', 'option'); r.setAttribute('aria-selected', String(n === i)); });
+    marked = all[i]?.dataset.id ?? '';
+    if (all[i]) field.setAttribute('aria-activedescendant', all[i].id); else field.removeAttribute('aria-activedescendant');
+  }
+  const where = (all) => { const i = all.findIndex((r) => r.dataset.id === marked); return i < 0 && typed() ? 0 : i; };
+  const sync = () => { const all = rows(); mark(all, where(all)); };
+  field.addEventListener('input', () => { marked = ''; sync(); box.scrollTop = 0; });
+  field.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    const all = rows();
+    const i = where(all);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); input.focus(); }
+    else if (e.key === 'Enter' && all[i]) { e.preventDefault(); all[i].click(); opened(); input.focus(); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && all.length) {
+      e.preventDefault();
+      const to = Math.max(0, Math.min(all.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+      mark(all, to);
+      all[to].scrollIntoView({ block: 'nearest' });
+    }
+  });
+  return { sync };
+}
 const searchBtn = $('chat-search-btn');
 const searchBox = $('chat-search');
 function setSearch(open) {
@@ -272,7 +363,7 @@ function setSearch(open) {
 const chatsPage = $('page-chats'); // the nodes design has a Chats page; the classic one keeps the sidebar's search field
 if (!chatsPage) searchBtn.addEventListener('click', () => setSearch(searchBox.hidden));
 searchBox.addEventListener('input', () => { query = searchBox.value; paint(); });
-searchBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setSearch(false); } });
+const sideKeys = searchKeys(searchBox, list, '.chat-item', { opened: () => setSearch(false), leave: () => setSearch(false) });
 document.addEventListener('jarvis:search-chats', () => { if (chatsPage) { setPage('chats'); $('chats-q').focus(); } else setSearch(true); });
 
 // --- the Chats page: every chat, newest first, with its summary when it has one ---------------------------------------------------
@@ -284,6 +375,7 @@ function paintChats() {
   if (!shown.length) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty-note', textContent: q ? 'No chats match.' : 'No saved chats yet.' })); return; }
   box.replaceChildren(...shown.map((s) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chats-row' });
+    b.dataset.id = s.id;
     const top = Object.assign(document.createElement('span'), { className: 'chats-top' });
     top.append(Object.assign(document.createElement('span'), { className: 'chats-name', textContent: s.name || 'Untitled' }),
       Object.assign(document.createElement('span'), { className: 'chats-when', textContent: s.updated ? new Date(s.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '' }));
@@ -292,10 +384,16 @@ function paintChats() {
     b.addEventListener('click', () => openSession(s));
     return b;
   }));
+  pageKeys.sync();
 }
+let pageKeys;
 if (chatsPage) {
+  let cameFrom = 'chat';
   $('chats-q').addEventListener('input', paintChats);
-  document.addEventListener('jarvis:page', paintChats);
+  document.addEventListener('jarvis:page', (e) => { if (['chat', 'code'].includes(e.detail.page)) cameFrom = e.detail.page; paintChats(); });
+  $('chats-list').setAttribute('role', 'listbox');
+  $('chats-list').setAttribute('aria-label', 'Chats');
+  pageKeys = searchKeys($('chats-q'), $('chats-list'), '.chats-row', { leave: () => setPage(cameFrom) });
 }
 
 // --- right-click on a chat ---------------------------------------------------------------------

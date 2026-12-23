@@ -1,0 +1,138 @@
+/* Jarvis Mode (src/core/jarvis-mode.js): the whole window, mostly empty. The notch, the node sphere in the exact middle, one caption, the buttons.
+   Sizes follow the window through cq units, so the app's own zoom is counted too. */
+#page-jarvis { display: none; position: fixed; inset: 0; z-index: 50; container-type: size; background: var(--bg); overflow: hidden; user-select: none; }
+#page-jarvis:focus { outline: none; }
+body[data-page="jarvis"] #page-jarvis { display: block; }
+body[data-page="jarvis"] :is(#sidebar, #main) { display: none; }
+
+/* The measures of the page, one set for every window and a larger one for a large window (a container query cannot style the page itself, so they are on its parts).
+   From the middle down it is one column: ring, --jm-gap, caption, --jm-gap-2, buttons, hint line. The buttons stand --jm-bar from the bottom, so that the hint
+   line is on the last line of the corners, or on a tall window on the one above it, nearer the caption. On a low one the ring gives way until the column fits. */
+#page-jarvis > * {
+  --jm-edge: var(--s-6); --jm-side: var(--s-7); --jm-row: var(--lh-sm); /* the corners: distance from the bottom and top, from the sides, one line */
+  --jm-text: var(--fs-3); --jm-words: var(--fs-5); --jm-line: var(--lh-md);
+  --jm-hello: 400 var(--fs-6)/var(--lh-lg) var(--display, var(--sans)); --jm-clock: 300 40px/44px var(--display, var(--sans));
+  --jm-btn: var(--tap); --jm-talk: 56px; --jm-icon: 20px; --jm-between: var(--s-4);
+  --jm-gap: clamp(40px, 3cqmin, var(--s-7)); /* at least the status line, with 12 px over it and 8 under it (jarvis-activity.css) */ --jm-gap-2: var(--s-3); --jm-foot: calc(var(--jm-edge) + var(--jm-row) + var(--s-3));
+  --jm-ring: max(96px, min(52cqmin, calc(100cqh - 2 * (var(--jm-gap) + 2 * var(--jm-line) + var(--jm-gap-2) + var(--jm-talk) + var(--jm-foot)))));
+  --jm-bar: var(--jm-foot);
+  --jm-field: min(420px, calc(100cqw - 640px));
+  --jm-half: calc(var(--jm-talk) / 2 + 2 * (var(--jm-between) + var(--jm-btn))); /* half the row of buttons: the corners end before it */
+}
+#page-jarvis:has(#jm-line:not([hidden])) > * { --jm-half: calc(var(--jm-field) / 2 + 2 * (var(--jm-between) + var(--jm-btn))); }
+@container (max-height: 899px) { #page-jarvis > * { --jm-gap: clamp(var(--s-3), 3cqmin, var(--s-7)); } }
+@container (max-height: 720px) { #page-jarvis > * { --jm-edge: var(--s-5); --jm-talk: 48px; --jm-gap: var(--s-3); --jm-foot: calc(var(--jm-edge) + var(--jm-row) + var(--s-1)); } }
+@container (max-height: 480px) { /* the smallest window zoomed in: everything gives a little, so that the sphere is still there */
+  #page-jarvis > * { --jm-edge: var(--s-4); --jm-side: var(--s-4); --jm-text: var(--fs-2); --jm-words: var(--fs-4); --jm-line: var(--lh-sm); --jm-hello: 400 var(--fs-5)/var(--lh-md) var(--display, var(--sans)); --jm-clock: 300 28px/32px var(--display, var(--sans));
+    --jm-btn: 36px; --jm-talk: 40px; --jm-gap: var(--s-2); --jm-gap-2: var(--s-1); --jm-foot: var(--s-4); }
+  #page-jarvis > .jm-tip { display: none; }
+}
+@container (max-width: 900px) {
+  #page-jarvis > * { --jm-field: min(420px, calc(100cqw - 320px)); }
+  #page-jarvis:has(#jm-line:not([hidden])) > :is(.jm-bl, .jm-br) { display: none; } /* the field needs their room */
+}
+@container (max-width: 640px) { #page-jarvis > :is(.jm-bl, .jm-br) { display: none; } }
+@container (min-width: 1600px) and (min-height: 1200px) {
+  #page-jarvis > * {
+    --jm-edge: var(--s-7); --jm-side: var(--s-8); --jm-row: var(--lh-md);
+    --jm-text: var(--fs-5); --jm-words: var(--fs-6); --jm-line: var(--lh-lg);
+    --jm-hello: 400 32px/40px var(--display, var(--sans)); --jm-clock: 300 56px/60px var(--display, var(--sans));
+    --jm-btn: 56px; --jm-talk: 72px; --jm-icon: 24px; --jm-between: var(--s-5); --jm-field: 560px;
+  }
+  #page-jarvis > .jm-notch { zoom: 1.25; } /* whole, so its outline keeps its shape */
+  #page-jarvis > .jm-top { height: 25px; /* optical: 20 px times 1.25, to meet the outline */ }
+}
+@container (min-height: 1320px) { #page-jarvis > * { --jm-bar: calc(var(--jm-foot) + var(--jm-row) + var(--s-2)); } }
+
+/* the header line runs into the notch: the line is 19 to 20, its middle is where the outline of the notch begins */
+.jm-top { position: absolute; inset: 0 0 auto; height: 20px; border-bottom: 1px solid var(--border-strong); mask-image: linear-gradient(to right, transparent 25%, black 45%, black 55%, transparent 75%); -webkit-mask-image: linear-gradient(to right, transparent 25%, black 45%, black 55%, transparent 75%); } /* only near the notch */
+.jm-notch { position: absolute; top: 0; left: 50%; width: 176px; height: 36px; translate: -50% 0; z-index: 2; pointer-events: none; }
+.jm-notch svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.jm-notch-body { fill: var(--bg); }
+.jm-notch-line { fill: none; stroke: var(--border-strong); stroke-width: 1; }
+.jm-notch-in { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+#jm-state { font: 400 var(--fs-2)/var(--lh-xs) var(--sans); color: var(--text-3); white-space: nowrap; }
+#jm-state[data-on] { color: var(--text); } /* he is doing something, or waits for you */
+/* what is not working, by name, under the notch; quiet while all is well. The mark is red, the words are not */
+#jm-services { position: absolute; top: calc(100% + var(--s-2)); left: 50%; translate: -50% 0; display: flex; gap: var(--s-4); width: max-content; pointer-events: auto; font: 400 var(--fs-2)/var(--lh-xs) var(--sans); color: var(--text-2); }
+#jm-services:not(:has([data-state="error"])), #jm-services .svc:not([data-state="error"]) { display: none; }
+
+/* the canvas is as big as the window is high, so a ripple has room to fade; the sphere is 34 % of it (data-mesh-share), with the ring around it at 52 % (it opens to about 45 %) */
+.orb.jm-sphere { --orb-size: calc(var(--jm-ring) / 0.52); position: absolute; top: 50%; left: 50%; translate: -50% -50%; cursor: grab; touch-action: none; }
+.jm-ring { position: absolute; top: 50%; left: 50%; width: var(--jm-ring); height: var(--jm-ring); translate: -50% -50%; pointer-events: none; }
+.jm-ring line { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.jm-ring line[data-gone] { stroke: var(--accent-mid); }
+
+/* the corners: what is worth a glance, quiet. One system: the same edges, lines of --jm-row with 8 px between, a label in text-3 and its value in text-2 */
+.jm-corner { position: absolute; margin: 0; font: 400 var(--jm-text)/var(--jm-row) var(--sans); color: var(--text-3); }
+/* where the window buttons are ours they stand in the top right corner: both upper corners start under them */
+html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) { --jm-clear: calc(var(--strip-h) + var(--s-3)); }
+.jm-tl, .jm-tr { top: max(var(--jm-edge), var(--jm-clear, 0px)); } .jm-bl, .jm-br { bottom: var(--jm-edge); }
+.jm-tl, .jm-bl { left: var(--jm-side); } .jm-tr, .jm-br { right: var(--jm-side); }
+.jm-tl { display: grid; gap: var(--s-1); }
+#jm-clock { font: var(--jm-clock); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+dl.jm-corner { display: grid; grid-template-columns: auto minmax(0, auto); gap: var(--s-2) var(--s-4); }
+dl.jm-corner[hidden] { display: none; }
+.jm-corner dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.jm-tr { padding-top: var(--s-1); } /* the tops of its letters are at the top of the clock */
+.jm-tr dd { position: relative; min-width: 72px; text-align: right; }
+.jm-tr dd::before, .jm-tr dd::after { content: ""; position: absolute; inset: auto 0 -4px; height: 2px; /* optical: a hairline meter between two lines */ background: var(--border-strong); }
+.jm-tr dd::after { background: var(--accent-mid); transform: scaleX(var(--of, 0)); transform-origin: left; }
+.jm-tr dd[data-level="mid"]::after { background: var(--warm); } .jm-tr dd[data-level="high"]::after { background: var(--danger); }
+.jm-bl, .jm-br { max-width: min(24cqw, calc(50cqw - var(--jm-half) - var(--jm-side) - var(--s-5))); } /* a long name ends before the buttons */
+.jm-bl dd, .jm-br dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dl.jm-br { grid-template-columns: minmax(0, 1fr); text-align: right; }
+.jm-tip { position: absolute; left: 50%; bottom: calc(var(--jm-bar) - var(--jm-foot) + var(--jm-edge)); translate: -50% 0; margin: 0; font: 400 var(--jm-text)/var(--jm-row) var(--sans); color: var(--text-3); white-space: nowrap; }
+.jm-tip kbd { font: inherit; color: var(--text-2); } .jm-tip kbd:nth-of-type(2) { margin-left: var(--s-3); }
+body:has(#app-tip.on) .jm-tip { visibility: hidden; } /* the button's own hint is over it */
+.orb.jm-sphere:active { cursor: grabbing; }
+
+/* the caption: two lines at most, between the ring and the buttons */
+#jm-caption { position: absolute; left: 50%; top: calc(50% + var(--jm-ring) / 2 + var(--jm-gap)); width: min(calc(40 * var(--jm-words) + 2 * var(--s-2)), calc(100% - 2 * var(--jm-side))); height: calc(2 * var(--jm-line)); translate: -50% 0; display: flex; justify-content: center; overflow: hidden; text-align: center; font: 400 var(--jm-words)/var(--jm-line) var(--sans); color: var(--text); text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg); /* a node that swings this far down passes behind the words */ pointer-events: none; }
+#jm-caption span { padding-inline: var(--s-2); /* the dots of a cut line hang over its end */ align-self: flex-start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; overflow-wrap: anywhere; }
+#jm-caption[data-more] span { align-self: flex-end; display: block; overflow: visible; text-wrap: wrap; }
+#jm-caption:is([data-who="you"], [data-who="hint"]) { color: var(--text-3); }
+#jm-caption[data-who="hello"] { font: var(--jm-hello); }
+#jm-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* the buttons: five places, so the middle one is in the middle of the window whether or not there is something to stop */
+.jm-bar { position: absolute; left: 50%; bottom: var(--jm-bar); translate: -50% 0; display: grid; grid-template-columns: var(--jm-btn) var(--jm-btn) auto var(--jm-btn) var(--jm-btn); align-items: center; gap: var(--jm-between); height: var(--jm-talk); transition: opacity var(--dur) var(--ease-out); }
+#page-jarvis[data-arriving] .jm-bar { opacity: 0; }
+#jm-keys { grid-column: 2; }
+#jm-talk, #jm-line { grid-column: 3; }
+#jm-back { grid-column: 4; }
+#jm-stop { grid-column: 5; }
+.jm-btn { width: var(--jm-btn); height: var(--jm-btn); display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); transition: transform var(--dur-fast) var(--ease-out); }
+.jm-btn .icon { --icon-size: var(--jm-icon); color: inherit; }
+/* pointed at or on: a lit container, at once; held down: it gives a little (as the send button does) */
+.jm-btn:is(:hover, [aria-expanded="true"]) { background: var(--lit); color: var(--text); }
+.jm-btn:hover .icon { color: inherit; }
+.jm-btn:active { transform: scale(0.94); }
+.jm-btn:not(#jm-talk):active { color: var(--accent); }
+#jm-talk { width: var(--jm-talk); height: var(--jm-talk); background: var(--accent-mid); color: var(--on-accent); }
+#jm-stop .icon svg * { fill: currentColor; } /* hollow it reads as an empty checkbox */
+#jm-talk .icon { --icon-size: calc(var(--jm-icon) + 4px); color: inherit; }
+#jm-talk:hover { background: var(--accent); }
+#jm-talk[aria-pressed="true"] { background: var(--accent); box-shadow: 0 0 0 6px var(--accent-wash); }
+#jm-line { width: var(--jm-field); }
+#jm-text { width: 100%; height: var(--jm-btn); padding: 0 var(--s-5); border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text); font: 400 var(--jm-words)/var(--jm-line) var(--sans); }
+#jm-text::placeholder { color: var(--text-3); }
+#jm-text:focus { outline: 1px solid var(--accent-mid); outline-offset: 0; border-color: var(--accent-mid); } /* the line itself is the focus, 2 px of it */
+
+/* a message in the corner would cover the buttons here: it comes under the notch and what is written there */
+body[data-page="jarvis"] #toast { top: calc(var(--s-8) + var(--s-4)); bottom: auto; }
+
+/* a request to approve something (without the server; with it, it is the dialog) floats under the notch, and no message may cover it */
+#page-jarvis #cli-float { top: calc(var(--s-8) + var(--s-4)); }
+body[data-page="jarvis"]:has(.cli-float-panel.approval) #toast { top: auto; bottom: var(--s-6); }
+
+@media (forced-colors: active) {
+  .jm-notch-body { fill: Canvas; }
+  .jm-notch-line { stroke: CanvasText; }
+  .jm-btn { border: 1px solid ButtonText; }
+  .jm-btn:is([aria-expanded="true"], [aria-pressed="true"]) { border: 3px solid Highlight; }
+  .jm-tr dd::before { background: GrayText; } .jm-tr dd::after { background: CanvasText; }
+}
+/* installed as an app in Edge: the line across the top drags the window */
+@media (display-mode: window-controls-overlay) { .jm-top { -webkit-app-region: drag; app-region: drag; } }
+@media (prefers-reduced-motion: reduce) { .jm-btn:active { transform: none; } }

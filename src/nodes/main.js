@@ -16,6 +16,7 @@ import '../core/native-chrome.js';
 import '../core/shortcuts.js';
 import '../core/sysview.js';
 import '../core/shell.js';
+import '../core/jarvis-mode.js';
 import '../core/usage.js';
 import '../core/code-home.js';
 import '../core/server-link.js';
@@ -29,3 +30,5 @@ saveShell(); // the app's files stay on this device, so it opens with the PC off
 // Dev only: Ctrl+Shift+I opens the icon switcher, Ctrl+Shift+G draws the 4 px grid. Vite drops these from production builds.
 if (import.meta.env.DEV) import('../dev/icon-switcher.js');
 if (import.meta.env.DEV) import('../dev/grid-overlay.js');
+// Christmas (src/christmas, on in December): without that folder this line finds nothing and does nothing.
+for (const load of Object.values(import.meta.glob('../christmas/switch.js'))) load();

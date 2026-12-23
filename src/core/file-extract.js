@@ -128,6 +128,10 @@ export function kindOf(name, mime = '') {
   return 'text';
 }
 
+// Characters of attached text one message may carry: 1.5 per token of the model's context (about half of it, the rest is for the
+// conversation), at most 200,000 so the message fits the server's limit (server/api/protocol.js).
+export const textBudget = (contextTokens) => Math.min(Math.round(contextTokens * 1.5), 200_000);
+
 // Shares one character budget across the text attachments of a message so a large file cannot
 // overflow the model's context. Each file gets an equal share; unused share goes to the others.
 // Returns [{ name, text, truncated, total }].

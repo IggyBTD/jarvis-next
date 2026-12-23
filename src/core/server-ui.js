@@ -1,13 +1,13 @@
-// The interface for the JARVIS server: target switcher (title strip) and target tag (composer), the approval dialog,
+// The interface for the JARVIS server: target switcher (sidebar), the approval dialog,
 // the Server tab (connection, approvals waiting, agent tasks, digest, recent activity), reminders, and the settings card.
 // Everything here reads server-link.js; nothing here talks to the network or decides anything.
 import { isShown, shownOrder } from './models-shown.js';
-import { setIcon } from '../icons/index.js';
-import { setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel } from './server-link.js';
+
+import { setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
 import { reportService } from './service-status.js';
 import { renderMarkdown } from './markdown.js';
 import { openWidget } from './whiteboard.js';
-import { setPage } from './whiteboard-mode.js';
+import { openSettings } from './whiteboard-mode.js';
 import { prettyModelName } from './model-name.js';
 import { setTasks } from './work-state.js';
 
@@ -17,24 +17,21 @@ const toast = (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', {
 const label = (id) => state.machines[id]?.label ?? (id === 'mac' ? 'Mac' : 'PC');
 
 export { revealHidden } from '../../shared/reveal.js'; // codes for hidden characters (desktop dialog and phone sheet)
-import { revealHidden, hasHidden } from '../../shared/reveal.js';
+import { revealHidden, hasHidden, previewLines } from '../../shared/reveal.js';
 
-// ---- target switcher and tag ---------------------------------------------------------------------------------------
+// ---- target switcher ---------------------------------------------------------------------------------------
 const sw = $('target-switch');
-const tag = $('target-tag');
 const navServer = $('nav-server');
 
 // Model menu in server mode: the models LM Studio on the PC has installed, the loaded ones marked, the active one outlined.
 // Picking one has the PC load it (the others are unloaded) and switch to that model's request settings (config/server/models.json, profiles).
 // The rows carry state in attributes, not classes: shell.js re-reads the preset buttons whenever a class changes in the menu.
 let switching = null;
-const ctxK = (n) => (n ? ` · ${Math.round(n / 1024)}k context` : '');
-const kLabel = (n) => `${Math.round(n / 1024)}K`;
 
 async function renderModelList() {
   let box = $('model-server-list');
-  if (!box) { box = document.createElement('div'); box.id = 'model-server-list'; $('model-menu').append(box); }
-  const note = (text, withButton) => { const n = Object.assign(document.createElement('div'), { className: 'menu-note', textContent: text }); if (withButton) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'av-btn', textContent: 'Open the server settings' }); b.addEventListener('click', () => { $('model-menu').hidden = true; $('model-chip').setAttribute('aria-expanded', 'false'); setPage('settings'); }); n.append(b); } return n; };
+  if (!box) { box = document.createElement('div'); box.id = 'model-server-list'; $('model-menu').insertBefore(box, eye); }
+  const note = (text, withButton) => { const n = Object.assign(document.createElement('div'), { className: 'menu-note', textContent: text }); if (withButton) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'av-btn', textContent: 'Open the server settings' }); b.addEventListener('click', () => { $('model-menu').hidden = true; $('model-chip').setAttribute('aria-expanded', 'false'); openSettings('server'); }); n.append(b); } return n; };
   if (!box.childElementCount) box.replaceChildren(note('Asking the PC for its models...'));
   const data = await fetchModels();
   if (!data) { box.replaceChildren(note(isOnline() ? 'The PC did not answer the model list. Try again in a moment.' : 'The JARVIS server is not reachable, so there is no model to pick. Check the server address and token in Settings.', !isOnline())); return; }
@@ -50,45 +47,20 @@ async function renderModelList() {
     b.dataset.loaded = String(m.loaded);
     if (m.key === data.active) b.setAttribute('aria-current', 'true');
     const name = document.createElement('span'); name.className = 'm-name'; name.textContent = prettyModelName(m.name);
-    const sub = document.createElement('span'); sub.className = 'm-sub'; sub.textContent = `${m.key === data.active ? 'active, ' : ''}${m.loaded ? `loaded${ctxK(m.loadedContext)}` : 'not loaded'}${m.vision ? (m.vision.on ? ' · vision on' : ' · vision off') : ''}`;
+    const sub = document.createElement('span'); sub.className = 'm-sub'; sub.textContent = `${m.key === data.active ? 'active, ' : ''}${m.loaded ? 'loaded' : 'not loaded'}${m.vision ? (m.vision.on ? ' · vision on' : ' · vision off') : ''}`;
     b.append(name, sub);
     b.addEventListener('click', () => pickModel(m));
     return b;
   }));
-  // the sizes sit in a box of their own under the list, so the list stays one button per model
-  let ctx = $('model-context');
-  if (!ctx) { ctx = document.createElement('div'); ctx.id = 'model-context'; $('model-menu').append(ctx); }
-  const row = contextRow(data.models.find((m) => m.key === data.active));
-  ctx.replaceChildren(...(row ? [row] : []));
 }
 
-// The context sizes the active model can be loaded with. A size is a reload (LM Studio cannot grow a loaded context), the chat stays.
-// Sizes past what profiles.vision.context says fits the card are drawn dashed and say so.
-function contextRow(a) {
-  if (!a?.contextChoices?.length) return null;
-  const now = a.loadedContext ?? state.health?.model?.contextLength ?? null;
-  const row = el('div', { className: 'ctx-row', role: 'group' });
-  row.setAttribute('aria-label', 'Context size');
-  row.append(el('span', { className: 'ctx-title', textContent: a.loaded ? 'Context' : 'Context when loaded' }));
-  const chips = el('span', { className: 'ctx-chips' });
-  a.contextChoices.forEach((n) => {
-    const over = a.contextFit && n > a.contextFit;
-    const chip = el('button', { type: 'button', className: 'ctx-chip', textContent: kLabel(n), title: over ? 'More than the card is expected to hold with these settings: it may load slowly, spill to the CPU or fail.' : `Reload with ${n.toLocaleString()} tokens of context` });
-    chip.setAttribute('aria-pressed', String(n === now));
-    if (over) chip.dataset.over = 'true';
-    chip.addEventListener('click', () => { if (n !== now) pickModel(a, { context: n }); });
-    chips.append(chip);
-  });
-  row.append(chips);
-  return row;
-}
-
-// opts: { vision: true | false, context: tokens }, either one reloads the model; without opts it is the plain switch to another model
+// opts: { vision: true | false } reloads the model; without it this is the plain switch to another model. The context size follows by itself:
+// the server loads what the profile holds for vision on and off (config/server/models.json, vision.context).
 async function pickModel(m, opts = {}) {
   setCodeBackend('local');
   $('model-menu').hidden = true; $('model-chip').setAttribute('aria-expanded', 'false');
   const name = prettyModelName(m.name);
-  const how = opts.vision === false ? ' without vision' : opts.vision === true ? ' with vision' : opts.context ? ` with ${kLabel(opts.context)} context` : '';
+  const how = opts.vision === false ? ' without vision' : opts.vision === true ? ' with vision' : '';
   switching = name; paintModelChip(true);
   toast(`Loading ${name}${how} on the PC. This can take a minute.`);
   const r = await chooseModel(m.key, opts);
@@ -101,23 +73,17 @@ async function pickModel(m, opts = {}) {
   paintModelChip(true);
 }
 
-// The eye next to the other switches: vision on or off for the loaded model (only models with vision show it). Vision costs about 1 GB of
-// the card's memory, so off leaves room for more context (profiles.vision.context); either way it is a reload of the model.
+// Vision, a toggle in the model menu: only a model that can be loaded with and without it has one (Bonsai). It costs about 1 GB of the card's
+// memory, so off leaves room for more context (profiles.vision.context); either way it is a reload of the model.
 const eye = $('dock-vision');
 function paintVision(on) {
-  if (!eye) return;
   const m = state.health?.model;
   const v = on && state.codeBackend !== 'claude' ? m?.vision : null;
   eye.hidden = !v;
   if (!v) return;
-  setIcon(eye.firstElementChild, v.on ? 'eye' : 'eye-off');
-  eye.setAttribute('aria-pressed', String(v.on));
+  eye.setAttribute('aria-checked', String(v.on));
   eye.disabled = !!switching || !v.available;
-  eye.title = switching ? 'The model is loading'
-    : !v.available ? 'Vision is on. This model has no text-only copy to turn it off with (npm run vision-twin makes one)'
-    : v.on ? `Vision on: JARVIS can read images, which takes about 1 GB of the card. Click to turn it off and get more context (reloads the model)`
-    : 'Vision off: more room for context. Click to turn it on again (reloads the model)';
-  eye.setAttribute('aria-label', eye.title);
+  eye.querySelector('.m-sub').textContent = switching ? 'The model is loading' : !v.available ? 'Always on for this model' : v.on ? 'Reads images. Turning it off reloads the model' : 'Cannot read images. Turning it on reloads the model';
 }
 eye?.addEventListener('click', () => {
   const m = state.health?.model;
@@ -132,7 +98,6 @@ function paintModelChip(on) {
   menu.querySelectorAll('[data-preset]').forEach((b) => { b.hidden = on; });
   if (!on) {
     $('model-server-list')?.remove();
-    $('model-context')?.remove();
     if (chipEl.dataset.loaded !== undefined) { delete chipEl.dataset.loaded; chipEl.title = ''; $('model-chip-label').textContent = menu.querySelector('[data-preset].active-mode .m-name')?.textContent ?? 'General'; }
     return;
   }
@@ -141,7 +106,7 @@ function paintModelChip(on) {
   const claudeCode = state.codeBackend === 'claude' && document.body.dataset.page === 'code';
   $('model-chip-label').textContent = switching ? `Loading ${switching}` : claudeCode ? 'Claude Code' : name;
   chipEl.dataset.loaded = switching ? 'loading' : m?.modelPresent ? 'yes' : 'no';
-  chipEl.title = switching ? 'Loading on the PC' : m?.modelPresent ? 'Loaded on the PC. Click to pick another model.' : m?.reachable === false ? 'The PC cannot reach LM Studio' : 'Not loaded. Pick a model to load it.';
+  chipEl.title = switching ? 'Loading on the PC' : m?.modelPresent ? 'Loaded on the PC. Click to pick another model.' : m?.reachable === false ? 'The PC cannot reach LM Studio' : 'Not loaded. It loads with your next message.';
 }
 $('model-chip').addEventListener('click', () => { if (serverMode()) renderModelList(); });
 
@@ -149,18 +114,16 @@ function paintTarget() {
   const on = serverMode();
   paintModelChip(on);
   sw.hidden = !on;
-  tag.hidden = !on;
   if (navServer) navServer.hidden = !on; // classic only: the nodes design has a Server tab in the panel
   if (!on) return;
   sw.dataset.link = isOnline() ? 'on' : 'off';
   sw.querySelectorAll('button').forEach((b) => {
     const id = b.dataset.target;
     b.setAttribute('aria-pressed', String(id === state.target));
-    b.dataset.online = String(state.machines[id]?.online ?? false);
-    b.title = `${label(id)}${state.machines[id]?.online ? '' : ' (not reachable)'}`;
+    const up = isOnline() && !!state.machines[id]?.online; // with the server gone nothing is known to be reachable
+    b.dataset.online = String(up);
+    b.title = `${label(id)}${up ? '' : ' (not reachable)'}`;
   });
-  tag.textContent = label(state.target).toUpperCase();
-  tag.title = `JARVIS controls the ${label(state.target)}`;
 }
 sw.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setTarget(b.dataset.target)));
 
@@ -172,6 +135,39 @@ function paintService() {
     const mac = state.machines.mac?.online;
     reportService('server', 'ok', `connected; PC ${pc ? 'up' : 'down'}, Mac ${mac ? 'up' : 'down'}`);
   } else reportService('server', state.status === 'refused' ? 'error' : 'idle', state.lastError || state.status);
+}
+
+// ---- no server: the line above the message card, and the one under the greeting ---------------------------------------
+// The line waits two seconds, so a normal start and a quick restart of the server show nothing; a message that could not go out shows it at once.
+const banner = $('link-banner');
+const GRACE_MS = 2000;
+let downSince = 0;
+let notSent = false;
+let bannerTimer = 0;
+function paintBanner() {
+  clearTimeout(bannerTimer);
+  if (!serverMode() || isOnline()) { downSince = 0; notSent = false; banner.replaceChildren(); return; }
+  downSince ||= Date.now();
+  const wait = notSent ? 0 : downSince + GRACE_MS - Date.now();
+  if (wait > 0) { bannerTimer = setTimeout(paintBanner, wait); return; }
+  const refused = state.status === 'refused';
+  const text = [notSent && 'Your message was not sent.',
+    refused ? state.lastError : state.status === 'connecting' ? 'Connecting to the JARVIS server...' : 'JARVIS server is offline. Trying to reconnect.'].filter(Boolean).join(' ');
+  const kind = refused ? 'refused' : 'offline';
+  if (!banner.firstChild || banner.dataset.kind !== kind) {
+    banner.dataset.kind = kind;
+    banner.replaceChildren(el('span', { className: 'srv-state', dataset: refused ? { state: 'bad' } : {} }), refused ? button('Open Settings', () => openSettings('server')) : button('Retry now', retry));
+  }
+  if (banner.firstChild.textContent !== text) banner.firstChild.textContent = text; // said once, not on every paint; the button keeps its focus
+}
+document.addEventListener('jarvis:not-sent', () => { notSent = true; paintBanner(); });
+
+const greetSub = $('greet-sub');
+const greetLocal = greetSub.textContent; // each design has its own words for running without the server
+function paintWhere() {
+  greetSub.textContent = !serverMode() ? greetLocal
+    : isOnline() ? 'Talking to JARVIS on your PC through the JARVIS server.'
+      : state.status === 'connecting' ? 'Connecting to JARVIS on your PC...' : 'Not connected to JARVIS on your PC.';
 }
 
 // ---- approval dialog -------------------------------------------------------------------------------------------------
@@ -203,7 +199,9 @@ function paintGate() {
   $('gate-source').textContent = SOURCE[r.source] ?? r.source;
   const args = JSON.stringify(r.args ?? {}, null, 2);
   $('gate-args').textContent = `${revealHidden(args)}${hasHidden(args) ? '\n\nThis text contains hidden characters. They are shown as [U+....].' : ''}`;
-  const dry = r.dryRun ? JSON.stringify(r.dryRun, null, 2) : '';
+  // with a preview, a longer text in the arguments (a mail, a comment) is shown there as it will read; the box below keeps the exact ones
+  const texts = Object.fromEntries(Object.entries(r.args ?? {}).filter(([, v]) => typeof v === 'string' && v.includes('\n')));
+  const dry = r.dryRun ? previewLines({ ...r.dryRun, ...texts }) : '';
   $('gate-dry-wrap').hidden = !dry;
   $('gate-dry').textContent = revealHidden(dry);
   const shot = $('gate-shot');
@@ -303,6 +301,8 @@ function paint() {
     paintTarget();
     paintService();
     paintSettingsStatus();
+    paintBanner();
+    paintWhere();
     if (!pane.hidden) pane.replaceChildren(...tabContent());
   });
 }
@@ -346,21 +346,31 @@ function fillSettings() { const s = getSettings(); f.enabled.checked = s.enabled
 function paintSettingsStatus() {
   f.status.textContent = !getSettings().enabled ? 'Off' : state.status === 'online' ? 'Connected' : state.status === 'connecting' ? 'Connecting...' : state.status === 'refused' ? state.lastError : 'Not connected. Retrying.';
 }
+const fullAddress = (v) => { const a = v.trim(); return !a || /^[a-z]+:\/\//i.test(a) ? a : `ws://${a}`; }; // "192.168.1.5:7410" is an address too
 // Pairing this window: the code from the PC (node scripts/devices.js pair desktop, or Add device on a paired desktop). The device token
 // comes back once in the answer body and is kept in this window's settings.
 $('srv-pair').addEventListener('click', async () => {
-  const base = f.url.value.trim().replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '');
   f.status.textContent = 'Pairing...';
-  const r = await fetch(`${base}/api/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: $('srv-code').value, name: 'desktop window' }) }).then((x) => x.json()).catch(() => ({ error: 'the server did not answer' }));
+  let url = fullAddress(f.url.value);
+  const ask = (at) => fetch(`${at.replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '')}/api/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: $('srv-code').value, name: 'desktop window' }), signal: AbortSignal.timeout(6000) }).then((x) => x.json()).catch(() => null);
+  let r = await ask(url);
+  // The server usually runs on the PC this app runs on: nothing at the address given, so look here before giving up.
+  if (!r && (window.__TAURI_INTERNALS__ || location.hostname === 'localhost')) {
+    const here = `ws://127.0.0.1:${/:(\d+)(\/|$)/.exec(url)?.[1] ?? 7410}`;
+    if (here !== url && (r = await ask(here))) url = here;
+  }
+  r ??= { error: `no JARVIS server answers at ${url}. Check the address` };
   if (!r.token) { f.status.textContent = `Not paired: ${r.error ?? 'try again'}`; return; }
   $('srv-code').value = '';
   f.token.value = r.token;
-  saveSettings({ enabled: true, url: f.url.value.trim(), token: r.token, pcMac: f.mac.value.trim() });
+  f.url.value = url;
+  saveSettings({ enabled: true, url, token: r.token, pcMac: f.mac.value.trim() });
   f.enabled.checked = true;
   paint();
 });
 $('srv-save').addEventListener('click', () => {
-  saveSettings({ enabled: f.enabled.checked, url: f.url.value.trim(), token: f.token.value.trim(), pcMac: f.mac.value.trim() });
+  f.url.value = fullAddress(f.url.value);
+  saveSettings({ enabled: f.enabled.checked, url: f.url.value, token: f.token.value.trim(), pcMac: f.mac.value.trim() });
   paint();
 });
 fillSettings();

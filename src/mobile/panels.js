@@ -1,12 +1,12 @@
 // What the sheets hold: the chat list, the chat settings (computer, effort, model, connection) and the approval prompt.
 import { openSheet } from './sheets.js';
-import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, forget, replyGate, getConvId, isOnline, listModels, chooseModel, getPrompt, savePersonal } from './link.js';
+import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, getThinking, setThinking, forget, replyGate, getConvId, isOnline, listModels, chooseModel, getPrompt, savePersonal } from './link.js';
 import { EFFORTS, EFFORT_LABELS, EFFORT_HINTS } from '../../shared/effort.js';
 import { describeCall } from '../../shared/steps.js';
 import { prettyModelName } from '../core/model-name.js';
 import { DEFAULT_SHOWN, sameKey, shownOrder } from '../../shared/shown-models.js';
 import { hydrateIcons } from '../icons/index.js';
-import { revealHidden, hasHidden } from '../../shared/reveal.js';
+import { revealHidden, hasHidden, previewLines } from '../../shared/reveal.js';
 import { MODES, MODE_LABELS, MODE_HINTS } from '../../shared/permission-modes.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
@@ -44,7 +44,21 @@ export function openChats({ onOpen, onNew }) {
   let items = [];
   let editing = false;
 
+  // deleting a chat takes a second tap; the button goes back after a few seconds or on a tap anywhere else
+  let armed = null;
+  let armTimer = 0;
+  const disarm = () => {
+    clearTimeout(armTimer);
+    if (!armed) return;
+    armed.textContent = 'Delete';
+    armed.setAttribute('aria-label', armed.dataset.name);
+    delete armed.dataset.sure;
+    armed = null;
+  };
+  sheet.root.addEventListener('click', (e) => { if (e.target !== armed) disarm(); }, true);
+
   const draw = () => {
+    disarm();
     const q = search.value.trim().toLowerCase();
     list.replaceChildren();
     const shown = items.filter((c) => !q || (c.title || 'New chat').toLowerCase().includes(q));
@@ -65,8 +79,18 @@ export function openChats({ onOpen, onNew }) {
       if (editing) {
         const del = el('button', 'm-danger-btn', 'Delete');
         del.type = 'button';
-        del.setAttribute('aria-label', `Delete ${c.title || 'chat'}`);
+        del.dataset.name = `Delete ${c.title || 'chat'}`;
+        del.setAttribute('aria-label', del.dataset.name);
         del.addEventListener('click', async () => {
+          if (!del.dataset.sure) {
+            armed = del;
+            del.dataset.sure = '1';
+            del.textContent = 'Tap again';
+            del.setAttribute('aria-label', `Tap again to delete ${c.title || 'chat'}`);
+            armTimer = setTimeout(disarm, 4000);
+            return;
+          }
+          disarm();
           del.disabled = true;
           try { await deleteChat(c.id); items = items.filter((x) => x.id !== c.id); if (c.id === getConvId()) onNew(); draw(); } catch { del.disabled = false; del.textContent = 'Try again'; }
         });
@@ -95,6 +119,9 @@ export function openChats({ onOpen, onNew }) {
 // ---- chat settings ----------------------------------------------------------------------------------------------------------------
 function segmented({ name, options, value, onPick }) {
   const wrap = el('div', 'm-seg');
+  const place = (id) => wrap.style.setProperty('--i', Math.max(0, options.findIndex((o) => o.id === id))); // where the thumb is
+  wrap.style.setProperty('--n', options.length);
+  place(value);
   wrap.setAttribute('role', 'radiogroup');
   wrap.setAttribute('aria-label', name);
   const buttons = options.map(({ id, text }) => {
@@ -104,6 +131,7 @@ function segmented({ name, options, value, onPick }) {
     b.setAttribute('aria-checked', String(id === value));
     b.addEventListener('click', () => {
       for (const o of buttons) o.setAttribute('aria-checked', String(o === b));
+      place(id);
       onPick(id);
     });
     return b;
@@ -215,10 +243,11 @@ export function openApproval(request, { index = 1, total = 1, onClose = null } =
   if (hasHidden(JSON.stringify(args))) content.append(el('p', 'm-appr-warn', 'It contains hidden characters, shown as [U+....].'));
   const extras = [];
   if (request.summary) extras.push(el('p', 'm-appr-note', revealHidden(request.summary)));
-  if (request.dryRun) extras.push(el('p', 'm-appr-key', 'What it would do'), el('pre', 'm-appr-request', revealHidden(JSON.stringify(request.dryRun, null, 1))));
+  if (request.dryRun) extras.push(el('p', 'm-appr-key', 'What it would do'), el('pre', 'm-appr-request', revealHidden(previewLines(request.dryRun))));
   if (typeof request.screenshot === 'string' && request.screenshot.startsWith('data:image/')) extras.push(Object.assign(el('img', 'm-appr-shot'), { src: request.screenshot, alt: 'Screenshot of the page' }));
   if (extras.length) {
     const more = el('details', 'm-appr-details');
+    more.open = !!request.dryRun; // it says which mail, event or file an id stands for
     const head = el('summary', '', 'More details');
     head.prepend(Object.assign(el('span', 'icon'), { ariaHidden: 'true' }));
     head.firstChild.dataset.icon = 'chevron-right';
@@ -245,7 +274,6 @@ export function openApproval(request, { index = 1, total = 1, onClose = null } =
 }
 
 // ---- the model: what the PC has installed, and picking one ---------------------------------------------------------------------------
-const ctxK = (n) => (n ? ` · ${Math.round(n / 1024)}k context` : '');
 // onSwitching(name | null): the pill says the name while the PC swaps models (a minute or so, the others are unloaded)
 export function openModels({ toast, onSwitching }) {
   const box = el('div', 'm-list');
@@ -254,7 +282,7 @@ export function openModels({ toast, onSwitching }) {
   listModels().then((data) => {
     // the three everyday models, in order (what the desktop lists until other models are ticked in its Settings)
     const shown = (data.models ?? []).filter((m) => DEFAULT_SHOWN.some((k) => sameKey(k, m.key))).sort((a, b) => shownOrder(a.key) - shownOrder(b.key));
-    // a reload: another model, vision on or off for the loaded one, or another context size
+    // a reload: another model, or vision on or off for the loaded one
     const reload = async (m, opts, how) => {
       sheet.close();
       const name = prettyModelName(m.name);
@@ -271,11 +299,11 @@ export function openModels({ toast, onSwitching }) {
     const rows = shown.map((m) => {
       const b = el('button', 'm-row'); b.type = 'button';
       if (m.key === data.active) b.setAttribute('aria-current', 'true');
-      b.append(el('span', 'm-row-title', prettyModelName(m.name)), el('span', 'm-row-sub', `${m.key === data.active ? 'In use' : m.loaded ? 'Loaded' : 'Not loaded: takes about a minute'}${m.loaded ? ctxK(m.loadedContext) : ''}${m.vision ? (m.vision.on ? ' · vision on' : ' · vision off') : ''}`));
+      b.append(el('span', 'm-row-title', prettyModelName(m.name)), el('span', 'm-row-sub', `${m.key === data.active ? 'In use' : m.loaded ? 'Loaded' : 'Not loaded: takes about a minute'}${m.vision ? (m.vision.on ? ' · vision on' : ' · vision off') : ''}`));
       b.addEventListener('click', () => { if (m.key !== data.active) reload(m, {}, ''); });
       return b;
     });
-    // for the model in use: the eye (vision on or off) and its context sizes, each one a reload
+    // for the model in use: the eye (vision on or off, a reload; the context size follows by itself) and thinking
     const a = shown.find((m) => m.key === data.active);
     const extra = [];
     if (a?.vision) {
@@ -285,19 +313,14 @@ export function openModels({ toast, onSwitching }) {
       v.addEventListener('click', () => reload(a, { vision: !a.vision.on }, a.vision.on ? ' without vision' : ' with vision'));
       extra.push(v);
     }
-    if (a?.contextChoices?.length) {
-      const now = a.loadedContext;
-      const chips = el('div', 'm-ctx'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Context size');
-      a.contextChoices.forEach((n) => {
-        const c = el('button', 'm-ctx-chip', `${Math.round(n / 1024)}K`); c.type = 'button';
-        c.setAttribute('aria-pressed', String(n === now));
-        if (a.contextFit && n > a.contextFit) c.dataset.over = 'true';
-        c.addEventListener('click', () => { if (n !== now) reload(a, { context: n }, ` with ${Math.round(n / 1024)}K context`); });
-        chips.append(c);
-      });
-      extra.push(el('p', 'm-hint m-ctx-title', 'Context size. Dashed sizes may not fit the card.'), chips);
-    }
-    box.replaceChildren(...(rows.length ? rows : [el('p', 'm-empty-list', 'The PC has none of the usual models installed in LM Studio.')]), ...extra, el('p', 'm-hint', 'Choosing a model, vision or a size has the PC load it again, which takes about a minute.'));
+    const able = state.health?.model?.settings?.thinking === 'effort';
+    const t = el('button', 'm-row m-switch-row'); t.type = 'button'; t.disabled = !able; t.setAttribute('role', 'switch');
+    const sub = el('span', 'm-row-sub'), sw = el('span', 'switch'); sw.setAttribute('aria-hidden', 'true');
+    const paintThink = () => { const on = able && getThinking(); t.setAttribute('aria-checked', String(on)); sub.textContent = !able ? 'This model answers without thinking' : on ? 'Reasons first, as long as the effort allows' : 'Answers at once'; };
+    t.append(el('span', 'm-row-title', 'Thinking'), sub, sw);
+    t.addEventListener('click', () => { setThinking(!getThinking()); paintThink(); });
+    paintThink(); extra.push(t);
+    box.replaceChildren(...(rows.length ? rows : [el('p', 'm-empty-list', 'The PC has none of the usual models installed in LM Studio.')]), ...extra, el('p', 'm-hint', 'Choosing a model or vision has the PC load it again, which takes about a minute.'));
   }).catch(() => box.replaceChildren(el('p', 'm-empty-list', isOnline() ? 'The PC did not answer the model list. Try again in a moment.' : 'Cannot reach your PC.')));
 }
 

@@ -44,18 +44,23 @@ after(async () => {
 
 const slug = (s) => s.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
 async function check(label) {
-  await page.waitForTimeout(120); // transitions settle
+  await page.waitForTimeout(40);
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime)).map((a) => a.finished.catch(() => {})))); // the sidebar slides for 200 ms: judge the page once everything stands still
   const found = await page.evaluate(scanLayout);
   if (process.env.SHOTS) await page.screenshot({ path: path.join(SHOTS, `${slug(label)}.png`) });
   assert.deepEqual(found, [], `${label}\n  ${found.join('\n  ')}`);
 }
+const SECTIONS = ['appearance', 'shortcuts', 'accounts', 'server', 'services'];
 const setSize = async (w, h) => { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(80); };
 const sidebar = async (on) => { const off = await page.evaluate(() => document.body.classList.contains('side-off')); if (off === on) await page.click('#side-toggle'); };
 const panel = async (on) => { const shown = await page.evaluate(() => !document.body.classList.contains('ws-off')); if (shown !== on) await page.evaluate(() => { document.getElementById('ws-toggle').click(); }); };
 const goto = async (p) => {
   await sidebar(true); // the page buttons live in the sidebar
   if (['chat', 'code', 'intel'].includes(p)) await page.click(`.mode-btn[data-page="${p}"]`);
-  else if (p === 'settings') await page.click('#side-foot [data-page="settings"]');
+  else if (p === 'settings' || SECTIONS.includes(p)) { // the gear closes Settings again, so only when it is not open yet
+    if (await page.evaluate(() => document.body.dataset.page) !== 'settings') await page.click('#side-foot [data-page="settings"]');
+    await page.click(`#set-nav [data-to="${p === 'settings' ? 'models' : p}"]`);
+  }
   else await page.click(`#sidebar .nav-group [data-page="${p}"]`);
   await page.waitForTimeout(60);
 };
@@ -63,7 +68,7 @@ const goto = async (p) => {
 for (const [w, h] of SIZES) {
   test(`${w}x${h}: every page, sidebar and panel shown or hidden`, async () => {
     await setSize(w, h);
-    for (const p of ['chat', 'code', 'intel', 'artifacts', 'scheduled', 'accounts', 'customize', 'settings'].filter((x) => x !== 'intel' || hasIntel)) {
+    for (const p of ['chat', 'code', 'intel', 'artifacts', 'scheduled', 'settings', ...SECTIONS].filter((x) => x !== 'intel' || hasIntel)) {
       await goto(p);
       for (const side of [true, false]) {
         for (const pan of p === 'chat' || p === 'code' ? [true, false] : [true]) {
@@ -79,11 +84,11 @@ for (const [w, h] of SIZES) {
 test('chat page: every panel tab, the System tab, the Server tab', async () => {
   for (const [w, h] of [[1100, 700], [1440, 900]]) {
     await setSize(w, h); await goto('chat'); await sidebar(true); await panel(true);
-    await page.click('#ws-tabs [data-id="overview"] .t-label');
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'overview' } })));
     await page.evaluate(() => document.querySelectorAll('details.p-card, details.p-more').forEach((d) => { d.open = true; })); // every card open: the most there is to lay out
     await check(`${w}x${h} overview`);
-    await page.click('#ws-tabs [data-id="system"] .t-label'); await check(`${w}x${h} tab system`);
-    await page.click('#ws-tabs [data-id="server"] .t-label'); await check(`${w}x${h} tab server`);
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'system' } }))); await check(`${w}x${h} tab system`);
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'server' } }))); await check(`${w}x${h} tab server`);
   }
 });
 

@@ -174,7 +174,7 @@ const visibleText = (text) => withoutTitle(text.replace(/<think>[\s\S]*?(<\/thin
 // Resolves { reply, toolCalls, preset, stats }. With `tools` (OpenAI function definitions) the model
 // may answer with tool calls instead of, or after, text: toolCalls is [{ id, name, arguments }].
 // think: let the model reason first (default: the composer toggle). Internal calls pass false.
-export async function chat(messages, { signal, onDelta, context = '', reminder = '', tools = null, think: thinkOn = think, priorReasoning = '' } = {}) {
+export async function chat(messages, { signal, onDelta, onTool, context = '', reminder = '', tools = null, think: thinkOn = think, priorReasoning = '' } = {}) {
   const preset = getPreset();
   // Qwen's soft switch rides on the newest user message; chat_template_kwargs is for servers that read it.
   const turnReminder = [reminder, thinkOn ? '/think' : '/no_think'].filter(Boolean).join('\n\n');
@@ -222,7 +222,7 @@ export async function chat(messages, { signal, onDelta, context = '', reminder =
       if (data.usage) usage = data.usage;
       const delta = data.choices?.[0]?.delta;
       if (!delta) continue;
-      if (delta.tool_calls) toolCalls.push(delta.tool_calls);
+      if (delta.tool_calls) { toolCalls.push(delta.tool_calls); const name = delta.tool_calls[0]?.function?.name; if (name) onTool?.(name); }
       const hasToken = delta.content || delta.reasoning_content;
       if (hasToken && tFirst === null) tFirst = performance.now();
       if (delta.content) content += delta.content;
@@ -241,7 +241,7 @@ export async function chat(messages, { signal, onDelta, context = '', reminder =
     // Thought too long: answer now from the notes, without thinking again.
     const thought = reasoning || content.replace(/<\/?think>/g, '');
     const notes = `<thinking-notes>\nYour reasoning so far (cut off because it ran too long):\n${thought}\n</thinking-notes>\nStop reasoning and answer now from these notes.`;
-    return chat(messages, { signal, onDelta, context, tools, reminder: [reminder, notes].filter(Boolean).join('\n\n'), think: false, priorReasoning: `${priorReasoning}${thought}\n\n[Thinking cut off at the budget.]\n\n` });
+    return chat(messages, { signal, onDelta, onTool, context, tools, reminder: [reminder, notes].filter(Boolean).join('\n\n'), think: false, priorReasoning: `${priorReasoning}${thought}\n\n[Thinking cut off at the budget.]\n\n` });
   }
 
   const tEnd = performance.now();

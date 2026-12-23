@@ -23,6 +23,7 @@ import './core/native-chrome.js';
 import './core/shortcuts.js';
 import './core/sysview.js';
 import './core/shell.js';
+import './core/jarvis-mode.js';
 import './core/usage.js';
 import './core/code-home.js';
 import './core/intel-tabs.js';
@@ -38,3 +39,5 @@ saveShell(); // the app's files stay on this device, so it opens with the PC off
 if (import.meta.env.DEV) import('./dev/icon-switcher.js');
 // Dev only: Ctrl+Shift+G draws the 4 px grid and every element's box.
 if (import.meta.env.DEV) import('./dev/grid-overlay.js');
+// Christmas (src/christmas, on in December): without that folder this line finds nothing and does nothing.
+for (const load of Object.values(import.meta.glob('./christmas/switch.js'))) load();

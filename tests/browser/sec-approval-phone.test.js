@@ -29,12 +29,13 @@ test('F3-5: a 3000-character command: its end must be on screen before Approve w
   const asked = rig.gate.requestApproval({ action: 'opencode_bash', args: { command }, tier: 'T2', target: 'pc', source: 'agent', summary: `The coding agent wants to run a command on PC: ${command.slice(0, 40)}` });
   await page.waitForSelector('.m-sheet.modal.open .m-appr-action');
   const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await page.waitForTimeout(500); // long enough for the observer to have spoken: a button that enables by itself must not pass
   assert.equal(await approve.isDisabled(), true, 'Approve waits until the whole request has been seen');
   const text = await page.textContent('.m-approval');
   assert.match(text, /The coding agent/, 'who asked is shown');
   assert.match(text, /END-OF-COMMAND/, 'nothing is cut off');
   assert.match(text, /\[U\+202E\]/, 'hidden characters are revealed');
-  await page.locator('.m-appr-request').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.locator('.m-appr-box').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.waitForFunction(() => !document.querySelector('.m-appr-buttons .m-primary').disabled, null, { timeout: 5000 });
   await approve.click();
   assert.equal((await asked).approved, true);

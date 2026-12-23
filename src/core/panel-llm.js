@@ -16,7 +16,7 @@ function paint() {
   const id = server ? m?.modelId : getPreset().model;
   const present = server ? !!m?.modelPresent : live.ctxMax != null || live.tps != null;
   $('llm-name').textContent = id ? prettyModelName(id) : 'No model';
-  $('llm-sum').textContent = $('llm-name').textContent;
+  $('llm-sum').textContent = $('llm-name').title = $('llm-name').textContent;
   $('llm-dot').dataset.state = present ? 'ok' : 'idle';
   const gb = m?.sizeBytes ? `${(m.sizeBytes / 1e9).toFixed(1)} GB on disk` : null;
   $('llm-sub').textContent = [present ? 'loaded' : server && m?.reachable === false ? 'not reachable' : 'not loaded', live.ctxMax ? `${fmtK(live.ctxMax)} window` : null, gb].filter(Boolean).join('  ·  ');
@@ -38,15 +38,15 @@ function paint() {
   const modelRam = num(t, 'Model_RAM');
   const ramTotal = num(t, 'Memory_Total');
   $('llm-meters').replaceChildren(
-    meter('Video memory (whole card)', vram == null ? '' : `${vram.toFixed(1)} of ${vramTotal ? vramTotal.toFixed(1) : '--'} GB`, vram == null || !vramTotal ? null : vram / vramTotal),
-    meter('Held in RAM by the model', modelRam == null ? '' : `${modelRam.toFixed(1)} of ${ramTotal ? Math.round(ramTotal) : '--'} GB`, modelRam == null || !ramTotal ? null : modelRam / ramTotal, { level: '' }),
+    meter('Video memory', vram == null ? '' : `${vram.toFixed(1)} / ${vramTotal ? vramTotal.toFixed(1) : '--'} GB`, vram == null || !vramTotal ? null : vram / vramTotal, { title: 'Video memory in use on the whole card' }),
+    meter('Model in RAM', modelRam == null ? '' : `${modelRam.toFixed(1)} / ${ramTotal ? Math.round(ramTotal) : '--'} GB`, modelRam == null || !ramTotal ? null : modelRam / ramTotal, { level: '', title: 'Held in RAM by the model' }),
   );
 
   // context: tokens of the window used by the conversation so far
   const used = live.ctxUsed;
   const max = live.ctxMax;
   $('llm-ctx').replaceChildren(
-    meter('Context used', !max ? '' : `${used == null ? '--' : fmtK(used)} of ${fmtK(max)}`, used == null || !max ? null : used / max),
+    meter('Context used', !max ? '' : `${used == null ? '--' : fmtK(used)} / ${fmtK(max)}`, used == null || !max ? null : used / max),
   );
 
   // how the model is set up (what the server sends with every request)

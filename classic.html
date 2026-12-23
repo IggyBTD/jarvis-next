@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="/src/ui/base.css">
   <link rel="stylesheet" href="/src/ui/shell.css">
   <link rel="stylesheet" href="/src/ui/chat.css">
+  <link rel="stylesheet" href="/src/ui/run.css">
   <link rel="stylesheet" href="/src/ui/composer.css">
   <link rel="stylesheet" href="/src/ui/workspace.css">
   <link rel="stylesheet" href="/src/ui/system.css">
@@ -24,8 +25,11 @@
   <link rel="stylesheet" href="/src/ui/pages.css">
   <link rel="stylesheet" href="/src/ui/icons.css">
   <link rel="stylesheet" href="/src/ui/server.css">
+  <link rel="stylesheet" href="/src/ui/wave.css">
+  <link rel="stylesheet" href="/src/ui/jarvis-mode.css">
+  <link rel="stylesheet" href="/src/ui/jarvis-activity.css">
 </head>
-<body data-page="chat">
+<body data-page="chat" writingsuggestions="false">
 <div id="app">
   <header id="titlebar">
         <div class="window-controls-cluster">
@@ -44,6 +48,7 @@
         <button type="button" class="mode-btn" data-page="chat" aria-pressed="true" title="Chat" aria-label="Chat"><span class="icon" data-icon="chat"></span></button>
         <button type="button" class="mode-btn" data-page="code" aria-pressed="false" title="Code" aria-label="Code"><span class="icon" data-icon="code"></span></button>
         <button type="button" class="mode-btn" data-page="intel" aria-pressed="false" title="Intel: browser, and later OSINT and finance" aria-label="Intel"><span class="icon" data-icon="globe"></span></button>
+        <button type="button" class="mode-btn" data-page="jarvis" aria-pressed="false" title="Jarvis Mode (Ctrl+Shift+J)" aria-label="Jarvis Mode" aria-keyshortcuts="Control+Shift+J"><span class="icon" data-icon="jarvis"></span></button>
       </div>
     </div>
     <div id="target-switch" class="target-switch" role="group" aria-label="Computer JARVIS controls" hidden>
@@ -51,23 +56,22 @@
       <button type="button" data-target="mac" aria-pressed="false"><i class="dot" aria-hidden="true"></i>Mac</button>
     </div>
     <div class="nav-group nav-main">
-      <button type="button" id="new-chat" class="nav-item nav-new"><span class="icon" data-icon="plus"></span>New chat</button>
+      <button type="button" id="new-chat" class="nav-item nav-new" title="New chat (Ctrl+Shift+O)" aria-keyshortcuts="Control+Shift+O"><span class="icon" data-icon="plus"></span>New chat</button>
       <button type="button" id="chat-search-btn" class="nav-item" aria-pressed="false" title="Search chats (Ctrl+K)"><span class="icon" data-icon="search"></span>Search</button>
-      <button type="button" class="nav-item" data-page="customize" aria-pressed="false"><span class="icon" data-icon="sliders"></span>Customize</button>
     </div>
     <input type="search" id="chat-search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" spellcheck="false" hidden>
     <div class="nav-group nav-more">
       <button type="button" class="nav-item" data-page="projects" aria-pressed="false"><span class="icon" data-icon="folder"></span>Projects</button>
       <button type="button" class="nav-item" data-page="artifacts" aria-pressed="false"><span class="icon" data-icon="artifacts"></span>Artifacts</button>
-      <button type="button" class="nav-item" data-page="accounts" aria-pressed="false"><span class="icon" data-icon="plug"></span>Accounts</button>
       <button type="button" class="nav-item" data-page="scheduled" aria-pressed="false"><span class="icon" data-icon="clock"></span>Scheduled</button>
       <button type="button" class="nav-item" id="nav-system" aria-pressed="false"><span class="icon" data-icon="system"></span>System</button>
       <button type="button" class="nav-item" id="nav-server" aria-pressed="false" hidden><span class="icon" data-icon="wifi"></span>Server</button>
     </div>
-    <div id="chat-list" role="list"></div>
+    <div id="chat-list" role="group" aria-label="Chats"></div>
     <div id="side-foot">
-      <div id="mini-services"></div>
-      <button type="button" class="nav-item" data-page="settings" aria-pressed="false"><span class="icon" data-icon="settings"></span>Settings</button>
+      <button type="button" id="svc-toggle" aria-expanded="false" aria-controls="mini-services" title="Services"><span class="svc" data-state="waiting"><span class="svc-line"></span></span></button>
+      <div id="mini-services" role="list" aria-label="Services" hidden></div>
+      <button type="button" class="nav-item" data-page="settings" aria-pressed="false" aria-label="Settings" title="Settings"><span class="icon" data-icon="settings"></span>Settings</button>
     </div>
   </nav>
 
@@ -94,6 +98,7 @@
             <div id="chat-empty"><span class="logo logo-lg" data-mesh-logo="hero" aria-label="JARVIS"></span><h2><span id="greet">Hello</span><b>.</b></h2><p id="greet-sub">Running locally on this PC.</p></div>
             <div id="chat-output" role="log" aria-live="polite" aria-label="Conversation"></div>
             <div id="composer-dock">
+              <div id="link-banner" role="status"></div>
               <div id="composer-card">
                 <div id="attach-row" aria-live="polite"></div>
                 <canvas id="voice-wave" aria-hidden="true" hidden></canvas>
@@ -103,31 +108,38 @@
                     <div id="attach-menu" hidden role="menu">
                       <button type="button" id="attach-pc" class="matrix-btn" role="menuitem"><span class="m-name">From this PC</span><span class="m-sub">Browse files on this computer</span></button>
                       <button type="button" id="attach-mac" class="matrix-btn" role="menuitem" disabled><span class="m-name">From Mac</span><span class="m-sub">Not available yet</span></button>
+                      <button type="button" id="dock-web" class="matrix-btn menu-switch" role="menuitemcheckbox" aria-checked="true"><span class="m-name">Internet access</span><span class="m-sub"></span><span class="switch" aria-hidden="true"></span></button>
                     </div>
                   </div>
                   <button type="button" id="latex-chip" class="latex-chip" hidden title="LaTeX mode is on: symbols you type become LaTeX. Click or press Ctrl+L to turn it off.">LaTeX</button>
-                  <textarea id="hud-chat-input" class="chat-input" rows="1" placeholder="Message JARVIS" aria-label="Message JARVIS. Enter sends, Shift and Enter start a new line." autocomplete="off" spellcheck="false"></textarea>
+                  <textarea id="hud-chat-input" class="chat-input" writingsuggestions="false" rows="1" placeholder="Message JARVIS" aria-label="Message JARVIS. Enter sends, Shift and Enter start a new line." autocomplete="off" spellcheck="false"></textarea>
                   <button id="dock-mic" class="tool-btn" type="button" title="Microphone" aria-label="Microphone"><span class="icon" data-icon="mic"></span></button>
-                  <button id="dock-stop" class="stop-btn" type="button" hidden title="Stop (Ctrl+.)" aria-label="Stop the reply"><span class="icon" data-icon="stop"></span></button>
+                  <button id="dock-stop" class="stop-btn" type="button" hidden title="Stop (Esc)" aria-label="Stop the reply"><span class="icon" data-icon="stop"></span></button>
                   <button id="send-btn" class="send-btn" type="button" title="Send (Enter)" aria-label="Send"><span class="icon" data-icon="arrow-up"></span></button>
                 </div>
               </div>
               <div class="composer-bar">
+                <div id="bar-env" hidden>
+                  <button type="button" class="chip-btn" id="bar-folder"><span class="icon" data-icon="folder"></span><span class="val"></span></button>
+                  <span class="bar-fact" id="bar-branch"><span class="icon" data-icon="branch"></span><span class="val"></span></span>
+                </div>
+                <span class="grow"></span>
                 <div id="mode-wrap">
                   <button type="button" class="chip-btn" id="mode-chip" aria-haspopup="true" aria-expanded="false">Auto</button>
                   <div id="mode-menu" hidden role="menu"></div>
                 </div>
-                <button id="dock-web" class="tool-btn" type="button" title="Internet access" aria-label="Internet access"><span class="icon" data-icon="globe"></span></button>
-                <button id="dock-vision" class="tool-btn" type="button" title="Vision" aria-label="Vision" aria-pressed="true" hidden><span class="icon" data-icon="eye"></span></button>
-                <span class="grow"></span>
-                <span id="target-tag" class="target-tag" hidden title="The computer JARVIS controls"></span>
-                <span id="ctx-meter" title="Context used"></span>
+                <div id="ctx-wrap" hidden>
+                  <button type="button" class="tool-btn" id="ctx-meter" aria-expanded="false" aria-controls="ctx-pop" title="Context used"></button>
+                  <div id="ctx-pop" role="group" aria-label="Context used" hidden><div class="ctx-head"><span>Context</span><span id="ctx-share"></span></div><div id="ctx-numbers" class="mono-data"></div><div id="ctx-bar" aria-hidden="true"><i></i></div></div>
+                </div>
                 <div id="model-wrap">
                   <button type="button" class="chip-btn" id="model-chip" aria-haspopup="true" aria-expanded="false" title="Model"><span id="model-chip-label" class="val">General</span></button>
                   <div id="model-menu" hidden role="menu">
-                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Ternary Bonsai 2.5 27B</span><span class="m-sub">ternary 2-bit, with vision</span></button>
-                    <button type="button" id="btn-abliterated" class="matrix-btn" data-preset="abliterated" role="menuitem"><span class="m-name">Qwen 3.8 27B Abliterated</span><span class="m-sub">iq3_s, no refusals</span></button>
-                    <button type="button" id="btn-general" class="matrix-btn" data-preset="general" role="menuitem"><span class="m-name">Qwen 3 14B</span><span class="m-sub">q6_k</span></button>
+                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Bonsai 2.5</span><span class="m-sub">ternary 2-bit, with vision</span></button>
+                    <button type="button" id="btn-abliterated" class="matrix-btn" data-preset="abliterated" role="menuitem"><span class="m-name">Qwen 3.8 Abliterated</span><span class="m-sub">iq3_s, no refusals</span></button>
+                    <button type="button" id="btn-general" class="matrix-btn" data-preset="general" role="menuitem"><span class="m-name">Qwen 3</span><span class="m-sub">q6_k</span></button>
+                    <button type="button" id="dock-vision" class="matrix-btn menu-switch" role="menuitemcheckbox" aria-checked="true" hidden><span class="m-name">Vision</span><span class="m-sub"></span><span class="switch" aria-hidden="true"></span></button>
+                    <button type="button" id="think-btn" class="matrix-btn menu-switch" role="menuitemcheckbox" aria-checked="false"><span class="m-name">Thinking</span><span class="m-sub"></span><span class="switch" aria-hidden="true"></span></button>
                   </div>
                 </div>
                 <div id="effort-wrap">
@@ -138,6 +150,7 @@
               <input type="file" id="attach-input" multiple hidden>
             </div>
             <div class="machine" id="machine"></div>
+            <div id="drop-hint" aria-hidden="true">Drop files to attach</div>
           </div>
         </div>
       </div>
@@ -145,27 +158,28 @@
       <aside id="workspace" aria-label="Panel">
         <div id="ws-head" data-tauri-drag-region>
           <button type="button" class="icon-btn" id="ws-back" title="Back to the conversation" aria-label="Back to the conversation"><span class="icon" data-icon="chevron-left"></span></button>
-          <div id="ws-tabs" role="tablist" data-tauri-drag-region></div>
+          <div id="ws-tabs" role="tablist" aria-label="Panel tabs"></div>
+          <button type="button" class="icon-btn" id="ws-add" title="New tab" aria-label="New tab"><span class="icon" data-icon="plus"></span></button>
         </div>
-        <div id="ws-docs" role="tablist" hidden></div>
         <div id="ws-body">
           <div id="ws-overview" class="ws-pane info-pane" role="tabpanel" hidden>
             <details class="p-card" data-card="pc" open><summary><span class="p-title"><span id="pc-title">PC</span></span><span class="sub p-sum" id="pc-sub"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body"><div id="pc-meters" class="meters"></div><div id="pc-hint" class="info-note" hidden></div></div></details>
             <details class="p-card" data-card="model" open><summary><span class="p-title">Model</span><span class="sub p-sum" id="llm-sum"></span><i class="dot" id="llm-dot" data-state="idle" hidden></i><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body">
               <div class="info-row"><span class="k">Name</span><span class="v" id="llm-name">No model</span></div>
               <div id="llm-ctx" class="meters"></div>
-              <div class="info-row"><span class="k">Speed</span><span class="v"><span id="llm-tps">--</span> tok/s</span></div>
-              <details class="p-more"><summary>More</summary>
+              <div class="info-row"><span class="k">Speed</span><span class="v mono-data"><span id="llm-tps">--</span> tok/s</span></div>
+              <details class="p-more"><summary><span class="p-title">More</span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary>
                 <div class="llm-sub" id="llm-sub"></div>
                 <h4>Speed <button type="button" class="link-btn" id="env-reset" title="Forget the replies counted here">Reset</button></h4><div id="llm-speed-rows" class="info-rows"></div><div id="env-spark" class="env-spark" aria-hidden="true"></div>
                 <h4>Memory</h4><div id="llm-meters" class="meters"></div>
                 <h4>Settings</h4><div id="env-model" class="info-rows"></div>
               </details></div></details>
             <details class="p-card" data-card="env" open><summary><span class="p-title">Environment</span><span class="sub p-sum" id="env-sum"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body">
-              <h4 id="env-pc-title">This PC</h4><div id="env-pc" class="info-rows"></div>
-              <h4>Folder</h4><div id="env-folder" class="info-rows"></div><details class="env-tree"><summary>Files</summary><div id="cli-tree" class="cli-body"></div></details>
-              <h4>Branch</h4><div id="env-branch" class="info-rows"></div>
-              <h4>Remote control</h4><div id="env-remote" class="info-rows"></div>
+              <div class="info-row"><span class="icon" data-icon="computer" data-size="16"></span><span class="k" id="env-pc-title">This PC</span><span class="v-group" id="env-pc"></span></div>
+              <div id="env-folder" class="info-rows"></div><details class="env-tree"><summary><span class="icon" data-icon="file" data-size="16"></span><span class="p-title">Files</span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div id="cli-tree" class="cli-body"></div></details>
+              <div id="env-branch" class="info-rows"></div>
+              <div id="env-remote" class="info-rows"></div>
+              <details class="p-more"><summary><span class="p-title">More</span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div id="env-more" class="info-rows"></div></details>
             </div></details>
             <details class="p-card" data-card="changes" open><summary><span class="p-title">Changes</span><span class="sub p-sum" id="cli-changes-count"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body"><div id="cli-changes" class="cli-body"></div></div></details>
             <details class="p-card" data-card="outputs"><summary><span class="p-title">Outputs</span><span class="sub p-sum" id="out-count"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body">
@@ -270,80 +284,76 @@
       <div class="page-inner"><h1>Artifacts</h1><div id="art-list"></div></div>
     </section>
 
-    <section id="page-accounts" class="page" aria-label="Accounts">
-      <div class="page-inner" id="acct-root"></div>
-    </section>
     <section id="page-scheduled" class="page" aria-label="Scheduled">
       <div class="page-inner" id="sched-root"></div>
     </section>
 
-    <section id="page-customize" class="page" aria-label="Customize">
-      <div class="page-inner">
-        <h1>Customize</h1>
-        <div class="set-card">
-          <h2>Appearance</h2>
-          <p>Follows Windows by default.</p>
-          <div class="seg-theme" id="theme-seg" role="group" aria-label="Theme">
-            <button type="button" data-theme="system" aria-pressed="true">System</button>
-            <button type="button" data-theme="light" aria-pressed="false">Light</button>
-            <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
-          </div>
-        </div>
-        <div class="set-card">
-          <h2>Slash commands</h2>
-          <p>Type <span class="mono">/</span> in the message field for the full list: memories, habits, sessions, voice, project folder, plan mode, skills. <span class="mono">/help</span> explains each one.</p>
-          <button type="button" class="av-btn" id="open-commands">Open the command list</button>
-        </div>
-        <div class="set-card">
-          <h2>Keyboard shortcuts</h2>
-          <div id="set-keys"></div>
-        </div>
-      </div>
-    </section>
-
     <section id="page-settings" class="page" aria-label="Settings">
-      <div class="page-inner">
-        <h1>Settings</h1>
-        <div class="set-card" id="set-models">
+      <div class="page-inner set-page">
+        <div class="set-side"><h1>Settings</h1><nav id="set-nav" aria-label="Settings sections"></nav></div>
+        <div class="set-main">
+        <div class="set-card" id="set-models" data-section="models">
           <h2>Models</h2>
           <p>Every model on the PC. A ticked model is listed in the model switcher.</p>
           <div id="set-models-list"></div>
         </div>
-        <div class="set-card" id="set-server">
+        <div class="set-card" id="set-server" data-section="server">
           <h2>JARVIS server</h2>
           <p>Run the model, the tools and the approvals on your PC, and use this app as a light client. Off keeps the original behaviour: this app talks to LM Studio directly and controls only this computer.</p>
-          <div class="set-row"><label for="srv-enabled">Use the JARVIS server</label><input type="checkbox" id="srv-enabled"></div>
+          <div class="set-row"><label for="srv-enabled">Use the JARVIS server</label><input type="checkbox" role="switch" id="srv-enabled"></div>
           <div class="set-row"><label for="srv-url">Server address</label><input type="text" id="srv-url" class="set-input" placeholder="ws://pc:7410" autocomplete="off" spellcheck="false"></div>
           <div class="set-row"><label for="srv-code">Pairing code</label><input type="text" id="srv-code" class="set-input" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" spellcheck="false" autocapitalize="characters"><button type="button" class="av-btn" id="srv-pair">Pair</button></div>
           <div class="set-row"><label for="srv-token">Device token</label><input type="password" id="srv-token" class="set-input" placeholder="filled in by pairing" autocomplete="off" spellcheck="false"></div>
           <div class="set-row"><label for="srv-mac">PC MAC address (for Wake-on-LAN)</label><input type="text" id="srv-mac" class="set-input" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off" spellcheck="false"></div>
           <div class="set-row"><span id="srv-status" class="does" aria-live="polite">Off</span><button type="button" class="av-btn" id="srv-save">Save and connect</button></div>
         </div>
-        <div class="set-card">
-          <h2>Interface</h2>
-          <p>Nodes is the new design. This one is kept as it was.</p>
-          <div class="seg-theme" role="group" aria-label="Interface">
-            <button type="button" data-ui="nodes" aria-pressed="false">Nodes</button>
-            <button type="button" data-ui="classic" aria-pressed="true">Classic</button>
+        <div class="set-card" data-section="appearance">
+          <h2>Appearance</h2>
+          <p>How JARVIS looks on this device.</p>
+          <div class="set-row"><div class="set-label">Theme<span class="does">Follows Windows by default.</span></div>
+            <div class="seg-theme" id="theme-seg" role="group" aria-label="Theme">
+                <button type="button" data-theme="system" aria-pressed="true">System</button>
+                <button type="button" data-theme="light" aria-pressed="false">Light</button>
+                <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+            </div>
+          </div>
+          <div class="set-row"><div class="set-label">Interface<span class="does">Nodes is the new design. This one is kept as it was.</span></div>
+            <div class="seg-theme" role="group" aria-label="Interface">
+                <button type="button" data-ui="nodes" aria-pressed="false">Nodes</button>
+                <button type="button" data-ui="classic" aria-pressed="true">Classic</button>
+            </div>
           </div>
         </div>
-        <div class="set-card">
+        <div class="set-card" data-section="shortcuts">
+          <h2>Shortcuts and commands</h2>
+          <div class="set-row"><div class="set-label">Slash commands<span class="does">Type <span class="mono">/</span> in the message field for the full list: memories, habits, sessions, voice, project folder, plan mode, skills. <span class="mono">/help</span> explains each one.</span></div><button type="button" class="av-btn" id="open-commands">Open the list</button></div>
+          <h3 class="set-sub">Keyboard shortcuts</h3>
+          <div id="set-keys"></div>
+        </div>
+        <div class="set-card" data-section="accounts" id="acct-root"></div>
+        <div class="set-card" data-section="services">
           <h2>Services</h2>
+          <p>What JARVIS needs to run, and how each part is doing now.</p>
           <div id="set-services"></div>
         </div>
-                      </div>
+        </div>
+      </div>
     </section>
   </main>
   <dialog id="gate-dialog" aria-labelledby="gate-title" aria-describedby="gate-summary">
     <div class="gate-head"><span id="gate-target" class="target-pill">PC</span><h2 id="gate-title">Approve this action?</h2><span id="gate-count" class="gate-count"></span></div>
+    <div class="gate-body">
     <p id="gate-summary" class="gate-summary"></p>
     <dl class="gate-meta"><div><dt>Action</dt><dd id="gate-action" class="mono-data"></dd></div><div><dt>Risk</dt><dd id="gate-tier"></dd></div><div><dt>Asked by</dt><dd id="gate-source"></dd></div></dl>
+    <div id="gate-dry-wrap" hidden><h3 class="gate-sub">What it would do</h3><pre id="gate-dry" class="gate-pre"></pre></div>
     <h3 class="gate-sub">Exact arguments</h3>
     <pre id="gate-args" class="gate-pre"></pre>
-    <div id="gate-dry-wrap" hidden><h3 class="gate-sub">What it would do</h3><pre id="gate-dry" class="gate-pre"></pre></div>
     <img id="gate-shot" class="gate-shot" alt="Screenshot of the page" hidden>
+    </div>
+    <div class="gate-foot">
     <div id="gate-pin-row" class="gate-pin" hidden><label for="gate-pin">PIN (not needed in the app on the PC itself)</label><input type="password" id="gate-pin" class="set-input" inputmode="numeric" autocomplete="off"><div id="gate-pin-kept" hidden><span>PIN remembered in this window.</span> <button type="button" id="gate-pin-forget" class="av-btn">Forget</button></div></div>
     <div class="gate-actions"><button type="button" class="av-btn" id="gate-deny">Deny</button><button type="button" class="av-btn primary" id="gate-approve">Approve</button></div>
+    </div>
   </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
 </div>

@@ -106,4 +106,4 @@ window.addEventListener('popstate', () => {
   if (top.dismissible) top.close({ fromPop: true });
   else history.pushState({ sheet: stack.length }, ''); // a sheet that must be answered stays
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && stack.at(-1)?.dismissible) stack.at(-1).close(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && stack.at(-1)?.dismissible && !stack.at(-1).onEscape?.()) stack.at(-1).close(); }); // onEscape: a sheet may use the key first

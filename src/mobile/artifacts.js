@@ -3,7 +3,7 @@
 import { parseReply } from '../core/tool-router.js';
 import { upsertArtifact, getArtifact, listArtifacts } from '../core/artifacts.js';
 import { buildSrcdoc } from '../core/artifact-renderer.js';
-import { icon } from '../icons/index.js';
+import { icon, setIcon } from '../icons/index.js';
 import { listChats, getChat } from './link.js';
 import { openSheet } from './sheets.js';
 
@@ -31,7 +31,19 @@ export async function openArtifact(id) {
   wrap.append(frame);
   const share = el('button', 'm-secondary', 'Copy source'); share.type = 'button';
   share.addEventListener('click', async () => { try { await navigator.clipboard.writeText(v.content); share.textContent = 'Copied'; } catch { share.textContent = 'Copy failed'; } setTimeout(() => { share.textContent = 'Copy source'; }, 1600); });
-  openSheet({ title: a.title, content: wrap, footer: share, label: a.title });
+  // maximize only restyles the sheet: the frame stays where it is in the DOM, so sliders and scroll position survive
+  const max = el('button', 'm-icon-btn m-art-max'); max.type = 'button';
+  max.innerHTML = icon('expand');
+  const setMax = (on) => {
+    sheet.root.classList.toggle('max', on);
+    max.title = on ? 'Restore' : 'Maximize';
+    max.setAttribute('aria-label', max.title);
+    setIcon(max.firstElementChild, on ? 'collapse' : 'expand');
+  };
+  const sheet = openSheet({ title: a.title, content: wrap, footer: share, left: max, label: a.title });
+  setMax(false);
+  max.addEventListener('click', () => setMax(!sheet.root.classList.contains('max')));
+  sheet.onEscape = () => { if (!sheet.root.classList.contains('max')) return false; setMax(false); return true; };
   let doc = null;
   try { doc = await buildSrcdoc(a.type, v.content); } catch (e) { doc = `<body style="font:14px monospace;padding:16px">The preview failed: ${escapeHtml(e.message)}</body>`; }
   if (doc) frame.srcdoc = doc;

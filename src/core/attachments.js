@@ -5,13 +5,30 @@ import { kindOf, decodeText, extractDocx, extractPptx, extractXlsx, fitToBudget 
 
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-// Characters of attached text per message, shared between the files. About 12K tokens, which
-// leaves room for the conversation in a 32K context. Longer files are cut and say so.
+// Characters of attached text per message when the model's context size is not known, shared between the files (textBudget gives the
+// figure when it is). Longer files are cut and say so.
 export const TEXT_BUDGET = 48000;
 
-const items = []; // { name, kind: 'text' | 'image', content }
+// One queue per chat, so a file never goes out in another one (drafts.js says which chat is open). In memory only. A queue holds
+// items: { name, kind: 'text' | 'image', content, thumb? (a picture of a PDF's first page) }, the errors to show and how many files are being read.
+const newQueue = () => ({ items: [], errors: [], reading: 0 });
+const queues = new Map(); // chat -> queue, for the chats that are not open
+let queue = newQueue();
+let queueOf = '';
+export const currentQueue = () => queue;
+export function openQueue(chat) {
+  if (chat === queueOf) return;
+  if (queue.items.length || queue.errors.length || queue.reading) queues.set(queueOf, queue);
+  queue = queues.get(chat) ?? newQueue();
+  queues.delete(chat);
+  queueOf = chat;
+  notify();
+}
+export const renameQueue = (chat) => { queueOf = chat; };
+export const forgetQueue = (chat) => queues.delete(chat);
+
 const listeners = new Set();
-const notify = () => listeners.forEach((cb) => cb([...items]));
+const notify = () => listeners.forEach((cb) => cb([...queue.items]));
 
 export function onAttachmentsChange(cb) {
   listeners.add(cb);
@@ -19,7 +36,8 @@ export function onAttachmentsChange(cb) {
 }
 
 let pdfjsReady = null;
-async function extractPdf(buffer) {
+// preview.src gets a picture of the first page; a page that cannot be drawn only means the card shows text instead.
+async function extractPdf(buffer, preview) {
   pdfjsReady ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([pdfjs, worker]) => {
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
     return pdfjs;
@@ -27,6 +45,13 @@ async function extractPdf(buffer) {
   const pdfjs = await pdfjsReady;
   const task = pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false });
   const doc = await task.promise;
+  try {
+    const first = await doc.getPage(1);
+    const viewport = first.getViewport({ scale: 240 / first.getViewport({ scale: 1 }).width });
+    const canvas = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
+    await first.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+    preview.src = canvas.toDataURL('image/png');
+  } catch { /* no picture */ }
   const pages = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const { items: runs } = await (await doc.getPage(n)).getTextContent();
@@ -47,21 +72,22 @@ function toDataUrl(buffer, mime) {
 
 const EXTRACTORS = { pdf: extractPdf, docx: extractDocx, pptx: extractPptx, xlsx: extractXlsx };
 
-// Returns an error string, or null on success.
-export async function addFile(file) {
+// Returns an error string, or null on success. The file goes to the chat it was given in, also when another one is open by the time it is read.
+export async function addFile(file, { items } = queue) {
   const kind = kindOf(file.name, file.type);
   try {
     if (kind === 'image') {
       if (file.size > MAX_IMAGE_BYTES) return `${file.name}: image over 10 MB`;
-      items.push({ name: file.name, kind: 'image', content: toDataUrl(await file.arrayBuffer(), file.type) });
+      items.push({ name: file.name, kind: 'image', content: toDataUrl(await file.arrayBuffer(), file.type), file });
     } else {
       if (kind === 'legacy-office') return `${file.name}: old Office format, save it as .docx, .xlsx or .pptx`;
       if (file.size > MAX_FILE_BYTES) return `${file.name}: over 30 MB`;
       const buffer = await file.arrayBuffer();
-      const text = kind === 'text' ? decodeText(buffer) : await EXTRACTORS[kind](buffer);
+      const preview = {};
+      const text = kind === 'text' ? decodeText(buffer) : await EXTRACTORS[kind](buffer, preview);
       if (text === null) return `${file.name}: this file type cannot be read as text`;
       if (!text.trim()) return `${file.name}: the file is empty`;
-      items.push({ name: file.name, kind: 'text', content: text });
+      items.push({ name: file.name, kind: 'text', content: text, thumb: preview.src });
     }
   } catch (e) {
     return `${file.name}: ${e.message || 'could not be read'}`;
@@ -71,28 +97,54 @@ export async function addFile(file) {
 }
 
 export function removeAttachment(index) {
-  items.splice(index, 1);
+  queue.items.splice(index, 1);
   notify();
 }
 
-export const hasImages = () => items.some((i) => i.kind === 'image');
-export const hasAttachments = () => items.length > 0;
-export const attachmentNames = () => items.map((i) => i.name);
+export const hasImages = () => queue.items.some((i) => i.kind === 'image');
+export const hasAttachments = () => queue.items.length > 0;
+export const attachmentNames = () => queue.items.map((i) => i.name);
 
-// Builds the message content for the pending text and clears the queue.
-export function takeAsContent(text) {
-  const textFiles = fitToBudget(items.filter((i) => i.kind === 'text'), TEXT_BUDGET);
-  const images = items.filter((i) => i.kind === 'image');
+// What a preview card draws for a file: a picture (src) or the start of its text.
+export const previewOf = (i) => (i.kind === 'image' ? { name: i.name, src: i.content } : { name: i.name, src: i.thumb, text: i.content.slice(0, 400) });
+
+export function fileCard({ name, src, text = '' }, tag = 'div') {
+  const make = (t, className, textContent = '') => Object.assign(document.createElement(t), { className, textContent });
+  const card = make(tag, 'file-card');
+  card.title = name;
+  const type = name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE';
+  card.append(src ? Object.assign(make('img', 'file-pic'), { src, alt: name }) : make('span', 'file-peek', text), make('span', 'file-type', type));
+  if (!src) card.append(make('span', 'file-name', name));
+  return card;
+}
+
+// The reverse of takeAsContent for a saved message: what was typed, and the files that travelled inside it.
+// ponytail: a file that itself holds "</attached-file>" is cut there on the card; escape it if that ever matters.
+export function splitAttached(message) {
+  const files = [];
+  const text = message.replace(/\n*<attached-file name="([^"]*)"[^>]*>\n([\s\S]*?)\n<\/attached-file>/g, (m, name, content) => {
+    files.push({ name, text: content.slice(0, 400) });
+    return '';
+  });
+  return { text, files };
+}
+
+// Builds the message content for the pending text and clears the queue. images are the picture files themselves (the server
+// takes them as an upload); putBack() restores the queue when the message could not be sent.
+export function takeAsContent(text, budget = TEXT_BUDGET) {
+  const { items } = queue;
+  const taken = items.splice(0);
+  const textFiles = fitToBudget(taken.filter((i) => i.kind === 'text'), budget);
+  const images = taken.filter((i) => i.kind === 'image');
   const blocks = textFiles.map((f) => {
     const note = f.truncated ? ` truncated="first ${f.text.length} of ${f.total} characters"` : '';
     return `<attached-file name="${f.name.replace(/"/g, "'")}"${note}>\n${f.text}\n</attached-file>`;
   });
   const body = [text, ...blocks].join('\n\n');
-  const names = items.map((i) => i.name);
-  items.length = 0;
+  const files = taken.map(previewOf);
   notify();
   const content = images.length
     ? [{ type: 'text', text: body }, ...images.map((i) => ({ type: 'image_url', image_url: { url: i.content } }))]
     : body;
-  return { content, names };
+  return { content, files, images: images.map((i) => i.file), putBack: () => { items.unshift(...taken); notify(); } };
 }

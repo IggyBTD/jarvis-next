@@ -6,6 +6,8 @@ import { $, meter, onTabPaint } from './panel-ui.js';
 
 const num = (d, k) => (typeof d[k] === 'number' && Number.isFinite(d[k]) ? d[k] : null);
 
+const hint = $('pc-hint'); // it moves in with the meters: without a reading it is all the section shows
+
 function paint() {
   const { data: d, offline } = getTelemetry();
   const v = offline ? {} : d;
@@ -19,17 +21,18 @@ function paint() {
   const vramOk = vram != null && vramTotal != null && vramTotal > 0;
   const gpu = num(v, 'GPU_Compute_Load');
   $('pc-sub').textContent = `GPU: ${gpuTemp == null ? '--' : Math.round(gpuTemp)}°C  CPU: ${cpuTemp == null ? '--' : Math.round(cpuTemp)}°C`;
-  $('pc-meters').replaceChildren(
+  const meters = [
     meter('GPU temp', gpuTemp == null ? '' : `${Math.round(gpuTemp)} °C`, gpuTemp == null ? null : gpuTemp / 90),
     meter('CPU temp', cpuTemp == null ? '' : `${Math.round(cpuTemp)} °C`, cpuTemp == null ? null : cpuTemp / 100),
     meter('GPU compute load', gpu == null ? '' : `${Math.round(gpu)}%`, gpu == null ? null : gpu / 100),
     meter('GPU VRAM', vramOk ? `${vram.toFixed(1)} / ${vramTotal.toFixed(vramTotal % 1 ? 1 : 0)} GB` : '', vramOk ? vram / vramTotal : null),
     meter('CPU compute load', cpu == null ? '' : `${Math.round(cpu)}%`, cpu == null ? null : cpu / 100),
-  );
-  const hint = $('pc-hint');
+  ];
+  meters.forEach((m) => { m.hidden = offline; });
+  $('pc-meters').replaceChildren(...meters, hint);
   const basic = !offline && v.Sensors_Basic === 1;
   hint.hidden = !(basic || offline);
-  hint.textContent = offline ? 'The sensors are not answering.' : 'The temperatures and the graphics card need LibreHardwareMonitor, with its web server on (port 8085). Processor, memory and disk are read without it.';
+  hint.textContent = offline ? 'The sensors are not answering.' : 'Temperatures and the graphics card need LibreHardwareMonitor with its web server on (port 8085).';
 }
 
 const tab = onTabPaint('pc', paint);

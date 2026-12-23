@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { unzip, extractDocx, extractPptx, extractXlsx, decodeText, kindOf, fitToBudget } from '../../src/core/file-extract.js';
+import { unzip, extractDocx, extractPptx, extractXlsx, decodeText, kindOf, fitToBudget, textBudget } from '../../src/core/file-extract.js';
 
 const fx = (name) => { const b = readFileSync(new URL(`./fixtures/${name}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
 
@@ -49,6 +49,10 @@ test('kindOf', () => {
   assert.equal(kindOf('main.rs'), 'text');
 });
 
+test('textBudget: follows the model context, and stays inside the server message limit', () => {
+  assert.deepEqual([32768, 98304, 131072, 196608].map(textBudget), [49152, 147456, 196608, 200000]);
+});
+
 test('fitToBudget: small files whole, big file cut, total within budget', () => {
   const out = fitToBudget([{ name: 'big', content: 'x'.repeat(1000) }, { name: 'small', content: 'y'.repeat(50) }], 300);
   assert.equal(out[1].text.length, 50);
@@ -56,4 +60,13 @@ test('fitToBudget: small files whole, big file cut, total within budget', () => 
   assert.equal(out[0].text.length, 250);
   assert.deepEqual([out[0].truncated, out[0].total], [true, 1000]);
   assert.deepEqual(fitToBudget([], 100), []);
+});
+
+test('a saved message gives back what was typed and a card per attached file', async () => {
+  const { addFile, takeAsContent, splitAttached } = await import('../../src/core/attachments.js');
+  const bytes = new TextEncoder().encode('one\ntwo');
+  assert.equal(await addFile({ name: 'a.txt', type: 'text/plain', size: bytes.length, arrayBuffer: async () => bytes.buffer }), null);
+  const sent = takeAsContent('look at this');
+  assert.deepEqual(sent.files, [{ name: 'a.txt', src: undefined, text: 'one\ntwo' }]);
+  assert.deepEqual(splitAttached(sent.content), { text: 'look at this', files: [{ name: 'a.txt', text: 'one\ntwo' }] });
 });

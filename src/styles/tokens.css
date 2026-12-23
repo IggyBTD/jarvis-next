@@ -13,6 +13,8 @@
   --surface-2:     #131A23;
   --surface-3:     #1A222D;
   --surface-4:     #232E3C;
+  --lit:           color-mix(in srgb, var(--text) 14%, transparent); /* behind an icon button that is pointed at or open; works on any surface */
+  --seg-thumb:     #3A4A5E;  /* the sliding thumb of the chat / code / intel switch: lighter than its track */
   --border:        rgba(56, 189, 248, 0.14);
   --border-strong: rgba(56, 189, 248, 0.28);
 
@@ -82,10 +84,14 @@
   --lh-sm: 20px;    /* 13 and 14 */
   --lh-md: 24px;    /* 14 to 16 */
   --lh-lg: 28px;    /* 20 */
-  --lh-prose: 28px; /* assistant prose at 16 */
+  --lh-prose: 24px; /* assistant prose at 16 */
   --sans:  'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
   --serif: 'IBM Plex Serif', Georgia, 'Times New Roman', serif;
   --mono:  'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+
+  /* flat state marks: the two shapes a border cannot draw. Disc = ok, cross = error, ring = waiting, open ring = running, dash = off */
+  --mark-cross: polygon(0 17%, 17% 0, 50% 33%, 83% 0, 100% 17%, 67% 50%, 100% 83%, 83% 100%, 50% 67%, 17% 100%, 0 83%, 33% 50%);
+  --mark-dash: inset(37.5% 0 round 1px);
 
   /* icons: the glyph sits inside a control */
   --icon-sm: 16px;
@@ -98,6 +104,7 @@
   /* motion */
   --dur-fast: 150ms; --dur: 200ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-move: cubic-bezier(0.45, 0, 0.15, 1); /* something already on screen that moves to another place */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* the iOS sheet curve: sheets on the phone */
 
   --bar: var(--accent-mid);
@@ -106,7 +113,7 @@
 /* light twin */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg: #F6F9FC; --surface-1: #EDF2F7; --surface-2: #FFFFFF; --surface-3: #E3EAF2; --surface-4: #D6E0EB;
+    --bg: #F6F9FC; --surface-1: #EDF2F7; --surface-2: #FFFFFF; --surface-3: #E3EAF2; --surface-4: #D6E0EB; --seg-thumb: #FFFFFF;
     --border: rgba(14, 90, 140, 0.16); --border-strong: rgba(14, 90, 140, 0.32);
     --text: #0E1722; --text-2: #3F5062; --text-3: #566679;
     --accent: #0B6EA8; --accent-mid: #2478A8; --accent-dim: #3D7FA6; --accent-wash: rgba(11, 110, 168, 0.10); --on-accent: #FFFFFF;
@@ -117,7 +124,7 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #F6F9FC; --surface-1: #EDF2F7; --surface-2: #FFFFFF; --surface-3: #E3EAF2; --surface-4: #D6E0EB;
+  --bg: #F6F9FC; --surface-1: #EDF2F7; --surface-2: #FFFFFF; --surface-3: #E3EAF2; --surface-4: #D6E0EB; --seg-thumb: #FFFFFF;
   --border: rgba(14, 90, 140, 0.16); --border-strong: rgba(14, 90, 140, 0.32);
   --text: #0E1722; --text-2: #3F5062; --text-3: #566679;
   --accent: #0B6EA8; --accent-mid: #2478A8; --accent-dim: #3D7FA6; --accent-wash: rgba(11, 110, 168, 0.10); --on-accent: #FFFFFF;

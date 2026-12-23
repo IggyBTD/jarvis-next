@@ -5,6 +5,7 @@ import { currentPage, setPage } from './whiteboard-mode.js';
 import { registerContext } from './native-chrome.js';
 import { openSession } from './chat-list.js';
 import { icon } from '../icons/index.js';
+import { emptyState } from './pages-extra.js';
 
 const root = document.getElementById('proj-root');
 let openId = null;
@@ -23,9 +24,9 @@ async function paintGrid() {
   try { ((await listSessions()) ?? []).forEach((s) => { if (s.project) counts.set(s.project, (counts.get(s.project) ?? 0) + 1); }); } catch { /* no session store */ }
   const add = el('button', { type: 'button', className: 'av-btn', textContent: 'New project' });
   add.addEventListener('click', () => { openId = createProject().id; paint(); });
-  const head = el('div', { className: 'proj-head' }, el('h1', { textContent: 'Projects' }), add);
+  const head = el('div', { className: 'proj-head' }, el('h1', { textContent: 'Projects' }), ...(all.length ? [add] : []));
   if (!all.length) {
-    root.replaceChildren(head, el('div', { className: 'empty-note', textContent: 'A project groups chats and code sessions and gives them shared instructions. Create one to start.' }));
+    root.replaceChildren(head, emptyState('No projects yet', 'A project groups chats and code sessions and gives them shared instructions.', 'New project', () => { openId = createProject().id; paint(); }));
     return;
   }
   const grid = el('div', { className: 'art-grid' });

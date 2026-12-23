@@ -14,6 +14,7 @@ import {
 } from './voice.js';
 import modelConfig from '../../config/models.json';
 import { listModes, getMode, getPreset, getThink, setThink } from './llm-client.js';
+import { getThinking, setThinking } from './effort-ui.js';
 import { isWhiteboardMode, enterWhiteboardMode, exitWhiteboardMode } from './whiteboard-mode.js';
 import { openArtifact, openPanelIds } from './whiteboard.js';
 import { listArtifacts, getArtifact } from './artifacts.js';
@@ -130,6 +131,7 @@ const handlers = {
     return `${i.id} is now a global habit.`;
   },
 
+  jarvis() { document.dispatchEvent(new CustomEvent('jarvis:mode')); return ''; },
   async voice(args) {
     const name = args.trim();
     if (name) {
@@ -164,6 +166,7 @@ const handlers = {
   async think(args) {
     const a = args.trim().toLowerCase();
     if (a && a !== 'on' && a !== 'off') return 'Usage: /think [on|off]';
+    if (serverMode()) { setThinking(a ? a === 'on' : !getThinking()); return `Thinking is ${getThinking() ? 'on' : 'off'}.`; }
     setThink(a ? a === 'on' : !getThink());
     return `Thinking is ${getThink() ? 'on (capped at the budget in models.json)' : 'off'}.`;
   },
@@ -435,6 +438,7 @@ export const COMMANDS = [
   { group: 'Memory and habits', name: 'unhabit', args: '<id>', desc: 'Retire a habit' },
   { group: 'Memory and habits', name: 'promote', args: '<id>', desc: 'Make a project habit global' },
 
+  { group: 'Voice', name: 'jarvis', desc: 'Open Jarvis Mode: the whole window for JARVIS and your voice (Ctrl+Shift+J)' },
   { group: 'Voice', name: 'voice', args: '[name]', desc: 'Show the voice settings, or choose a voice (plays a sample)' },
   { group: 'Voice', name: 'voices', desc: 'List the available voices' },
   { group: 'Voice', name: 'speak', args: 'on|off|stop', desc: 'Speak typed replies too, or stop talking now' },

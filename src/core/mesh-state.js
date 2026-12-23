@@ -25,12 +25,19 @@ export function pulse() {
 }
 
 export function setThinking(value) {
+  if (value && !thinking) document.dispatchEvent(new CustomEvent('jarvis:thinking')); // Jarvis Mode says so (jarvis-activity.js)
   thinking = value;
 }
 
 export function setSpeechLevel(value) {
   external = value == null ? null : Math.min(1, Math.max(0, value));
 }
+
+// How loud whoever is talking is, 0..1 (0 when nobody is): the sphere opens with it (node-mesh.js), or leans in when it is the person.
+export const speechLevel = () => external ?? 0;
+let listening = false;
+export const setListening = (on) => { listening = on; };
+export const meshVoice = () => (listening ? -0.45 * speechLevel() - 0.05 : speechLevel());
 
 export function updateLevel(dt, t) {
   holdLeft = Math.max(0, holdLeft - dt);

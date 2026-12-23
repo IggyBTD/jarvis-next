@@ -1,10 +1,16 @@
 // The Scheduled page: what runs by itself (the morning digest, reminders, the coding agent's background tasks). The data is the
-// JARVIS server's, so without it the page says so. Customize is plain markup in index.html and is wired by shell.js.
+// JARVIS server's, so without it the page says so.
 import { state, serverMode, requestDigest, onLink, dismissReminder } from './server-link.js';
-import { currentPage } from './whiteboard-mode.js';
+import { currentPage, openSettings } from './whiteboard-mode.js';
 
 const root = document.getElementById('sched-root');
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+// A calm empty state: what this page is for, and the next step (a button when there is one).
+export function emptyState(title, text, label, fn) {
+  const box = el('div', { className: 'empty-state' }, el('h2', { textContent: title }), el('p', { textContent: text }));
+  if (label) { const b = el('button', { type: 'button', className: 'av-btn', textContent: label }); b.addEventListener('click', fn); box.append(b); }
+  return box;
+}
 const card = (title, ...kids) => el('div', { className: 'set-card' }, el('h2', { textContent: title }), ...kids);
 const line = (k, v) => el('div', { className: 'set-row' }, el('span', { textContent: k }), el('span', { className: 'does', textContent: v }));
 const act = (text, fn) => { const b = el('button', { type: 'button', className: 'av-btn', textContent: text }); b.addEventListener('click', fn); return b; };
@@ -13,7 +19,7 @@ function paint() {
   if (currentPage() !== 'scheduled') return;
   const head = el('h1', { textContent: 'Scheduled' });
   if (!serverMode()) {
-    root.replaceChildren(head, el('div', { className: 'empty-note', textContent: 'Scheduled work runs on the JARVIS server. Turn the server on in Settings to see the morning digest, reminders and background tasks here.' }));
+    root.replaceChildren(head, emptyState('Nothing scheduled here yet', 'Scheduled work runs on the JARVIS server. Turn the server on in Settings to see the morning digest, reminders and background tasks.', 'Open Settings', () => openSettings('server')));
     return;
   }
   const d = state.digest;

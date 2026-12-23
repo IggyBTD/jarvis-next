@@ -10,7 +10,8 @@ const chatOutput = $('chat-output');
 const STEP = 8; // floating panels move and resize in 8 px steps
 
 document.addEventListener('jarvis:page', (e) => {
-  if (e.detail.page === 'code') { refreshTree(); syncApprovals(); }
+  if (e.detail.page === 'code') refreshTree();
+  if (['code', 'jarvis'].includes(e.detail.page)) syncApprovals();
 });
 
 // --- workspace -----------------------------------------------------------
@@ -115,7 +116,9 @@ function openFloat(id, title, { x, y, w = 560, h = 360, cls = '', sub = '' } = {
     if (e.shiftKey) place(r.x, r.y, r.w + d[0] * STEP, r.h + d[1] * STEP);
     else place(r.x + d[0] * STEP, r.y + d[1] * STEP, r.w, r.h);
   });
-  const close = () => { panel.onClose?.(); el.remove(); floats.delete(id); };
+  const fit = () => { if (el.offsetWidth) { const r = rect(); place(r.x, r.y, r.w, r.h); } }; // a smaller window: its buttons stay inside
+  window.addEventListener('resize', fit);
+  const close = () => { window.removeEventListener('resize', fit); panel.onClose?.(); el.remove(); floats.delete(id); };
   head.querySelector('button').addEventListener('click', close);
   layer.append(el);
   const panel = { el, body, head, close, onClose: null };
@@ -192,7 +195,7 @@ function syncApprovals() {
   chatOutput.querySelectorAll('.tool-card.approval:not(.approved):not(.denied)').forEach(showApproval);
 }
 function showApproval(card) {
-  if (asked.has(card) || document.body.dataset.page !== 'code') return;
+  if (asked.has(card) || !['code', 'jarvis'].includes(document.body.dataset.page)) return; // on the chat page the card itself is in view
   const real = [...card.querySelectorAll('.tc-bar .tc-btn')]; // an action: allow once, always allow, deny; a plan: approve, reject
   if (real.length < 2) return;
   asked.add(card);

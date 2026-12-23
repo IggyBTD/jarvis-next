@@ -1,7 +1,7 @@
 /* Input dock: a rounded card that holds the text and the send button, and under it a row of 32 tall controls (tools on the left,
    then the counter and the model menu on the right). 24 to the window edge. */
 #composer-dock { position: relative; flex: none; container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-2); width: min(var(--measure), calc(100% - 2 * var(--chat-gutter))); margin: 0 auto var(--pane-gutter); }
-#composer-card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+#composer-card { display: flex; flex-direction: column; gap: var(--s-2); padding: calc(var(--s-2) - 1px); /* with the border: 48 high on one line */ background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); } /* optical: minus the 1 px border */
 #composer-card:focus-within { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--accent-wash); /* optical: focus glow */ }
 #composer { position: relative; display: flex; align-items: flex-end; gap: var(--s-2); min-height: var(--h-md); padding: 0 0 0 var(--s-1); }
 #composer .chat-input { flex: 1; min-width: 0; align-self: center; }
@@ -9,46 +9,87 @@
 .chat-input::placeholder { color: var(--text-3); }
 .chat-input:focus, .chat-input:focus-visible { outline: none; }
 
-/* the row under the text: tools on the left, counter, model and send on the right, all 32 and 8 apart (4 between the quiet ones) */
+/* the row under the text: the project folder and its branch on the left; mode, vision, context, model and effort on the right */
 .composer-bar { display: flex; align-items: center; gap: var(--s-1); min-height: var(--h-md); min-width: 0; padding: 0 var(--s-1); }
 .composer-bar .grow { flex: 1; min-width: 0; }
-.tool-btn { position: relative; flex: none; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.tool-btn { position: relative; flex: none; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .tool-btn:hover { background: var(--surface-3); color: var(--text-2); }
-.tool-btn.is-off#dock-web { color: var(--warm); }
 #dock-mic[data-active], #dock-mic.is-on { background: var(--warm-wash); }
 #dock-mic[data-active] .icon, #dock-mic.is-on .icon { color: var(--warm); }
 #dock-mic.is-on::after { border-color: var(--warm); }
 .tool-btn.recording { background: var(--warm); }
 .tool-btn.recording .icon { color: var(--on-accent); }
 .dock-badge { position: absolute; top: 0; right: 0; min-width: var(--s-4); height: var(--s-4); padding: 0 var(--s-1); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font: 400 var(--fs-1)/var(--s-4) var(--mono); text-align: center; }
-#ctx-meter { flex: none; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); padding: 0 var(--s-2); }
-#ctx-meter:empty { display: none; }
-/* a ring that fills as the conversation uses the model's window (amber from 70 %, red from 90 %) */
-#ctx-meter { display: inline-flex; align-items: center; gap: var(--s-2); }
-#ctx-meter::before { content: ""; flex: none; width: var(--s-3); height: var(--s-3); border-radius: 50%; background: conic-gradient(var(--accent-mid) calc(var(--ctx, 0) * 1turn), var(--surface-4) 0); -webkit-mask: radial-gradient(circle, transparent 3px, var(--text) 3.5px); mask: radial-gradient(circle, transparent 3px, var(--text) 3.5px); }
-#ctx-meter[data-level="mid"]::before { background: conic-gradient(var(--warm) calc(var(--ctx, 0) * 1turn), var(--surface-4) 0); }
-#ctx-meter[data-level="high"]::before { background: conic-gradient(var(--danger) calc(var(--ctx, 0) * 1turn), var(--surface-4) 0); }
-.send-btn, .stop-btn { position: relative; flex: none; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); transition: background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+/* where the work happens: the folder (a click picks another) and the branch, plain text with an icon */
+#bar-env { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
+#bar-env[hidden] { display: none; }
+#bar-env .icon { --icon-size: var(--icon-sm); width: var(--icon-sm); height: var(--icon-sm); margin: 0; }
+#bar-env .val { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bar-folder { gap: var(--s-2); padding: 0 var(--s-2); }
+#bar-folder:disabled { color: var(--text-2); background: transparent; }
+.bar-fact { display: inline-flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); color: var(--text-2); font-size: var(--fs-3); }
+.bar-fact[hidden] { display: none; }
+/* the context: a ring that fills as the conversation uses the model's window (amber from 70 %, red from 90 %); a click shows the numbers */
+#ctx-wrap { position: relative; flex: none; }
+#ctx-meter, #ctx-pop { --ctx-ink: var(--accent-mid); }
+:is(#ctx-meter, #ctx-pop)[data-level="mid"] { --ctx-ink: var(--warm); }
+:is(#ctx-meter, #ctx-pop)[data-level="high"] { --ctx-ink: var(--danger); }
+#ctx-meter::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--ctx-ink) calc(var(--ctx, 0) * 1turn), var(--border-strong) 0); -webkit-mask: radial-gradient(circle, transparent 6px, var(--text) 6.5px); mask: radial-gradient(circle, transparent 6px, var(--text) 6.5px); } /* optical: a ring drawn to match the icons */
+#ctx-meter[aria-expanded="true"] { background: var(--surface-3); }
+#ctx-pop { position: absolute; right: 0; bottom: calc(100% + var(--s-2)); z-index: 40; width: 256px; padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); font-size: var(--fs-3); line-height: var(--lh-sm); transform-origin: bottom right; animation: pop-in var(--dur-fast) var(--ease-out); }
+#ctx-pop[hidden] { display: none; }
+.ctx-head { display: flex; justify-content: space-between; font-weight: 600; color: var(--text); }
+#ctx-numbers { margin-top: var(--s-1); color: var(--text-2); font-size: var(--fs-2); }
+#ctx-bar { height: var(--s-2); margin-top: var(--s-3); overflow: hidden; border-radius: var(--r-pill); background: var(--surface-4); }
+#ctx-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ctx-ink); transform-origin: left; transform: scaleX(var(--ctx, 0)); transition: transform var(--dur) var(--ease-out); }
+.send-btn, .stop-btn { position: relative; flex: none; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; border: 0; border-radius: var(--r-sm); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .send-btn { background: transparent; color: var(--text-3); } /* no container until hovered: the same squircle as the microphone beside it */
 .send-btn:hover { background: var(--surface-3); color: var(--text-2); }
+.send-btn .icon { transition: color var(--dur-fast) var(--ease-out); } /* the arrow changes colour with the fill, never ahead of it */
 .stop-btn { background: var(--surface-3); border: 1px solid var(--border); }
 .stop-btn:hover { background: var(--surface-4); }
 .stop-btn .icon { color: var(--text-2); }
 .stop-btn:hover .icon { color: var(--text); }
-.stop-btn::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); border: 1.5px solid var(--text-3); /* optical: 1.5px ring */ animation: ring-out 1.6s ease-out infinite; }
 body:has(#dock-stop:not([hidden])) #send-btn { display: none; }
 
-/* a narrow row gives up its least important parts first: the counter and the computer tag, then the model's name shortens */
-@container (max-width: 560px) { #ctx-meter, #target-tag { display: none; } #model-chip { max-width: 160px; } }
-@container (max-width: 420px) { #dock-web { display: none; } #model-chip { max-width: 112px; } }
+/* jump to latest: a round button just above the card while the reader is away from the newest text (chat-ui.js); it fades and
+   rises in (150 ms, ease-out) so it does not pop over the text */
+#chat-jump { position: absolute; left: 50%; bottom: calc(100% + var(--s-3)); z-index: 20; width: var(--h-md); height: var(--h-md); display: grid; place-items: center; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface-2); color: var(--text-2); box-shadow: var(--shadow); opacity: 0; visibility: hidden; transform: translate(-50%, var(--s-1)); transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
+#chat-jump.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+#chat-jump:hover { background: var(--surface-3); color: var(--text); }
+#chat-jump .icon { rotate: 180deg; }
+#chat-stack:not(:has(.chat-line)) #chat-jump { display: none; }
+
+/* the composer's menus open from their button: pop-in in shell.css */
+@media (prefers-reduced-motion: reduce) { #composer-dock [role="menu"] { animation: none !important; } #chat-jump { transition: none; } }
+
+/* a narrow row gives up its least important parts first: the branch, then the folder, then the model's name shortens */
+@container (max-width: 640px) { #bar-branch { display: none; } }
+@container (max-width: 540px) { #bar-env { display: none; } #model-chip { max-width: 160px; } }
+@container (max-width: 420px) { #model-chip { max-width: 112px; } }
+
+/* files are being dragged over the conversation (dock-ui.js); it never takes the pointer, so the drop reaches the page under it */
+#drop-hint { position: absolute; inset: var(--s-2); z-index: 35; display: grid; place-items: center; border: 1px dashed var(--accent-mid); border-radius: var(--r-md); background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--text); font: 500 var(--fs-5)/var(--lh-md) var(--sans); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
+#drop-hint.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+body.dragging-files iframe { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #drop-hint { transition: none; } }
 
 /* attachments and the voice wave sit above the text, inside the card */
-#attach-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+#attach-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-2); max-height: 264px; overflow-y: auto; }
 #attach-row:empty { display: none; }
 .attach-chip { display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text-2); font-size: var(--fs-2); line-height: var(--lh-xs); }
 button.attach-chip:hover { color: var(--danger); border-color: var(--danger); }
 .attach-chip.busy { color: var(--text-3); }
 .attach-chip.error { color: var(--danger); border-color: var(--danger); background: var(--danger-wash); }
+/* a preview card per file, in the composer and above the sent message */
+.file-card { position: relative; flex: none; display: flex; flex-direction: column; width: 120px; height: 120px; padding: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); color: var(--text-2); text-align: left; }
+.attach-chip.file-card { display: flex; align-items: stretch; height: 120px; padding: 0; }
+.file-pic { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.file-peek { flex: none; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding: var(--s-2) var(--s-2) 0; font: 400 var(--fs-1)/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-3); }
+.file-name { flex: none; margin-top: auto; padding: var(--s-1) var(--s-2) var(--s-6); font-size: var(--fs-2); line-height: var(--lh-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-type { position: absolute; left: var(--s-2); bottom: var(--s-2); padding: 0 var(--s-1); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-2); font: 500 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-2); }
+button.file-card::after { content: 'x' / ''; position: absolute; top: var(--s-1); right: var(--s-1); width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border-strong); font-size: var(--fs-2); line-height: 1; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); } /* optical: one glyph in the middle of its circle */
+button.file-card:hover::after, button.file-card:focus-visible::after { opacity: 1; }
 #voice-wave { display: block; width: 100%; height: 48px; border-radius: var(--r-md); opacity: 0.6; transition: opacity var(--dur) var(--ease-out); }
 #voice-wave.on { opacity: 1; background: var(--warm-wash); }
 

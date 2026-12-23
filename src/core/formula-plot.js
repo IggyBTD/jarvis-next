@@ -26,9 +26,9 @@ const css = (p, mono) => `
   input.val::-webkit-inner-spin-button, input.val::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
   input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 0; padding: 0; background: transparent; border: 0; border-radius: 0; cursor: pointer; }
   input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: ${p.lineStrong}; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: ${p.accentMid}; box-shadow: inset 0 0 0 1.5px ${p.atomRim}; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: ${p.accentMid}; }
   input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: ${p.lineStrong}; }
-  input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: ${p.accentMid}; box-shadow: inset 0 0 0 1.5px ${p.atomRim}; }
+  input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: ${p.accentMid}; }
   input[type=range]:hover::-webkit-slider-thumb, input[type=range]:active::-webkit-slider-thumb { background: ${p.accent}; }
   input[type=range]:focus-visible { outline: none; }
   input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid ${p.accent}; outline-offset: 2px; }
@@ -93,7 +93,7 @@ const client = (palette, mono) => `
           interaction: { mode: 'index', axis: 'x', intersect: false },
           scales: { x: xAxis, y: yAxis },
           plugins: {
-            legend: { display: true, align: 'start', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, font: { family: mono, size: 12 } } },
+            legend: { display: true, align: 'start', labels: { boxHeight: 8, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 20, font: { family: mono, size: 12 } } },
             tooltip: { backgroundColor: P.bg, titleColor: P.fg, bodyColor: P.muted, borderColor: P.line, borderWidth: 1, padding: 8, displayColors: false, titleFont: { family: mono }, bodyFont: { family: mono },
               callbacks: {
                 title: function (items) { return items.length ? 'x = ' + fmt(items[0].raw.x) : ''; },

@@ -484,5 +484,104 @@
     "solar": "eye-closed",
     "lucide": "eye-off",
     "ref": "lucide:eye-off"
+  },
+  "expand": {
+    "phosphor": "arrows-out-simple",
+    "tabler": "arrows-diagonal",
+    "iconoir": "expand",
+    "remix": "expand-diagonal",
+    "solar": "maximize",
+    "lucide": "maximize-2",
+    "ref": "lucide:maximize-2"
+  },
+  "collapse": {
+    "phosphor": "arrows-in-simple",
+    "tabler": "arrows-diagonal-minimize-2",
+    "iconoir": "collapse",
+    "remix": "collapse-diagonal",
+    "solar": "minimize",
+    "lucide": "minimize-2",
+    "ref": "lucide:minimize-2"
+  },
+  "computer": {
+    "phosphor": "desktop",
+    "tabler": "device-desktop",
+    "iconoir": "modern-tv",
+    "remix": "computer",
+    "solar": "monitor",
+    "lucide": "monitor",
+    "ref": "lucide:monitor"
+  },
+  "branch": {
+    "phosphor": "git-branch",
+    "tabler": "git-branch",
+    "iconoir": "git-branch",
+    "remix": "git-branch",
+    "solar": "branching-paths-up",
+    "lucide": "git-branch",
+    "ref": "lucide:git-branch"
+  },
+  "keyboard": {
+    "phosphor": "keyboard",
+    "tabler": "keyboard",
+    "iconoir": "keyframe",
+    "remix": "keyboard",
+    "solar": "keyboard",
+    "lucide": "keyboard",
+    "ref": "lucide:keyboard"
+  },
+  "jarvis": {
+    "phosphor": "waveform",
+    "tabler": "wave-sine",
+    "iconoir": "sound-high",
+    "remix": "voiceprint",
+    "solar": "soundwave",
+    "lucide": "audio-lines",
+    "ref": "lucide:audio-lines"
+  },
+  "calendar": {
+    "phosphor": "calendar-blank",
+    "tabler": "calendar",
+    "iconoir": "calendar",
+    "remix": "calendar",
+    "solar": "calendar",
+    "lucide": "calendar",
+    "ref": "lucide:calendar"
+  },
+  "sound": {
+    "phosphor": "speaker-high",
+    "tabler": "volume",
+    "iconoir": "sound-high",
+    "remix": "volume-up",
+    "solar": "volume-loud",
+    "lucide": "volume-2",
+    "ref": "lucide:volume-2"
+  },
+  "apps": {
+    "phosphor": "app-window",
+    "tabler": "app-window",
+    "iconoir": "app-window",
+    "remix": "window",
+    "solar": "window-frame",
+    "lucide": "app-window",
+    "ref": "lucide:app-window"
+  },
+  "github": {
+    "phosphor": "github-logo",
+    "tabler": "brand-github",
+    "iconoir": "github",
+    "remix": "github",
+    "solar": "code-square",
+    "lucide": "folder-git-2",
+    "ref": "tabler:brand-github"
+  },
+  "notion": {
+    "phosphor": "notion-logo",
+    "tabler": "brand-notion",
+    "iconoir": "notes",
+    "remix": "notion",
+    "solar": "notebook",
+    "lucide": "notebook-text",
+    "ref": "tabler:brand-notion"
   }
 }

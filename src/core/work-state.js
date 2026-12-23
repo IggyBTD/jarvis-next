@@ -1,9 +1,9 @@
 // What the agent is working on: the task checklist and plan mode. Pure state, no DOM, so node can
 // test it. The UI (cli-page.js, chat-ui.js) subscribes; the model changes it through the
 // set_tasks and submit_plan actions (actions.js); the user through /plan and /tasks.
-const STATUSES = ['todo', 'doing', 'done'];
-const MAX_TASKS = 30;
-const MAX_TEXT = 160;
+import { parseTasks } from '../../shared/tasks.js';
+
+export { parseTasks };
 
 let tasks = [];
 let planMode = false;
@@ -14,23 +14,6 @@ export const getTasks = () => tasks.map((t) => ({ ...t }));
 export const onTasks = (cb) => { taskListeners.add(cb); return () => taskListeners.delete(cb); };
 export const isPlanMode = () => planMode;
 export const onPlanMode = (cb) => { planListeners.add(cb); return () => planListeners.delete(cb); };
-
-// Accepts what a small model sends: strings, or { text, status }. Returns { tasks } or { error }.
-export function parseTasks(list) {
-  if (!Array.isArray(list)) return { error: 'tasks must be a list' };
-  if (list.length > MAX_TASKS) return { error: `at most ${MAX_TASKS} tasks` };
-  const out = [];
-  for (const item of list) {
-    const raw = typeof item === 'string' ? { text: item } : item;
-    const text = String(raw?.text ?? raw?.task ?? '').trim().slice(0, MAX_TEXT);
-    if (!text) return { error: 'every task needs text' };
-    const status = String(raw?.status ?? 'todo').toLowerCase().replace('in_progress', 'doing').replace('pending', 'todo').replace('complete', 'done').replace('completed', 'done');
-    if (!STATUSES.includes(status)) return { error: `status must be one of ${STATUSES.join(', ')}` };
-    out.push({ text, status });
-  }
-  if (out.filter((t) => t.status === 'doing').length > 1) return { error: 'only one task can be doing at a time' };
-  return { tasks: out };
-}
 
 export function setTasks(list) {
   const r = parseTasks(list);

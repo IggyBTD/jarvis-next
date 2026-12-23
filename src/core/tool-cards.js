@@ -122,10 +122,17 @@ export function approvalCard(request) {
   const once = button('Allow once', '');
   const always = button('Always allow', '', `Adds the rule ${request.suggestedRule} to your permission list`);
   const deny = button('Deny', 'deny');
-  bar.append(once, always, deny, el('span', 'tc-rule', request.suggestedRule));
+  bar.append(choices(once, always, deny), el('span', 'tc-rule', request.suggestedRule));
   card.append(bar);
 
   return answerable(line, card, bar, [[once, 'once', 'Allowed this time.'], [always, 'always', `Always allowed: ${request.suggestedRule}`], [deny, 'deny', 'Denied.']], 'deny');
+}
+
+// The answer buttons of an approval, in one group of equal-width buttons.
+function choices(...buttons) {
+  const box = el('span', 'tc-choices');
+  box.append(...buttons);
+  return box;
 }
 
 // Makes an approval card answerable. choices: [[button, value, text shown afterwards]]; refusal is
@@ -155,7 +162,7 @@ export function planCard({ summary, steps }) {
   const bar = el('div', 'tc-bar');
   const approve = button('Approve plan', '', 'Leave plan mode and start on step 1');
   const reject = button('Reject', 'deny', 'Stay in plan mode; the model is told');
-  bar.append(approve, reject);
+  bar.append(choices(approve, reject));
   card.append(bar);
   return answerable(line, card, bar, [[approve, 'approve', 'Plan approved.'], [reject, 'reject', 'Plan rejected.']], 'reject');
 }

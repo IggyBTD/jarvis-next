@@ -123,7 +123,8 @@ function refreshFromServer() {
     loaded = h.model?.modelPresent ? [{ model: { key: h.model.modelId, display_name: h.model.modelId, max_context_length: h.model.contextLength, size_bytes: null }, instance: { id: h.model.modelId, config: { context_length: h.model.contextLength }, remaining_ttl_seconds: null } }] : [];
     if (h.last) lastStats.set(h.model.modelId, { tps: h.last.tokensPerSec, promptTokens: h.last.promptTokens, completionTokens: h.last.completionTokens, ttft: h.last.ttftMs == null ? null : h.last.ttftMs / 1000 });
   }
-  reportService('lmstudio', unreachable ? 'error' : 'ok', unreachable ? 'the server cannot reach the model' : `on the PC, ${loaded.length} loaded`);
+  if (!h) reportService('lmstudio', 'idle', 'connecting'); // nothing heard from the server yet: that is not LM Studio failing
+  else reportService('lmstudio', unreachable ? 'error' : 'ok', unreachable ? 'the server cannot reach the model' : `on the PC, ${loaded.length} loaded`);
   render();
 }
 onLink((e) => { if (serverMode() && ['health', 'state', 'status'].includes(e.type)) refreshFromServer(); });

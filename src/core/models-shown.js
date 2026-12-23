@@ -25,7 +25,7 @@ async function paint() {
     const id = `shown-${i}`;
     const row = Object.assign(document.createElement('div'), { className: 'set-row' });
     const label = Object.assign(document.createElement('label'), { htmlFor: id });
-    label.append(Object.assign(document.createElement('span'), { textContent: m.key }), Object.assign(document.createElement('span'), { className: 'does', textContent: ` ${prettyModelName(m.name)}` }));
+    label.append(Object.assign(document.createElement('span'), { textContent: prettyModelName(m.name) }), Object.assign(document.createElement('span'), { className: 'does', textContent: ` ${m.key}` }));
     const check = Object.assign(document.createElement('input'), { type: 'checkbox', id, checked: isShown(m.key) });
     check.addEventListener('change', () => setShown(m.key, check.checked));
     row.append(label, check);

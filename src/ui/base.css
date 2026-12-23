@@ -29,6 +29,15 @@ button[data-active] { background: var(--accent-wash); }
 .mono-data { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .mono-data.na { color: var(--text-3); }
 
+/* The toggle, the only one in the app: a real checkbox (role="switch"), or a span.switch inside a control that carries aria-checked. The
+   thumb is a capsule, wider than tall, as on Apple's. */
+input[role="switch"], .switch { --sw-w: 40px; --sw-h: 20px; --sw-t: calc(var(--sw-w) * 0.575); appearance: none; position: relative; display: inline-block; flex: none; box-sizing: border-box; width: var(--sw-w); height: var(--sw-h); margin: 0; border: 1px solid var(--text-3); border-radius: var(--r-pill); background: var(--surface-4); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+input[role="switch"]::after, .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: var(--sw-t); height: calc(var(--sw-h) - 6px); border-radius: var(--r-pill); background: var(--text-2); transition: transform var(--dur) var(--ease-move), background-color var(--dur-fast) var(--ease-out); } /* optical: the knob sits 2 px inside its frame */
+input[role="switch"]:checked, [aria-checked="true"] > .switch { background: var(--accent); border-color: var(--accent); }
+input[role="switch"]:checked::after, [aria-checked="true"] > .switch::after { background: var(--on-accent); transform: translateX(calc(var(--sw-w) - var(--sw-t) - 6px)); }
+input[role="switch"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[role="switch"]:disabled { opacity: 0.4; cursor: default; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
