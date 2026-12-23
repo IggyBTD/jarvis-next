@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkUrl, isPrivateAddress, isSubmitLike, isSensitiveField, looksLikeCaptcha } from '../../sidecars/browser-guard/guard.js';
+import { checkUrl, isPrivateAddress, isSubmitLike, isSensitiveField, botCheck } from '../../sidecars/browser-guard/guard.js';
 import { loadConfig } from '../../server/core/config.js';
 
 const patterns = loadConfig({ only: ['policy.json'] }).policy.browser.submitPatterns;
@@ -45,7 +45,19 @@ test('submit-like elements and sensitive fields', () => {
   assert.equal(isSensitiveField({ type: 'text', placeholder: 'CVV' }), true);
   assert.equal(isSensitiveField({ type: 'tel', ariaLabel: 'One-time code' }), true);
   assert.equal(isSensitiveField({ type: 'text', name: 'q', placeholder: 'Search' }), false);
-  assert.equal(looksLikeCaptcha({ frameUrls: ['https://www.google.com/recaptcha/api2/anchor'] }), true);
-  assert.equal(looksLikeCaptcha({ text: 'Please verify you are human' }), true);
-  assert.equal(looksLikeCaptcha({ text: 'Welcome' }), false);
+});
+
+test('a bot check counts only when it is in the way', () => {
+  const box = { url: 'https://www.google.com/recaptcha/api2/anchor?k=1', width: 304, height: 78, visible: true }, puzzle = { url: 'https://www.google.com/recaptcha/api2/bframe?k=1', width: 400, height: 580, visible: true };
+  const page = 'word '.repeat(1000);
+  assert.equal(botCheck({ text: 'Welcome' }), null);
+  assert.equal(botCheck({ frames: [{ ...box, url: `${box.url}&size=invisible`, width: 256, height: 60 }, { ...puzzle, visible: false }], text: 'Sign in' }), null, 'a badge and a hidden puzzle');
+  assert.equal(botCheck({ text: `${page} are you a robot` }), null, 'an article about it');
+  assert.equal(botCheck({ frames: [box], text: page }), 'box');
+  assert.equal(botCheck({ frames: [box], text: 'Sign in', fields: true }), 'box', 'a login form that has one');
+  assert.equal(botCheck({ frames: [box], text: 'One more step' }), 'solve');
+  assert.equal(botCheck({ frames: [puzzle], text: page }), 'solve');
+  assert.equal(botCheck({ text: 'Please verify you are human' }), 'solve');
+  assert.equal(botCheck({ title: 'Just a moment...' }), 'passing');
+  assert.equal(botCheck({ challenged: true }), 'passing');
 });

@@ -2,6 +2,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createBrowserService } from '../../sidecars/browser-guard/server.js';
 import { loadConfig } from '../../server/core/config.js';
 
@@ -9,15 +12,28 @@ const policy = loadConfig({ only: ['policy.json'] }).policy.browser;
 const PAGES = {
   '/': '<h1>Home</h1><a href="/about">About us</a> <button type="button" onclick="document.title=\'clicked\'">Show more</button>',
   '/about': '<h1>About</h1>',
+  '/cache': '<h1>Cache</h1><script src="/cached.js"></script>',
   '/form': '<form method="post" action="/done"><input name="q" placeholder="Search"><input type="password" name="pw"><input name="card_number"><button>Buy now</button></form>',
   '/captcha': '<h1>Checking</h1><p>Please verify you are human</p>',
+  '/badge': `<h1>Sign in here</h1><iframe src="/recaptcha/api2/anchor?size=invisible" style="position:fixed;right:0;bottom:0;width:256px;height:60px"></iframe><iframe src="/recaptcha/api2/bframe" style="position:absolute;top:-9999px;width:300px;height:150px"></iframe><iframe src="/recaptcha/api2/bframe" style="visibility:hidden;width:400px;height:500px"></iframe>`,
+  '/login': '<h1>Login</h1><input name="user"><iframe src="/recaptcha/api2/anchor" width="304" height="78"></iframe>',
+  '/recaptcha/api2/anchor': '<button type="button" onclick="document.title=1;fetch(`/ticked`)">I am a person</button>',
+  '/puzzle': `<h1>News</h1><p>${'word '.repeat(2000)}</p><iframe src="/recaptcha/api2/bframe" style="position:absolute;top:50px;width:400px;height:500px"></iframe>`,
   '/leak': '<img src="http://10.255.255.1/x.png"><script>fetch("http://169.254.169.254/latest").then(()=>document.title="leaked").catch(()=>document.title="blocked")</script><h1>Leak</h1>',
   '/done': '<h1>Submitted</h1>',
   '/abs': '<form method="post" action="/done"><input name="pw" type="password" style="position:absolute;left:100px;top:20px;width:300px;height:40px"><button style="position:absolute;left:100px;top:100px;width:200px;height:60px">Buy now</button></form>',
 };
 let server; let svc; let base; const hits = [];
+const later = new Map(); // address -> how often its interstitial still comes
 before(async () => {
-  server = http.createServer((req, res) => { hits.push(`${req.method} ${req.url}`); res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGES[req.url.split('?')[0]] ?? 'not found'); });
+  server = http.createServer((req, res) => {
+    hits.push(`${req.method} ${req.url}`);
+    if (req.url === '/hard' || (later.get(req.url) ?? 0) > 0) { later.set(req.url, later.get(req.url) - 1); res.writeHead(403, { 'content-type': 'text/html', 'cf-mitigated': 'challenge' }); return res.end(`<title>Just a moment...</title><p>Checking</p>${req.url === '/hard' ? '' : '<script>setTimeout(() => location.reload(), 700)</script>'}`); }
+    if (req.url === '/kept') { const ok = /passed=1/.test(req.headers.cookie ?? ''); res.writeHead(ok ? 200 : 403, { 'content-type': 'text/html' }); return res.end(ok ? '<h1>Inside</h1>' : '<h1>Prove your humanity</h1><button style="position:absolute;left:0;top:100px;width:200px;height:60px" onclick="document.cookie=`passed=1;max-age=9999`;location.reload()">Yes</button>'); }
+    if (req.url === '/no') { res.writeHead(403, { 'content-type': 'text/html' }); return res.end('<h1>Access denied</h1>'); }
+    if (req.url === '/cached.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=600' }); return res.end('1'); }
+    res.writeHead(200, { 'content-type': 'text/html' }); return res.end(PAGES[req.url.split('?')[0]] ?? 'not found');
+  });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${server.address().port}`;
   svc = createBrowserService({ token: 't', policy, allowLoopback: true });
@@ -80,6 +96,61 @@ test('a CAPTCHA pauses everything until resume', async () => {
   await svc.handle('navigate', { url: `${base}/` }).catch(() => {});
   const back = await svc.handle('resume');
   assert.ok(['ok', 'captcha'].includes(back.status));
+});
+
+test('a badge, a hidden puzzle and a box on a form do not stop it; a puzzle over a page does; nobody but the person ticks', async () => {
+  await svc.handle('close');
+  const badge = await svc.handle('navigate', { url: `${base}/badge` });
+  assert.deepEqual([badge.status, badge.check], ['ok', undefined]);
+  const login = await svc.handle('navigate', { url: `${base}/login` });
+  assert.equal(login.status, 'ok');
+  assert.match(login.check, /Only the user/);
+  const ref = /button "I am a person" \[(\w+)\]/.exec(login.page)?.[1];
+  assert.ok(ref, login.page);
+  assert.match((await svc.handle('click', { ref })).reason, /never clicked/);
+  assert.match((await svc.handle('click', { selector: 'iframe' })).reason, /never clicked/);
+  assert.ok(!hits.some((h) => h.includes('/ticked')));
+  assert.equal((await svc.handle('navigate', { url: `${base}/puzzle` })).status, 'captcha');
+});
+
+test('an interstitial that lets one through is waited for; one that stays is a check, and that site is not asked again', async () => {
+  const site = base.replace('127.0.0.1', 'localhost'), s = createBrowserService({ policy, allowLoopback: true });
+  try {
+    later.set('/soon', 1);
+    const soon = await s.handle('navigate', { url: `${site}/soon` });
+    assert.equal(soon.status, 'ok', JSON.stringify(soon));
+    assert.doesNotMatch(soon.title, /moment/);
+    assert.match((await s.handle('navigate', { url: `${site}/no` })).answered, /403.*another source/);
+    assert.equal((await s.handle('navigate', { url: `${site}/hard` })).status, 'captcha');
+    hits.length = 0;
+    assert.equal((await s.handle('navigate', { url: `${site}/` })).status, 'captcha');
+    assert.deepEqual(hits, [], 'the site is not asked');
+    assert.equal((await s.handle('navigate', { url: `${base}/` })).status, 'ok', 'another source is fine');
+    assert.equal(s.state().paused, false);
+    assert.equal((await s.handle('tabs', { do: 'list' })).tabs.length, 2, 'the check stays open for the person');
+    assert.equal((await s.handle('navigate', { url: `${site}/` })).status, 'captcha');
+    await s.handle('close');
+    assert.equal((await s.handle('navigate', { url: `${site}/hard` })).status, 'captcha');
+    await s.handle('close'); hits.length = 0;
+    assert.equal((await s.handle('navigate', { url: `${site}/hard` })).status, 'captcha');
+    assert.deepEqual(hits.filter((h) => h.includes('hard')), [], 'twice is enough');
+  } finally { await s.stop(); }
+});
+
+test('a check the person has passed is remembered after a restart, and the person\'s side uses the cache of Chrome', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-check-')), mk = () => createBrowserService({ policy, allowLoopback: true, profiles: dir, workspace: dir, downloads: dir });
+  let s = mk();
+  try {
+    assert.equal((await s.handle('view_navigate', { url: `${base}/kept` })).status, 'captcha');
+    await s.handle('view_click', { x: 50, y: 130 });
+    assert.equal((await s.handle('view_navigate', { url: `${base}/kept` })).status, 'ok');
+    hits.length = 0;
+    assert.equal((await s.handle('view_navigate', { url: `${base}/hard` })).status, 'ok', 'the person sees an interstitial for themself');
+    for (const p of ['?a', '?b']) await s.handle('view_navigate', { url: `${base}/cache${p}` });
+    assert.equal(hits.filter((h) => h === 'GET /cached.js').length, 1);
+    await s.stop(); s = mk();
+    assert.equal((await s.handle('view_navigate', { url: `${base}/kept` })).status, 'ok');
+  } finally { await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
 
 test('the person driving the view is not challenged and can type anywhere, on a page of their own', async () => {

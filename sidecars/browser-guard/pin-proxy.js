@@ -4,29 +4,32 @@
 // address it checked. Loopback only, with random Basic credentials per proxy.
 import http from 'node:http';
 import net from 'node:net';
-import dns from 'node:dns/promises';
 import crypto from 'node:crypto';
-import { isPrivateAddress } from './guard.js';
+import { hostMatches, isPrivateAddress, lookup } from './guard.js';
 
 const HOP = ['proxy-authorization', 'proxy-connection', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade'];
 const digest = (s) => crypto.createHash('sha256').update(String(s ?? '')).digest();
 
-export async function createPinProxy({ resolve = (h) => dns.lookup(h, { all: true }), allowLoopback = false, log = () => {} } = {}) {
+export async function createPinProxy({ resolve = lookup, allowLoopback = false, sites = {}, allow = () => false, log = () => {} } = {}) {
   const username = crypto.randomBytes(8).toString('hex');
   const password = crypto.randomBytes(16).toString('hex');
   const expected = digest(`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`);
   const authed = (req) => crypto.timingSafeEqual(digest(req.headers['proxy-authorization']), expected);
   const loop = (a) => allowLoopback && (a.startsWith('127.') || a === '::1');
 
-  // Where to connect for this host: one lookup, every address checked, the first one used. Throws with the reason when refused.
-  async function pick(rawHost) {
+  // Where to connect for this host: one lookup, every address checked, and only those are used (Node tries
+  // them in turn, so a computer without IPv6 does not wait for one). sites: the deny and allow list of the policy. Throws with the reason when refused.
+  // allow(host, port): a private address the person opened themself (their own side of the browser only)
+  async function pick(rawHost, port) {
     const host = String(rawHost ?? '').replace(/^\[|\]$/g, '').toLowerCase();
     if (!host) throw new Error('no host');
-    if ((host === 'localhost' || host.endsWith('.localhost')) && !allowLoopback) throw new Error('local name');
+    if (hostMatches(host, sites.deny ?? []) || (sites.allow?.length && !hostMatches(host, sites.allow))) throw new Error('not allowed by the policy');
+    if ((host === 'localhost' || host.endsWith('.localhost')) && !allowLoopback && !allow(host, port)) throw new Error('local name');
     const addrs = net.isIP(host) ? [{ address: host }] : host === 'localhost' ? [{ address: '127.0.0.1' }] : await resolve(host).catch(() => []);
     if (!addrs.length) throw new Error('does not resolve');
-    if (addrs.some((a) => isPrivateAddress(a.address) && !loop(a.address))) throw new Error('private or local address');
-    return addrs[0].address;
+    if (addrs.some((a) => isPrivateAddress(a.address) && !loop(a.address)) && !allow(host, port)) throw new Error('private or local address');
+    const checked = addrs.map((a) => ({ address: a.address, family: net.isIP(a.address) }));
+    return { host: addrs.length > 1 ? host : checked[0].address, lookup: (_h, o, done) => (o.all ? done(null, checked) : done(null, checked[0].address, checked[0].family)), autoSelectFamily: true };
   }
   const refuse = (host, e) => { log(`pin-proxy refused ${String(host).slice(0, 100)}: ${e.message}`); };
 
@@ -41,10 +44,10 @@ export async function createPinProxy({ resolve = (h) => dns.lookup(h, { all: tru
     try { u = new URL(req.url); } catch { res.writeHead(400); return res.end('absolute http address required'); }
     if (u.protocol !== 'http:') { res.writeHead(400); return res.end('only http here; https goes through CONNECT'); }
     let address;
-    try { address = await pick(u.hostname); } catch (e) { refuse(u.hostname, e); res.writeHead(403); return res.end('blocked'); }
+    try { address = await pick(u.hostname, Number(u.port) || 80); } catch (e) { refuse(u.hostname, e); res.writeHead(403); return res.end('blocked'); }
     const headers = { ...req.headers };
     for (const h of HOP) delete headers[h];
-    const up = http.request({ host: address, port: Number(u.port) || 80, method: req.method, path: `${u.pathname}${u.search}`, headers, setHost: false }, (r) => {
+    const up = http.request({ ...address, port: Number(u.port) || 80, method: req.method, path: `${u.pathname}${u.search}`, headers, setHost: false }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       r.pipe(res);
     });
@@ -59,8 +62,8 @@ export async function createPinProxy({ resolve = (h) => dns.lookup(h, { all: tru
     const port = Number(m?.[2]);
     if (!m || port < 1 || port > 65535) { client.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
     let address;
-    try { address = await pick(m[1]); } catch (e) { refuse(m[1], e); client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
-    const up = track(net.connect({ host: address, port }));
+    try { address = await pick(m[1], port); } catch (e) { refuse(m[1], e); client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    const up = track(net.connect({ ...address, port, noDelay: true }));
     up.once('connect', () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head?.length) up.write(head); pipeBoth(client, up); });
     up.once('error', () => { if (!client.destroyed) client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
   });
@@ -69,8 +72,8 @@ export async function createPinProxy({ resolve = (h) => dns.lookup(h, { all: tru
     let u;
     try { u = new URL(req.url); } catch { client.destroy(); return; }
     let address;
-    try { address = await pick(u.hostname); } catch (e) { refuse(u.hostname, e); client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
-    const up = track(net.connect({ host: address, port: Number(u.port) || 80 }));
+    try { address = await pick(u.hostname, Number(u.port) || 80); } catch (e) { refuse(u.hostname, e); client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    const up = track(net.connect({ ...address, port: Number(u.port) || 80 }));
     up.once('connect', () => {
       const lines = [`${req.method} ${u.pathname}${u.search} HTTP/1.1`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^proxy-/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
