@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, appId } from '../../scripts/launch-app.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launch, appId, carryOver } from '../../scripts/launch-app.js';
 import { packIco } from '../../scripts/make-icon.js';
 
 test('launch: starts the agent and server only when they are down, waits for the server, opens the app window with the profile and no token', async () => {
@@ -16,7 +19,10 @@ test('launch: starts the agent and server only when they are down, waits for the
   assert.ok(opened.args.some((a) => /data[\\/]app-profile$/.test(a)));
 
   started.length = 0;
-  await launch({ refresh: async () => {}, platform: 'win32', probe, start, exists: () => true, open: () => {}, wait: async () => {} });
+  await launch({ refresh: async () => {}, platform: 'win32', probe, start, carry: () => {}, exists: () => true, open: (exe, args) => { opened = { exe, args }; }, wait: async () => {} });
+  assert.match(opened.exe, /jarvis-next\.exe$/); // our own frameless window goes before Edge
+  assert.equal(opened.args[0], 'http://127.0.0.1:7410/');
+  assert.match(opened.args[1], /window-profile$/);
   assert.deepEqual(started, []); // already running: only a window is opened
 
   await assert.rejects(launch({ refresh: async () => {}, platform: 'win32', probe: async () => false, start: () => {}, exists: () => true, open: () => {}, wait: async () => {} }), /did not start/);
@@ -28,6 +34,21 @@ test('launch: --install opens a normal window at the address; the app id is 32 l
   await launch({ refresh: async () => {}, install: true, platform: 'win32', probe: async () => true, exists: () => true, open: (exe, args) => { opened = args; } });
   assert.equal(opened[0], 'http://127.0.0.1:7410/');
   assert.match(appId('http://127.0.0.1:7410/'), /^[a-p]{32}$/);
+});
+
+test('our own window takes over what the page had stored in the Edge window, once', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-carry-'));
+  const from = path.join(dir, 'a'), to = path.join(dir, 'b'), store = path.join(from, 'Default', 'Local Storage', 'leveldb');
+  fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(path.join(store, 'CURRENT'), 'one');
+  fs.writeFileSync(path.join(store, 'LOCK'), '');
+  carryOver(from, to);
+  const there = path.join(to, 'EBWebView', 'Default', 'Local Storage', 'leveldb');
+  assert.deepEqual(fs.readdirSync(there), ['CURRENT']);
+  fs.writeFileSync(path.join(store, 'CURRENT'), 'two');
+  carryOver(from, to);
+  assert.equal(fs.readFileSync(path.join(there, 'CURRENT'), 'utf8'), 'one'); // its own from then on
+  fs.rmSync(dir, { recursive: true });
 });
 
 test('the .ico packs each PNG with its size and offset', () => {

@@ -1,6 +1,6 @@
 // What the "JARVIS NEXT" shortcut runs: makes sure the JARVIS server and this PC's agent are running (starting them in the
-// background if not), then opens the app in its own window (Edge or Chrome in app mode: no tabs, no address bar, own taskbar
-// icon, its own profile in data/app-profile). Starting it twice just opens another window.
+// background if not), then opens the app in its own window. On Windows that is our own frameless one (window/, built with npm run window,
+// profile in data/window-profile); without it, and on a Mac, Edge or Chrome in app mode (no tabs, no address bar, profile in data/app-profile). Starting it twice just opens another window.
 //   node scripts/launch-app.js
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,8 +53,20 @@ export function background(script, args, logFile) {
   spawn(process.execPath, [path.join(ROOT, script), ...args], { cwd: ROOT, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
 }
 
+// Our own window, when it has been built.
+export const OWN_WINDOW = path.join(ROOT, 'window', 'target', 'release', 'jarvis-next.exe');
+
+// The first time our own window opens it takes over what the page had stored in the Edge window (this device's pairing, theme, zoom), so
+// nobody has to pair again. Both folders are ours, on this PC; nothing is read or shown. LOCK is held by a running Edge and made anew.
+export function carryOver(from, to) {
+  if (fs.existsSync(path.join(to, 'EBWebView'))) return;
+  for (const part of ['Local Storage', 'IndexedDB']) {
+    try { fs.cpSync(path.join(from, 'Default', part), path.join(to, 'EBWebView', 'Default', part), { recursive: true, filter: (f) => path.basename(f) !== 'LOCK' }); } catch { /* not there, or in use: the window then asks to pair */ }
+  }
+}
+
 // install: open the profile in a normal window at the address, so the browser's "Install" button is there (one time, then the app has no browser title bar).
-export async function launch({ install = false, platform = process.platform, probe = reachable, start = background, open = (exe, args) => spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(), exists = fs.existsSync, wait = sleep, refresh = freshen } = {}) {
+export async function launch({ install = false, platform = process.platform, probe = reachable, start = background, open = (exe, args) => spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(), exists = fs.existsSync, wait = sleep, refresh = freshen, carry = carryOver } = {}) {
   const cfg = loadConfig({ only: ['machines.json'] });
   const me = Object.keys(cfg.machines.machines).find((m) => cfg.machines.machines[m].os === platform);
   const port = cfg.machines.server.port ?? 7410;
@@ -65,6 +77,12 @@ export async function launch({ install = false, platform = process.platform, pro
   if (!(await probe('127.0.0.1', port))) start('server/index.js', [], path.join(logs, 'server.log'));
   for (let i = 0; i < 60 && !(await probe('127.0.0.1', port)); i++) await wait(500);
   if (!(await probe('127.0.0.1', port))) throw new Error(`The JARVIS server did not start. See ${path.join(logs, 'server.log')}`);
+  if (!install && platform === 'win32' && exists(OWN_WINDOW)) {
+    const own = path.join(ROOT, 'data', 'window-profile');
+    carry(path.join(ROOT, 'data', 'app-profile'), own);
+    open(OWN_WINDOW, [`http://127.0.0.1:${port}/`, own]);
+    return { exe: OWN_WINDOW, installed: false };
+  }
   const exe = (BROWSERS[platform] ?? []).find(exists);
   if (!exe) throw new Error('Edge or Chrome is needed to show the app window.');
   // No token on the command line (every process can read it there). The window keeps the device token it got when it was paired, in
