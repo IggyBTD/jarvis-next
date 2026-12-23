@@ -2,7 +2,8 @@
   "port": 8765,
   "modelsDir": "models/voice",
   "asr": {
-    "model": "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11",
+    "recordings": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+    "model": "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
     "language": "auto",
     "languages": [
       "en",
@@ -21,9 +22,16 @@
   },
   "tts": {
     "model": "kokoro-multi-lang-v1_0",
-    "voice": "bm_george",
+    "voice": "bm_jarvis",
     "speed": 1.0,
-    "threads": 4
+    "threads": 4,
+    "pauses": 0.8,
+    "finish": true,
+    "blend": {
+      "bm_jarvis": {"tone": {"bm_george": 1, "bm_lewis": 1}, "melody": {"bm_fable": 1}},
+      "bm_jarvis_low": {"tone": {"bm_george": 1, "bm_lewis": 1}, "melody": {"bm_fable": 6, "bm_lewis": 4}},
+      "bm_jarvis_high": {"tone": {"bm_george": 1, "bm_lewis": 1}, "melody": {"bm_fable": 4, "am_fenrir": 6}}
+    }
   },
   "keys": {
     "hold": "F8",

@@ -8,8 +8,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { originAllowed, pcm16ToFloat32, packChunk, unpackChunk, resolveAsr, resolveTts, pauseFor } from '../../sidecars/voice/util.mjs';
+import { originAllowed, pcm16ToFloat32, packChunk, unpackChunk, resolveAsr, resolveRecordings, resolveTts, pauseFor } from '../../sidecars/voice/util.mjs';
 import { VOICES, voiceId } from '../../sidecars/voice/voices.mjs';
+import { breathe, deliver, finish, spoken } from '../../sidecars/voice/delivery.mjs';
 import { languageVerdict, stripForeignScript } from '../../sidecars/voice/language.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -57,6 +58,31 @@ test('the default voice exists and ids follow the table', () => {
   assert.ok(voiceId(config.tts.voice) >= 0);
   assert.equal(voiceId('bm_george'), 26);
   assert.equal(new Set(VOICES).size, VOICES.length);
+});
+
+test('a sentence picks its shade, and every recipe names voices that exist', () => {
+  assert.equal(deliver("I'm sorry, sir.").shade, 'low');
+  assert.equal(deliver('Shall I begin?').shade, 'high');
+  assert.equal(deliver('The backup failed because the drive is full.').shade, '');
+  for (const [slot, { tone, melody }] of Object.entries(config.tts.blend)) for (const v of [slot, ...Object.keys(tone), ...Object.keys(melody)]) assert.ok(voiceId(v) >= 0, v);
+});
+
+test('pauses: none in front, a set breath after, a comma never a long stop, no stop before "sir"', () => {
+  const rate = 24000, tone = (s) => Float32Array.from({ length: rate * s }, (_, i) => Math.sin(i / 10) * 0.5), hush = (s) => new Float32Array(rate * s);
+  const join = (...p) => { const o = new Float32Array(p.reduce((a, x) => a + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; };
+  const secs = (text, ...p) => breathe(join(...p), rate, text).length / rate;
+  assert.ok(Math.abs(secs('One two three four.', hush(0.4), tone(1), hush(0.4), tone(1), hush(0.6)) - (0.03 + 1 + 0.2 + 1 + 0.06 + 0.38)) < 0.03);
+  assert.equal(breathe(hush(0.1), rate, 'x').length, rate * 0.1);
+  assert.equal(spoken('Good evening, sir. Yes, sir, at once.'), 'Good evening sir. Yes sir, at once.');
+  assert.equal(spoken('He said, sirens were heard.'), 'He said, sirens were heard.');
+});
+
+test('finishing keeps the length, never clips and leaves silence silent', () => {
+  const loud = Float32Array.from({ length: 24000 }, (_, i) => Math.sin(i / 20) * (i % 6000 < 3000 ? 1 : 0.01));
+  const out = finish(loud);
+  assert.equal(out.length, loud.length);
+  assert.ok(out.every((v) => Number.isFinite(v) && Math.abs(v) <= 0.951));
+  assert.ok(finish(new Float32Array(2400)).every((v) => v === 0));
 });
 
 // --- with the real models --------------------------------------------------
@@ -387,4 +413,12 @@ test('real speech: English made by Kokoro gets through', { skip }, async () => {
   assert.equal(finals.length, 1, JSON.stringify(ev.slice(-3)));
   assert.match(finals[0].text, /roman empire/i);
   assert.equal(ev.filter((e) => e.type === 'ignored').length, 0);
+});
+
+test('recordings: heard whole, a lone "yes" too, at any sample rate', { skip: skip || !resolveRecordings(modelsDir, config.asr) }, async () => {
+  const wav = (samples, rate) => { const b = Buffer.alloc(44 + samples.length * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + samples.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(samples.length * 2, 40); samples.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), 44 + i * 2)); return b; };
+  const hear = async (text, rate) => { const t = await helpers.synthesize(text, { voice: 'am_michael' }); const form = new FormData(); form.append('file', new Blob([wav(rate === t.sampleRate ? t.samples : helpers.resample(t.samples, t.sampleRate, rate), rate)])); return (await (await fetch(`http://127.0.0.1:${PORT}/v1/audio/transcriptions`, { method: 'POST', body: form })).json()).text; };
+  assert.match(await hear('Yes.', 16000), /^yes/i);
+  assert.match(await hear('Turn the volume down please.', 24000), /turn the volume down/i);
+  assert.match(await hear('Turn the volume down please.', 16000), /turn the volume down/i);
 });

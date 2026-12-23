@@ -34,6 +34,15 @@ export function unpackChunk(bytes) {
   return { id: view.getUint32(0, true), samples: new Float32Array(copy) };
 }
 
+// The model for whole recordings (push to talk through the server): config asr.recordings. null when it is not set or not on the disk.
+export function resolveRecordings(modelsDir, asr) {
+  if (!asr.recordings) return null;
+  const file = (n) => path.join(modelsDir, asr.recordings, n);
+  const transducer = { encoder: file('encoder.int8.onnx'), decoder: file('decoder.int8.onnx'), joiner: file('joiner.int8.onnx') }, tokens = file('tokens.txt');
+  if (![...Object.values(transducer), tokens].every((f) => fs.existsSync(f))) return null;
+  return { featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { transducer, tokens, numThreads: asr.threads ?? 4, provider: 'cpu', debug: false, modelType: 'nemo_transducer' } };
+}
+
 // The files each model needs. Returns { ok, config } or { ok: false, missing: [...] } so the
 // health endpoint can say exactly what to download instead of crashing in native code.
 export function resolveAsr(modelsDir, asr) {
@@ -117,14 +126,15 @@ export function pauseFor(text, pause = {}) {
   return unsure;
 }
 
-// `variant` picks the English pronunciation lexicon: 'gb' for the British voices (b*), 'us' otherwise.
-export const ttsVariant = (voiceName) => (String(voiceName).startsWith('b') ? 'gb' : 'us');
+// How a voice reads: 'gb' or 'us' for English (the lexicon), a language of its own for the others. Without it Spanish is read by English rules.
+const READS = { b: 'gb', e: 'es', f: 'fr', i: 'it' };
+export const ttsVariant = (voiceName) => READS[String(voiceName)[0]] ?? 'us';
 
 export function resolveTts(modelsDir, tts, variant = 'us') {
   const dir = path.join(modelsDir, tts.model);
   const files = {
     model: path.join(dir, 'model.onnx'),
-    voices: path.join(dir, 'voices.bin'),
+    voices: tts.voicesFile ?? path.join(dir, 'voices.bin'),
     tokens: path.join(dir, 'tokens.txt'),
     dataDir: path.join(dir, 'espeak-ng-data'),
     lexEn: path.join(dir, variant === 'gb' ? 'lexicon-gb-en.txt' : 'lexicon-us-en.txt'),
@@ -143,6 +153,7 @@ export function resolveTts(modelsDir, tts, variant = 'us') {
           tokens: files.tokens,
           dataDir: files.dataDir,
           lexicon: `${files.lexEn},${files.lexZh}`,
+          ...(['gb', 'us'].includes(variant) ? {} : { lang: variant, lexicon: '' }),
         },
         debug: false,
         numThreads: tts.threads ?? 4,

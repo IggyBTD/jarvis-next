@@ -27,9 +27,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { VOICES, voiceId } from './voices.mjs';
-import { originAllowed, pcm16ToFloat32, packChunk, resolveAsr, resolveTts, ttsVariant, pauseFor } from './util.mjs';
+import { blendVoices, breathe, deliver, finish, spoken } from './delivery.mjs';
+import { originAllowed, pcm16ToFloat32, packChunk, resolveAsr, resolveRecordings, resolveTts, ttsVariant, pauseFor } from './util.mjs';
 import { languageVerdict, stripForeignScript } from './language.mjs';
 
 const require = createRequire(import.meta.url);
@@ -43,6 +45,25 @@ const modelsDir = process.env.JARVIS_VOICE_MODELS
   ? path.resolve(process.env.JARVIS_VOICE_MODELS)
   : path.resolve(root, config.modelsDir);
 
+// Our own voices (config tts.blend) are mixed from the model's table once; a changed recipe gets a new file.
+if (config.tts.blend) {
+  const src = path.join(modelsDir, config.tts.model, 'voices.bin');
+  const out = path.join(root, 'data', 'voice', `voices-${createHash('sha256').update(JSON.stringify(config.tts.blend)).digest('hex').slice(0, 12)}.bin`);
+  try {
+    if (!fs.existsSync(out)) { fs.mkdirSync(path.dirname(out), { recursive: true }); blendVoices(src, `${out}.tmp`, config.tts.blend, voiceId); fs.renameSync(`${out}.tmp`, out); }
+    config.tts.voicesFile = out;
+  } catch (e) { console.log(`voice blend failed, falling back to bm_george: ${e.message}`); config.tts.voice = 'bm_george'; }
+}
+// What to ask the engine for: the shade and pace of this sentence where the voice has shades, the plain voice where not.
+const blended = () => !!config.tts.voicesFile;
+function request(voice, text, speed) {
+  if (voice.startsWith('bm_jarvis') && !blended()) voice = 'bm_george'; // the slot holds a Mandarin voice then
+  const how = voice === 'bm_jarvis' ? deliver(text) : { shade: '', pace: 1 };
+  const sid = voiceId(how.shade ? `${voice}_${how.shade}` : voice);
+  return new sherpa.GenerationConfig({ sid, speed: speed * how.pace, silenceScale: config.tts.pauses ?? 0.2 });
+}
+const polish = (samples, rate, text) => { const x = breathe(samples, rate, text); return config.tts.finish ? finish(x, rate) : x; };
+
 const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
 
 // --- models --------------------------------------------------------------
@@ -50,7 +71,8 @@ const health = {
   asr: { state: 'loading', model: config.asr.model },
   tts: { state: 'loading', model: config.tts.model },
 };
-let recognizer = null;
+let recognizer = null;           // the streaming model: words while you speak (the app without the server); loaded when first needed
+let recordings = null;           // the model for whole recordings (the server's push to talk): better and faster, but only after the last word
 let tts = null;                 // the engine of the default voice (health, sample rate)
 const engines = new Map();      // 'us' | 'gb' -> Promise<OfflineTts>, loaded on first use
 
@@ -59,7 +81,25 @@ function describeMissing(r, what) {
   return `${what} model files not found in ${r.dir}: ${names}`;
 }
 
+function loadRecordings() {
+  const c = resolveRecordings(modelsDir, config.asr);
+  if (!c) return;
+  const t0 = Date.now();
+  try { recordings = new sherpa.OfflineRecognizer(c); log(`asr for recordings ready in ${Date.now() - t0} ms`); } catch (e) { log(`asr for recordings failed, the streaming one is used: ${e?.message ?? e}`); }
+}
+// What was said in one recording. Silence around it, or the first and last words get lost; one block, as one stream takes one sample rate.
+function transcribe(samples, sampleRate, want) {
+  const all = new Float32Array(samples.length + Math.round(sampleRate * (recordings ? 1 : 1.7)));
+  all.set(samples, Math.round(sampleRate * 0.5));
+  const model = recordings ?? recognizer, stream = model.createStream();
+  if (!recordings && want && want !== 'auto' && stream.hasOption('language')) stream.setOption('language', want);
+  stream.acceptWaveform({ sampleRate, samples: all });
+  if (recordings) model.decode(stream); else while (model.isReady(stream)) model.decode(stream);
+  return stripForeignScript(model.getResult(stream).text).replace(/\s+/g, ' ').trim();
+}
+
 function loadAsr() {
+  if (recognizer) return;
   const r = resolveAsr(modelsDir, config.asr);
   if (!r.ok) { health.asr = { ...health.asr, state: 'missing', message: describeMissing(r, 'ASR') }; return; }
   const t0 = Date.now();
@@ -140,18 +180,14 @@ function wavSamples(buf) { // PCM16 mono WAV -> { sampleRate, samples }
 async function openAiRoute(req, res, pathname, headers) {
   const body = await readBody(req);
   if (pathname === '/v1/audio/transcriptions') {
-    if (!recognizer) { res.writeHead(503, headers).end(JSON.stringify({ error: health.asr.message ?? `speech recognition is ${health.asr.state}` })); return; }
+    if (!recordings) loadAsr();
+    if (!recordings && !recognizer) { res.writeHead(503, headers).end(JSON.stringify({ error: health.asr.message ?? `speech recognition is ${health.asr.state}` })); return; }
     const form = await new Response(body, { headers: { 'content-type': req.headers['content-type'] ?? '' } }).formData();
     const file = form.get('file');
     if (!file || typeof file === 'string') { res.writeHead(400, headers).end(JSON.stringify({ error: 'no file' })); return; }
     const { sampleRate, samples } = wavSamples(Buffer.from(await file.arrayBuffer()));
-    const stream = recognizer.createStream();
     const want = String(form.get('language') ?? ''); // optional; empty means automatic detection
-    if (want && want !== 'auto' && stream.hasOption('language')) stream.setOption('language', want);
-    stream.acceptWaveform({ sampleRate, samples });
-    stream.acceptWaveform({ sampleRate: 16000, samples: new Float32Array(16000 * 0.6) }); // let the last words leave the look-ahead
-    while (recognizer.isReady(stream)) recognizer.decode(stream);
-    const text = stripForeignScript(recognizer.getResult(stream).text).replace(/\s+/g, ' ').trim();
+    const text = transcribe(samples, sampleRate, want);
     const verdict = text ? languageVerdict(text, config.asr.languages) : { allowed: true, language: 'en' };
     log(`http asr: ${(samples.length / sampleRate).toFixed(1)} s -> "${text}" (${verdict.language}${verdict.allowed ? '' : ', not allowed'})`);
     res.writeHead(200, headers).end(JSON.stringify({ text: verdict.allowed ? text : '', language: verdict.language ?? 'en' }));
@@ -161,12 +197,14 @@ async function openAiRoute(req, res, pathname, headers) {
   const { input, voice, speed } = JSON.parse(body.toString('utf8'));
   if (!input || typeof input !== 'string') { res.writeHead(400, headers).end(JSON.stringify({ error: 'no input' })); return; }
   const kokoro = await engine(ttsVariant(voice ?? config.tts.voice));
-  const audio = await kokoro.generateAsync({ text: input, enableExternalBuffer: true, generationConfig: new sherpa.GenerationConfig({ sid: voiceId(voice ?? config.tts.voice), speed: Number(speed) || config.tts.speed, silenceScale: 0.2 }) });
-  const f = audio.samples; const pcm = Buffer.alloc(f.length * 2);
+  const audio = await kokoro.generateAsync({ text: spoken(input), enableExternalBuffer: true, generationConfig: request(voice ?? config.tts.voice, input, Number(speed) || config.tts.speed) });
+  const f = polish(audio.samples, kokoro.sampleRate, input); const pcm = Buffer.alloc(f.length * 2);
   for (let i = 0; i < f.length; i++) pcm.writeInt16LE(Math.round(Math.max(-1, Math.min(1, f[i])) * 32767), i * 2);
   res.writeHead(200, { ...headers, 'Content-Type': 'application/octet-stream', 'X-Sample-Rate': String(audio.sampleRate ?? kokoro.sampleRate) }).end(pcm);
 }
 
+// The model gives its words in steps (560 ms for the one in use), so the silence after a word is seen that much too early.
+const LATE = Math.max(0, (Number(/-(\d+)ms-/.exec(config.asr.model)?.[1]) || 160) - 160) / 1000;
 const wsAsr = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 const wsTts = new WebSocketServer({ noServer: true, maxPayload: 1 << 16 });
 
@@ -182,6 +220,7 @@ const sendJson = (ws, obj) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stri
 
 // --- speech recognition --------------------------------------------------
 wsAsr.on('connection', (ws) => {
+  loadAsr();
   if (!recognizer) {
     sendJson(ws, { type: 'error', message: health.asr.message ?? `speech recognition is ${health.asr.state}` });
     ws.close();
@@ -275,7 +314,7 @@ wsAsr.on('connection', (ws) => {
     }
     if (changedNow || !autoEnd) return; // manual: only a flush (push-to-talk key) ends an utterance
     const quiet = (totalSamples - lastVoice) / 16000;
-    const need = pauseFor(last, config.asr.pause);
+    const need = pauseFor(last, config.asr.pause) + LATE;
     if (blanks >= need || (quiet >= need && blanks >= 0.25)) endUtterance(`${quiet.toFixed(2)} s quiet, ${blanks.toFixed(2)} s blank, needed ${need}`);
     else if (utteranceSamples > MAX_UTTERANCE_S * 16000) endUtterance('length limit');
   };
@@ -302,7 +341,7 @@ wsAsr.on('connection', (ws) => {
         else stream.setOption('language', language);
       } else if (msg.type === 'flush') {
         // Pad with silence so the last words leave the model's look-ahead, then close the utterance.
-        stream.acceptWaveform({ sampleRate: 16000, samples: new Float32Array(16000 * 0.6) });
+        stream.acceptWaveform({ sampleRate: 16000, samples: new Float32Array(16000 * 1.2) });
         decodeAll();
         publish();
         const heard = !!last;
@@ -335,19 +374,19 @@ wsTts.on('connection', (ws) => {
       const kokoro = await engine(ttsVariant(job.voice));
       sendJson(ws, { type: 'start', id: job.id, sampleRate: kokoro.sampleRate });
       const audio = await kokoro.generateAsync({
-        text: job.text,
+        text: spoken(job.text),
         enableExternalBuffer: true,
-        generationConfig: new sherpa.GenerationConfig({ sid: job.sid, speed: job.speed, silenceScale: 0.2 }),
+        generationConfig: request(job.voice, job.text, job.speed),
         onProgress: ({ samples }) => {
           if (job.epoch !== epoch || ws.readyState !== ws.OPEN) return 0; // stop generating
-          ws.send(packChunk(job.id, samples), { binary: true });
+          ws.send(packChunk(job.id, polish(samples, kokoro.sampleRate, job.text)), { binary: true }); // one chunk is one sentence
           sent += samples.length;
           return 1;
         },
       });
       // Some builds do not report progress: send the whole result then.
       if (!sent && job.epoch === epoch && ws.readyState === ws.OPEN) {
-        ws.send(packChunk(job.id, audio.samples), { binary: true });
+        ws.send(packChunk(job.id, polish(audio.samples, kokoro.sampleRate, job.text)), { binary: true });
         sent = audio.samples.length;
       }
       log(`tts #${job.id} ${job.voice} ${job.text.length} chars -> ${(sent / kokoro.sampleRate).toFixed(2)} s audio in ${Date.now() - t0} ms`);
@@ -368,7 +407,7 @@ wsTts.on('connection', (ws) => {
     const sid = voiceId(msg.voice ?? config.tts.voice);
     if (sid < 0) { sendJson(ws, { type: 'error', id, message: `unknown voice ${msg.voice}` }); return; }
     const speed = Math.min(2, Math.max(0.5, Number(msg.speed) || config.tts.speed));
-    const job = { id, text, sid, speed, epoch, voice: msg.voice ?? config.tts.voice };
+    const job = { id, text, speed, epoch, voice: msg.voice ?? config.tts.voice };
     chain = chain.then(() => run(job));
   });
 });
@@ -383,7 +422,8 @@ server.listen(PORT, '127.0.0.1', () => {
   const setPriority = (p) => { try { os.setPriority(0, p); } catch { /* not permitted: keep going */ } };
   setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
   setImmediate(async () => {
-    loadAsr();
+    loadRecordings();
+    if (recordings && resolveAsr(modelsDir, config.asr).ok) health.asr = { ...health.asr, state: 'ready', sampleRate: 16000 }; else loadAsr(); // two in memory only once both are used
     await loadTts();
     setPriority(os.constants.priority.PRIORITY_NORMAL);
   });
