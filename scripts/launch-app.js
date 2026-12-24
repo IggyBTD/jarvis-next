@@ -1,6 +1,6 @@
 // What the "JARVIS NEXT" shortcut runs: makes sure the JARVIS server and this PC's agent are running (starting them in the
 // background if not), then opens the app in its own window. On Windows that is our own frameless one (window/, built with npm run window,
-// profile in data/window-profile); without it, and on a Mac, Edge or Chrome in app mode (no tabs, no address bar, profile in data/app-profile). Starting it twice just opens another window.
+// profile in data/window-profile, its web tabs in data/window-web and data/window-home); without it, and on a Mac, Edge or Chrome in app mode (no tabs, no address bar, profile in data/app-profile). Starting it twice just opens another window.
 //   node scripts/launch-app.js
 import fs from 'node:fs';
 import path from 'node:path';
