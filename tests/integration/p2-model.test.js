@@ -429,12 +429,14 @@ test('thinking is per model: "auto" sends no switch and leaves room for the thou
 test('thinking follows the effort: the level is always sent, and a thought past its budget is cut and answered from the notes', async () => {
   const r = await rig();
   try {
-    const cfg = { ...r.config, thinkingMethod: 'request_field', thinking: { chat: 'effort', tools: 'effort', digest: false, agent: 'none' }, maxOutputTokens: 4096 };
+    const cfg = { ...r.config, thinkingMethod: 'request_field', thinking: { chat: 'effort', tools: 'effort', digest: false, agent: 'none' }, maxOutputTokens: 4096, sampling: { temperature: 0.3, top_k: 20 }, profiles: { [r.config.modelId]: { thinkSampling: { temperature: 1 } } } };
     const llm = createLlmClient({ config: cfg, sleepFn: noSleep });
-    for (const [effort, level] of [['low', 'none'], ['medium', 'low'], ['high', 'medium'], ['max', 'high']]) {
+    for (const [effort, level] of [['low', 'none'], ['medium', 'medium'], ['high', 'medium'], ['max', 'high']]) {
       r.fake.script({ content: 'ok' });
       await llm.chat({ messages: user('q'), effort });
       assert.equal(r.fake.requests.at(-1).body.reasoning_effort, level, effort);
+      assert.equal(r.fake.requests.at(-1).body.temperature, effort === 'low' ? 0.3 : 1, effort); // the maker's sampling only while it thinks
+      assert.equal(r.fake.requests.at(-1).body.top_k, 20);
     }
     assert.equal(r.fake.requests[0].body.max_tokens, 4096); // no thinking: the normal cap
     assert.equal(r.fake.requests[1].body.max_tokens, 2500 + 8192); // the budget plus room for the answer

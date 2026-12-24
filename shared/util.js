@@ -24,12 +24,18 @@ export const sleep = (ms, signal) => new Promise((resolve) => {
 });
 
 // Write tmp then rename, so a crash never leaves half a file. A failed write throws; callers in timers must catch.
+// On Windows a virus scanner or indexer that has the old file open for a moment makes the rename fail, so it is tried again for up to 0.3 s.
 export function writeFileAtomic(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   try {
-    fs.writeFileSync(tmp, text, mode ? { mode } : undefined);
-    fs.renameSync(tmp, file);
+    fs.writeFileSync(tmp, text, { flush: true, ...(mode ? { mode } : {}) }); // flush: a power cut after the rename does not leave an empty file
+    for (let left = 6; ; left -= 1) {
+      try { fs.renameSync(tmp, file); break; } catch (e) {
+        if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+    }
   } catch (e) {
     try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
     throw e;

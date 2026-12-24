@@ -12,7 +12,7 @@ import { servicesLine } from '../../src/core/service-status.js';
 
 const VITE_PORT = 5193;
 const FOLDERS = [{ id: 'big', name: 'Big folder' }, { id: 'small', name: 'Small folder' }, { id: 'none', name: 'Empty folder' }].map((p) => ({ instructions: '', created: 1, ...p }));
-let rig; let api; let vite; let browser; const errors = [];
+let rig; let api; let vite; let browser; let seeds; const errors = [];
 
 function seed(id, title, minutesAgo, extra = {}) {
   const c = rig.conversations.create(id);
@@ -30,6 +30,7 @@ before(async () => {
   const { createConversations } = await import('../../server/core/conversations.js');
   const store = createConversations({ dir: path.join(rig.cfg.dataDir, 'conversations'), now: () => new Date(fixed ?? Date.now()) });
   rig.setClock = (t) => { fixed = t; };
+  seeds = store;
   const real = rig.conversations;
   rig.conversations = store;
   for (let i = 1; i <= 12; i++) seed(`c-big${i}`, `Big chat ${i}`, i, { project: 'big' });
@@ -169,6 +170,161 @@ for (const design of ['index', 'classic']) {
     assert.equal(await page.isVisible(field), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'hud-chat-input');
     await page.close();
+  });
+}
+
+const picked = (page) => page.locator('#chat-list .chat-item.picked').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.id))]);
+const onDisk = (id) => rig.conversations.list().find((c) => c.id === id);
+const menuItem = (page, name) => page.locator('#app-menu button', { hasText: name });
+const box = '#ask-dialog[open]';
+
+for (const design of ['index', 'classic']) {
+  test(`${design}: Shift, Ctrl and the keyboard select chats; delete, pin and move act on all of them`, async () => {
+    const id = (n) => `s-${design}-${n}`;
+    const real = rig.conversations; // seeded with their own times, newest first: Pick 1 to Pick 6
+    for (let i = 1; i <= 6; i++) { rig.conversations = seeds; seed(id(i), `Pick ${i}`, i / 10); rig.conversations = real; }
+    const page = await open(design);
+    const boxes = [];
+    page.on('dialog', (d) => { boxes.push(d.message()); d.dismiss(); });
+    await page.waitForSelector(chat(id(6)));
+    const ids = (...n) => n.map(id);
+    const title = () => page.textContent('#chat-title');
+    const shift = (n) => page.click(chat(id(n)), { modifiers: ['Shift'] });
+    const ctrl = (n) => page.click(chat(id(n)), { modifiers: ['Control'] });
+
+    // a click opens and marks the start; Shift+click takes everything between, either way, and opens nothing
+    await page.click(chat(id(2)));
+    await waitFor(async () => (await title()) === 'Pick 2');
+    await shift(5);
+    assert.deepEqual(await picked(page), ids(2, 3, 4, 5));
+    assert.equal(await title(), 'Pick 2');
+    assert.equal(await page.textContent('#pick-bar .pb-count'), '4 selected');
+    assert.equal(await page.textContent('#chat-list ~ .pb-said'), '4 selected');
+    assert.equal(await page.getAttribute(chat(id(3)), 'aria-description'), 'selected');
+    assert.equal(await page.evaluate(() => String(getSelection())), '', 'no text selected by the browser');
+    await shift(1);
+    assert.deepEqual(await picked(page), ids(1, 2), 'the end moves, the start stays');
+    await ctrl(4);
+    assert.deepEqual(await picked(page), ids(1, 2, 4));
+    await ctrl(4);
+    assert.deepEqual(await picked(page), ids(1, 2));
+    await page.click(chat(id(3)));
+    assert.deepEqual(await picked(page), []);
+    assert.equal(await page.isVisible('#pick-bar'), false);
+    await waitFor(async () => (await title()) === 'Pick 3');
+
+    // across sections: what is on screen, and a chat shown twice once
+    await page.click(chat('c-pin'));
+    await shift(2);
+    assert.deepEqual(await picked(page), ['c-pin', ...ids(1, 2)], 'the closed folders are not included');
+    await page.click(folder('small'));
+    assert.equal(await page.locator('#chat-list .chat-item.picked[data-id="c-pin"]').count(), 2);
+    assert.equal(await page.textContent('#pick-bar .pb-count'), '3 selected');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await picked(page), []);
+    await shift(2);
+    await page.locator('#chat-list .list-label').last().click({ position: { x: 200, y: 8 } });
+    assert.deepEqual(await picked(page), [], 'a click on an empty part of the list ends it');
+    await page.click(folder('small'));
+
+    // the keyboard
+    await page.click(chat(id(1)));
+    await page.focus(chat(id(1)));
+    await page.keyboard.press('Shift+ArrowDown'); await page.keyboard.press('Shift+ArrowDown');
+    assert.deepEqual(await picked(page), ids(1, 2, 3));
+    await page.keyboard.press('Shift+ArrowUp');
+    assert.deepEqual(await picked(page), ids(1, 2));
+    await page.keyboard.press('Control+a');
+    assert.deepEqual(await picked(page), [...new Set(await page.locator('#chat-list .chat-item').evaluateAll((els) => els.map((e) => e.dataset.id)))]);
+    await page.keyboard.press('Escape');
+
+    // one question for all of them; Cancel has the focus and deletes nothing
+    await page.click(chat(id(2))); await shift(4);
+    await page.keyboard.press('Delete');
+    await page.waitForSelector(box);
+    assert.equal(await page.textContent(`${box} h2`), 'Delete 3 chats?');
+    assert.equal(await page.textContent(`${box} p`), 'This cannot be undone.');
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(box, { state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.id), id(4), 'the focus goes back');
+    await page.click('#pick-bar .pb-delete');
+    await page.waitForSelector(box);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(box, { state: 'detached' });
+    assert.deepEqual(await picked(page), ids(2, 3, 4), 'Esc closed the box only');
+    assert.ok(ids(2, 3, 4).every(onDisk));
+
+    // pin and unpin from the bar
+    await page.click('#pick-bar [aria-label="Pin 3 chats"]');
+    await waitFor(async () => ids(2, 3, 4).every((i) => onDisk(i).pinned));
+    assert.deepEqual(await picked(page), []);
+    await waitFor(async () => (await page.locator('#chat-list .chat-item').first().getAttribute('data-id')) === id(2));
+    await page.click(chat(id(2))); await shift(4);
+    await page.click('#pick-bar [aria-label="Unpin 3 chats"]');
+    await waitFor(async () => ids(2, 3, 4).every((i) => !onDisk(i).pinned));
+    await waitFor(async () => (await page.locator('#chat-list .chat-item').first().getAttribute('data-id')) === 'c-pin');
+
+    // the right-click menu names the number; drag takes all of them
+    await page.click(chat(id(5))); await shift(6);
+    await page.click(chat(id(6)), { button: 'right' });
+    await menuItem(page, 'Move 2 chats to Empty folder').click();
+    await waitFor(async () => ids(5, 6).every((i) => onDisk(i).project === 'none'));
+    await page.waitForSelector(chat(id(5)), { state: 'detached' });
+    await page.click(chat(id(3))); await shift(4);
+    await page.dragAndDrop(chat(id(4)), folder('small'));
+    await waitFor(async () => ids(3, 4).every((i) => onDisk(i).project === 'small'));
+    assert.deepEqual(await picked(page), []);
+
+    // some cannot be deleted: say how many, keep them selected
+    await page.route(`**/api/conversations/${id(2)}`, (r) => (r.request().method() === 'DELETE' ? r.abort() : r.continue()));
+    await page.click(chat(id(1))); await shift(2);
+    await waitFor(async () => (await title()) === 'Pick 1');
+    await page.click(chat(id(2)), { button: 'right' });
+    await menuItem(page, 'Delete 2 chats').click();
+    await page.click(`${box} .av-btn.danger`);
+    await waitFor(async () => !onDisk(id(1)));
+    await page.waitForSelector(chat(id(1)), { state: 'detached' });
+    await waitFor(async () => (await page.textContent('body')).includes('Could not delete 1 of 2 chats.'));
+    assert.deepEqual(await picked(page), ids(2));
+    assert.ok(onDisk(id(2)));
+    await waitFor(async () => (await title()) === 'New chat', { timeout: 5000 }); // the open one was among them
+    await page.unroute(`**/api/conversations/${id(2)}`);
+
+    // rename from the title when the row is not shown: the app's own box, never the browser's
+    await page.click(chat(id(2)));
+    await waitFor(async () => (await title()) === 'Pick 2');
+    await page.click('.sec-toggle[data-section="recents"]');
+    await page.click('#chat-title-btn');
+    await menuItem(page, 'Rename').click();
+    await page.waitForSelector(box);
+    assert.equal(await page.evaluate(() => document.activeElement.value), 'Pick 2');
+    await page.keyboard.type('Renamed here'); await page.keyboard.press('Enter');
+    await waitFor(async () => onDisk(id(2)).title === 'Renamed here');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'chat-title-btn');
+    await page.click('.sec-toggle[data-section="recents"]');
+
+    // one chat, a folder, a project
+    await page.click(chat(id(2)), { button: 'right' });
+    await menuItem(page, 'Delete').click();
+    assert.equal(await page.textContent(`${box} h2`), 'Delete this chat?');
+    await page.click(`${box} .av-btn.danger`);
+    await waitFor(async () => !onDisk(id(2)));
+    await page.click(folder('none'), { button: 'right' });
+    await menuItem(page, 'Delete folder').click();
+    assert.match(await page.textContent(`${box} p`), /Its?.* chats are kept/i);
+    await page.click(`${box} button:text("Cancel")`);
+    await page.evaluate(async () => (await import('/src/core/whiteboard-mode.js')).setPage('projects')); // the nodes design has no Projects row
+    await page.click('.proj-card[data-id="small"]');
+    await page.click('#proj-root .av-btn.danger');
+    await page.click(`${box} button:text("Cancel")`);
+    assert.ok(await page.isVisible('#proj-root .proj-name'), 'cancel keeps the project');
+    await page.click('#proj-root .av-btn.danger');
+    await page.click(`${box} .av-btn.danger`);
+    await page.waitForSelector('.proj-card[data-id="small"]', { state: 'detached' });
+    assert.deepEqual(boxes, []);
+    await page.close();
+    for (const n of [3, 4, 5, 6]) real.remove(id(n));
   });
 }
 

@@ -2697,6 +2697,24 @@
       "system": true
     },
     {
+      "name": "project_reveal",
+      "description": "Open the project folder in the file manager, for the button under the message box.",
+      "category": "dev",
+      "tier": "T1",
+      "platforms": [
+        "win32",
+        "darwin"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "system": true
+    },
+    {
       "name": "resolve_paths",
       "description": "Resolve paths the coding agent asked for to real absolute paths (links, junctions and short names followed); null for one that cannot be known.",
       "category": "dev",

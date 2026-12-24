@@ -4,6 +4,7 @@ import { listSessions } from './sessions.js';
 import { currentPage, setPage } from './whiteboard-mode.js';
 import { registerContext } from './native-chrome.js';
 import { openSession } from './chat-list.js';
+import { ask } from './ask.js';
 import { icon } from '../icons/index.js';
 import { emptyState } from './pages-extra.js';
 
@@ -13,6 +14,7 @@ let openId = null;
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 const op = (detail) => document.dispatchEvent(new CustomEvent('jarvis:session-op', { detail }));
+const sure = (p) => ask({ title: 'Delete this project?', text: `The project "${p.name}" is deleted and its chats are kept.`, action: 'Delete project', danger: true });
 
 async function chatsOf(id) {
   try { return ((await listSessions()) ?? []).filter((s) => s.project === id).sort((a, b) => b.updated - a.updated); } catch { return []; }
@@ -50,7 +52,7 @@ async function paintProject() {
   name.setAttribute('aria-label', 'Project name');
   name.addEventListener('input', () => updateProject(p.id, { name: name.value.trim() || 'Untitled project' }));
   const del = el('button', { type: 'button', className: 'av-btn danger', textContent: 'Delete project' });
-  del.addEventListener('click', () => { if (confirm(`Delete the project "${p.name}"? Its chats are kept.`)) { deleteProject(p.id); openId = null; paint(); } });
+  del.addEventListener('click', async () => { if (await sure(p)) { deleteProject(p.id); openId = null; paint(); } });
 
   const notes = el('textarea', { className: 'proj-notes', value: p.instructions, placeholder: 'How should JARVIS behave in this project? Tone, conventions, what to remember. It is added to every chat that belongs to the project.', rows: 6, spellcheck: false });
   notes.setAttribute('aria-label', 'Project instructions');
@@ -97,6 +99,6 @@ registerContext('.proj-card', (card) => {
   return [
     ['Open', () => { openId = p.id; paint(); }, true],
     'sep',
-    ['Delete project', () => { if (confirm(`Delete the project "${p.name}"? Its chats are kept.`)) deleteProject(p.id); }, true, 'danger'],
+    ['Delete project', async () => { if (await sure(p)) deleteProject(p.id); }, true, 'danger'],
   ];
 });

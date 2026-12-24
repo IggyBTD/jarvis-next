@@ -9,7 +9,7 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { mountLogos } from '../core/node-mesh.js';
 import { prettyModelName } from '../core/model-name.js';
-import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, patchChat, getConvId, getDraft, setDraft } from './link.js';
+import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft } from './link.js';
 import * as chat from './chat.js';
 import { openChats, openSettings, openApproval, openAttach, openModels } from './panels.js';
 import { sheetOpen } from './sheets.js';
@@ -115,8 +115,9 @@ function submitMessage() {
   if (chat.isBusy()) { abort(); return; }
   const text = input.value.trim();
   if (!text) return;
-  const r = sendChat(text, { code: codeMode });
+  const r = sendChat(text, { code: codeMode, project: pendingProject });
   if (!r.ok) { toast(r.reason); return; } // your text stays in the field
+  pendingProject = null;
   chat.addUser(text);
   chat.beginTurn();
   chat.afterSend();
@@ -196,8 +197,9 @@ onLink((e) => {
     case 'chat.note': chat.onNote(e); break;
     case 'memory.added': case 'memory.removed': chat.onMemory(e, forgetNote); break;
     case 'security.alert': toast(`Security: ${e.reason}`); break;
-    case 'chat.done': chat.onDone(e); renderBar(); refreshSend(); if (pendingProject) { patchChat(getConvId(), { project: pendingProject }).catch(() => {}); pendingProject = null; } break;
+    case 'chat.done': chat.onDone(e); renderBar(); refreshSend(); break;
     case 'chat.error': chat.onError(e); refreshSend(); break;
+    case 'unsent': if (e.here) showDraft(); toast(`Not sent, it is back in ${e.here ? 'the field' : 'its chat'}. ${e.reason.replace(/^Not sent: /, '')}`); break;
     case 'title': case 'target': case 'health': renderBar(); break;
     case 'gate': case 'gate.resolved': syncApprovals(); break;
     case 'agent.step': case 'agent.status': chat.agentEvent(e); break;
@@ -209,8 +211,8 @@ onLink((e) => {
 // ---- the pages, the tab bar, the drawer ---------------------------------------------------------------------------------------------------
 // Four pages behind a floating tab bar (Chat, Projects, Code, Artifacts), like Claude's phone app. The bar goes away while you type.
 let codeMode = false; // a "New session" from the Code page: the next messages go to the coding agent
-const startChat = ({ code = false } = {}) => { codeMode = code; newChat(); setPage('chat'); input.placeholder = code ? 'Describe the coding task' : 'Message JARVIS'; input.focus(); };
-const goChat = (id) => { codeMode = false; input.placeholder = 'Message JARVIS'; openChat(id); setPage('chat'); };
+const startChat = ({ code = false } = {}) => { codeMode = code; pendingProject = null; newChat(); setPage('chat'); input.placeholder = code ? 'Describe the coding task' : 'Message JARVIS'; input.focus(); };
+const goChat = (id) => { codeMode = false; pendingProject = null; input.placeholder = 'Message JARVIS'; openChat(id); setPage('chat'); };
 const openList = () => openChats({ onOpen: goChat, onNew: () => startChat() });
 
 const barRight = $('m-bar-right');
@@ -253,7 +255,7 @@ input.addEventListener('focus', () => { app.dataset.typing = 'true'; });
 input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) delete app.dataset.typing; }, 250));
 
 initDrawer({ onOpen: goChat, onNew: () => startChat(), onSettings: () => { if (!sheetOpen()) openSettings(); }, onViewAll: openList });
-let pendingProject = null; // a "New chat in this project": filed as soon as the server has the chat
+let pendingProject = null; // a "New chat in this project": the first message files it
 initPages({ openChat: goChat, newSession: () => startChat({ code: true }), newChatIn: (p) => { startChat(); pendingProject = p.id; } });
 $('m-menu').addEventListener('click', () => { if (!sheetOpen()) { if (drawerOpen()) closeDrawer(); else openDrawer(); } });
 $('m-plus').addEventListener('click', () => { if (sheetOpen()) return; input.blur(); const into = getConvId(); openAttach({ onText: (t) => { if (getConvId() !== into) return; input.value = (input.value ? input.value + '\n\n' : '') + t; keepDraft(); grow(); refreshSend(); input.focus(); }, onSettings: () => openSettings(), toast }); });

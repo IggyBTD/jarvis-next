@@ -92,6 +92,7 @@ document.addEventListener('jarvis:line', ({ detail: { role, text, done } }) => {
     reply = toSpeech(text, { final: done }).replace(/\n/g, ' ') || (done ? 'That is in the chat.' : ''); // only code, a table or an artifact
     if (reply && !aloud) say('jarvis', reply, { more: !done });
   } else if (reply && /^Voice: /.test(text)) document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } })); // the answer is there, only its sound is not
+  else if (text === 'Stopped' && reply) say('jarvis', reply, { tell: false }); // stopped: his words stay as far as they got
   else if (!talking()) say(role === 'error' ? 'note' : 'hint', text, { tell: true });
   paint();
 });

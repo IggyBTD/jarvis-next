@@ -1,12 +1,14 @@
 // The sidebar's list of saved chats and the title of the chat that is open.
 // Pinned holds the pinned chats and then the folders (a project is a folder: open it to see its chats, drop a chat on it to file it);
 // Recents holds the rest. Both sections fold. Search, inline rename, a right-click menu, and a typing animation when the model names a chat.
+// Shift, Ctrl and the keyboard select several chats, to file, pin or delete them at once.
 // Everything that changes a chat goes through `jarvis:session-op` (chat-ui.js owns the open conversation).
 import { listSessions } from './sessions.js';
 import { runAppCommand } from './chat-ui.js';
 import { setMathText } from './inline-math.js';
 import { setPage } from './whiteboard-mode.js';
-import { registerContext } from './native-chrome.js';
+import { registerContext, openMenuAt as openButtonMenu } from './native-chrome.js';
+import { ask } from './ask.js';
 import { listProjects, getProjectById, onProjects, createProject, updateProject, deleteProject } from './projects.js';
 import { icon } from '../icons/index.js';
 import { pageZoom } from './zoom.js';
@@ -52,8 +54,8 @@ export function typeInto(el, text) {
 
 // --- the list ---------------------------------------------------------------------
 export async function refreshChats() {
-  let all = [];
-  try { all = (await listSessions()) ?? []; } catch { /* a plain browser has no session store */ }
+  let all = sessions; // the server is away: the list stays as it was
+  try { all = (await listSessions()) ?? []; } catch { /* or a plain browser, which has no session store */ }
   sessions = Array.isArray(all) ? all.sort((a, b) => b.updated - a.updated) : [];
   paint();
   paintChats();
@@ -90,8 +92,13 @@ function chatButton(s) {
   b.append(Object.assign(document.createElement('span'), { className: 'ci-state' })); // filled by syncStates
   if (s.mode === 'code') b.append(Object.assign(document.createElement('span'), { className: 'ci-kind', title: 'Code session', innerHTML: icon('code', { size: 14 }) })); // always the last thing in the row, so every row ends the same way
   b.title = s.name;
-  b.addEventListener('click', () => openSession(s));
-  b.addEventListener('dblclick', () => rename(b, s));
+  b.addEventListener('click', (e) => {
+    if (e.shiftKey) pickRange(b);
+    else if (e.ctrlKey || e.metaKey) { anchor = spot(b); if (!picked.delete(s.id)) picked.add(s.id); syncPicked(); }
+    else { unpick(); openSession(s); anchor = spot(b); return; }
+    b.focus({ preventScroll: true, focusVisible: !e.detail }); // the press was held back (no text selected); a ring only for the keyboard
+  });
+  b.addEventListener('dblclick', (e) => { if (!e.shiftKey && !e.ctrlKey && !e.metaKey) rename(b, s); });
   return b;
 }
 
@@ -220,6 +227,22 @@ function pinnedHeader() {
   return head;
 }
 
+const RECENTS = 60; // the rest is one click away, so no saved chat looks lost
+let wholeRecents = false;
+function recentRows() {
+  const all = sessions.filter((s) => !underPinned(s));
+  const some = firstOf(all, wholeRecents ? all.length : RECENTS);
+  const rows = some.map(row);
+  if (all.length > RECENTS) {
+    const more = Object.assign(document.createElement('button'), { type: 'button', className: 'folder-all', textContent: wholeRecents ? 'Show less' : `View all ${all.length}` });
+    more.setAttribute('aria-label', wholeRecents ? 'Show fewer recent chats' : `View all ${all.length} recent chats`);
+    more.dataset.key = 'a:recents';
+    more.addEventListener('click', () => { wholeRecents = !wholeRecents; paint(); });
+    rows.push(more);
+  }
+  return rows;
+}
+
 function listNodes() {
   const nodes = [pinnedHeader()];
   if (!folded.has('pinned')) {
@@ -234,7 +257,7 @@ function listNodes() {
   const recent = section('recents', 'Recents');
   recent.dataset.dropFolder = ''; // a chat dragged onto Recents leaves its folder
   nodes.push(recent);
-  if (!folded.has('recents')) nodes.push(...(sessions.length ? firstOf(sessions.filter((s) => !underPinned(s)), 60).map(row) : [note('No saved chats yet.')]));
+  if (!folded.has('recents')) nodes.push(...(sessions.length ? recentRows() : [note('No saved chats yet.')]));
   return nodes;
 }
 function paint() {
@@ -250,9 +273,148 @@ function paint() {
   } else list.replaceChildren(...listNodes());
   list.setAttribute('role', q ? 'listbox' : 'group');
   syncStates();
+  syncPicked();
   sideKeys.sync();
   if (at >= 0) (twins()[at] ?? twins()[0])?.focus({ preventScroll: true });
 }
+
+// --- selecting several chats ---------------------------------------------------------------------
+// A click opens a chat and marks where a range starts; Shift+click selects from there to the row clicked, in the order shown;
+// Ctrl+click adds or removes one. Only rows on screen can be selected, so nothing hidden is ever moved or deleted with them.
+const picked = new Set(); // chat ids
+let anchor = null; // { id, at }: where a range starts ("at" tells apart the two rows of a pinned chat in a folder)
+const rows = () => [...list.querySelectorAll('.chat-item')];
+const twinsOf = (id) => rows().filter((b) => b.dataset.id === id);
+const spot = (b) => ({ id: b.dataset.id, at: twinsOf(b.dataset.id).indexOf(b) });
+const rowAt = (s) => s && (twinsOf(s.id)[s.at] ?? twinsOf(s.id)[0]);
+const chats = (n) => `${n} chat${n === 1 ? '' : 's'}`;
+
+const bar = Object.assign(document.createElement('div'), { id: 'pick-bar', role: 'toolbar', ariaLabel: 'Selected chats', hidden: true });
+const count = Object.assign(document.createElement('span'), { className: 'pb-count', ariaHidden: 'true' });
+const said = Object.assign(document.createElement('span'), { className: 'pb-said', role: 'status' }); // the number, said once
+function barButton(name, cls, onPress) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: `icon-btn ${cls}`, innerHTML: icon(name, { size: 16 }) });
+  b.addEventListener('click', () => onPress(b));
+  return b;
+}
+const name = (b, text) => { b.title = text; b.setAttribute('aria-label', text); };
+const moveBtn = barButton('folder', 'pb-move', (b) => openButtonMenu(b, moveItems(), 'Move to folder'));
+const pinBtn = barButton('pin', 'pb-pin', () => pinPicked());
+const delBtn = barButton('trash', 'pb-delete', () => deleteChats([...picked]));
+const endBtn = barButton('close', 'pb-end', () => unpick());
+moveBtn.setAttribute('aria-haspopup', 'menu');
+name(moveBtn, 'Move to folder');
+name(endBtn, 'End selection (Esc)');
+bar.append(count, moveBtn, pinBtn, delBtn, endBtn);
+list.after(bar, said);
+
+const allPinned = () => sessions.every((s) => s.pinned || !picked.has(s.id));
+function syncPicked() {
+  const all = rows();
+  const shown = new Set(all.map((b) => b.dataset.id));
+  for (const id of picked) if (!shown.has(id)) picked.delete(id);
+  for (const b of all) {
+    const on = picked.has(b.dataset.id);
+    b.classList.toggle('picked', on);
+    if (on) b.setAttribute('aria-description', 'selected'); else b.removeAttribute('aria-description');
+  }
+  const n = picked.size;
+  if (n < 2 && bar.contains(document.activeElement)) rowAt(anchor)?.focus({ preventScroll: true });
+  bar.hidden = n < 2;
+  const text = n < 2 ? '' : `${n} selected`;
+  if (said.textContent !== text) said.textContent = count.textContent = text;
+  if (n < 2) return;
+  name(pinBtn, `${allPinned() ? 'Unpin' : 'Pin'} ${chats(n)}`);
+  name(delBtn, `Delete ${chats(n)}`);
+}
+function unpick() {
+  if (!picked.size) return;
+  picked.clear();
+  syncPicked();
+}
+function pickRange(to) {
+  const all = rows();
+  const from = rowAt(anchor) ?? rowAt({ id: current, at: 0 }) ?? to;
+  anchor = spot(from);
+  const [a, b] = [all.indexOf(from), all.indexOf(to)].sort((x, y) => x - y);
+  picked.clear();
+  for (const row of all.slice(a, b + 1)) picked.add(row.dataset.id);
+  syncPicked();
+}
+
+// What is done to all of them. chat-ui.js does them in one go and hands back the ids that failed.
+// Oldest first: a change dates a chat anew, and this way they keep their order among themselves.
+const oldestFirst = (ids) => sessions.filter((s) => ids.has(s.id)).map((s) => s.id).reverse();
+function patchPicked(patch) {
+  const ids = oldestFirst(picked);
+  unpick();
+  op({ op: 'patch', ids, patch });
+}
+const pinPicked = () => patchPicked({ pinned: !allPinned() });
+function moveItems() {
+  const mine = sessions.filter((s) => picked.has(s.id));
+  const items = listProjects().slice(0, 8).filter((p) => mine.some((s) => s.project !== p.id))
+    .map((p) => [`Move ${chats(mine.length)} to ${p.name}`, () => patchPicked({ project: p.id }), true]);
+  if (mine.some((s) => s.project)) items.push([`Remove ${chats(mine.length)} from folders`, () => patchPicked({ project: null }), true]);
+  return items.length ? items : [['No folders yet', () => {}, false]];
+}
+const manyMenu = () => [
+  [`${allPinned() ? 'Unpin' : 'Pin'} ${chats(picked.size)}`, pinPicked, true],
+  'sep',
+  ...moveItems(),
+  'sep',
+  [`Delete ${chats(picked.size)}`, () => deleteChats([...picked]), true, 'danger'],
+];
+
+async function deleteChats(ids) {
+  const one = ids.length === 1 && sessions.find((s) => s.id === ids[0]);
+  const yes = await ask({
+    title: one ? 'Delete this chat?' : `Delete ${chats(ids.length)}?`,
+    text: one ? `"${one.name || 'Untitled'}" will be deleted. This cannot be undone.` : 'This cannot be undone.',
+    action: one ? 'Delete chat' : `Delete ${chats(ids.length)}`,
+    danger: true,
+  });
+  if (!yes) return;
+  if (one) { op({ op: 'delete', id: one.id }); return; }
+  const failed = await new Promise((done) => op({ op: 'delete', ids, done }));
+  picked.clear();
+  for (const id of failed) picked.add(id); // what could not be deleted stays selected
+  syncPicked();
+  if (document.activeElement === document.body) rows()[0]?.focus({ preventScroll: true });
+}
+
+list.addEventListener('mousedown', (e) => { if ((e.shiftKey || e.ctrlKey || e.metaKey) && e.target.closest('.chat-item')) e.preventDefault(); });
+list.addEventListener('click', (e) => { if (!e.target.closest('button, input, .folder-item')) unpick(); });
+list.addEventListener('keydown', (e) => {
+  if (e.target.closest('input')) return;
+  const b = e.target.closest('.chat-item');
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    e.stopPropagation();
+    for (const row of rows()) picked.add(row.dataset.id);
+    syncPicked();
+  } else if (e.key === 'Delete' && (picked.size || b)) {
+    e.preventDefault();
+    deleteChats(picked.size ? [...picked] : [b.dataset.id]);
+  } else if (b && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    const all = rows();
+    const to = all[all.indexOf(b) + (e.key === 'ArrowUp' ? -1 : 1)];
+    if (!to) return;
+    if (!picked.size) anchor = spot(b);
+    pickRange(to);
+    to.focus({ preventScroll: true });
+    to.scrollIntoView({ block: 'nearest' });
+  }
+});
+// Esc ends the selection first, before it stops a reply or leaves a page
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !picked.size || drag?.on || document.querySelector('dialog[open], #app-menu:not([hidden])')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  unpick();
+}, true);
+document.addEventListener('jarvis:page', unpick);
 
 // --- dragging a chat into a folder ---------------------------------------------------------------------
 // Done with the pointer, not the webview's drag and drop: the desktop app switches that off (Tauri's file drop takes it over).
@@ -262,14 +424,14 @@ list.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('.chat-item');
   if (!b || e.button !== 0 || e.target.closest('.ci-edit')) return;
   const s = sessions.find((x) => x.id === b.dataset.id);
-  if (s) drag = { s, x: e.clientX, y: e.clientY, on: false, ghost: null, over: null };
+  if (s) drag = { s, ids: picked.size > 1 && picked.has(s.id) ? oldestFirst(picked) : null, x: e.clientX, y: e.clientY, on: false, ghost: null, over: null };
 });
 document.addEventListener('pointermove', (e) => {
   if (!drag) return;
   if (!drag.on) {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
     drag.on = true;
-    drag.ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', textContent: drag.s.name || 'Untitled' });
+    drag.ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', textContent: drag.ids ? chats(drag.ids.length) : drag.s.name || 'Untitled' });
     document.body.append(drag.ghost);
     document.body.classList.add('dragging-chat');
   }
@@ -290,7 +452,7 @@ function endDrag(commit) {
   if (!commit || !d.over) return;
   const folder = d.over.dataset.dropFolder || null;
   if (folder) { openFolders.add(folder); saveOpen(); filed = d.s.id; }
-  op({ op: 'patch', id: d.s.id, patch: { project: folder } });
+  if (d.ids) { unpick(); op({ op: 'patch', ids: d.ids, patch: { project: folder } }); } else op({ op: 'patch', id: d.s.id, patch: { project: folder } });
 }
 document.addEventListener('pointerup', () => endDrag(true));
 document.addEventListener('pointercancel', () => endDrag(false));
@@ -299,7 +461,11 @@ list.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation()
 
 // --- rename in place ---------------------------------------------------------------------
 function rename(btn, s) {
-  if (!btn.isConnected || !btn.classList.contains('chat-item')) { const name = prompt('Rename this chat', s.name ?? ''); if (name?.trim() && name.trim() !== s.name) op({ op: 'patch', id: s.id, patch: { name: name.trim(), manual: true } }); return; }
+  if (!btn.isConnected || !btn.classList.contains('chat-item')) {
+    ask({ title: 'Rename this chat', text: 'The new name shows in the chat list.', action: 'Rename', value: s.name ?? '' })
+      .then((name) => { if (name && name !== s.name) op({ op: 'patch', id: s.id, patch: { name, manual: true } }); });
+    return;
+  }
   const field = Object.assign(document.createElement('input'), { className: 'ci-edit', value: s.name ?? '', maxLength: 80, spellcheck: false });
   field.setAttribute('aria-label', 'Chat name');
   btn.replaceChildren(field);
@@ -412,11 +578,11 @@ function chatMenu(s, el) {
     ['Duplicate', () => op({ op: 'duplicate', id: s.id }), true],
     ['Export as Markdown', () => op({ op: 'export', id: s.id }), true],
     'sep',
-    ['Delete', () => { if (confirm(`Delete "${s.name}"? This cannot be undone.`)) op({ op: 'delete', id: s.id }); }, true, 'danger'],
+    ['Delete', () => deleteChats([s.id]), true, 'danger'],
   );
   return items;
 }
-registerContext('.chat-item', (el) => { const s = sessions.find((x) => x.id === el.dataset.id); return s ? chatMenu(s, el) : []; });
+registerContext('.chat-item', (el) => { if (picked.size > 1 && picked.has(el.dataset.id)) return manyMenu(); const s = sessions.find((x) => x.id === el.dataset.id); return s ? chatMenu(s, el) : []; });
 // the title above the conversation opens the menu of the chat that is open (nothing to offer before the chat is saved)
 const titleBtn = $('chat-title-btn');
 registerContext('#chat-title-btn', () => {
@@ -461,7 +627,7 @@ registerContext('.folder-item', (el) => {
     ['New chat in this folder', () => { op({ op: 'new', project: p.id, mode: 'chat' }); setPage('chat'); }, true],
     ['Rename', () => { renamingFolder = p.id; paint(); }, true],
     'sep',
-    ['Delete folder', () => { if (confirm(`Delete the folder "${p.name}"? Its chats are kept.`)) deleteProject(p.id); }, true, 'danger'],
+    ['Delete folder', async () => { if (await ask({ title: 'Delete this folder?', text: `The folder "${p.name}" is deleted and its chats are kept.`, action: 'Delete folder', danger: true })) deleteProject(p.id); }, true, 'danger'],
   ];
 });
 
@@ -475,6 +641,7 @@ setInterval(() => { if (!document.hidden && !list.querySelector('.ci-edit')) ref
 let named = false;
 document.addEventListener('jarvis:session-name', (e) => {
   const { id, name, animate } = e.detail;
+  if (id !== current) anchor = null; // another chat was opened some other way: a range starts from it
   current = id;
   if (id && hist[pos] !== id) { hist = hist.slice(0, pos + 1); hist.push(id); pos = hist.length - 1; }
   named = !!name;

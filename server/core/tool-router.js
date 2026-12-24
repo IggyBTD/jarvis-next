@@ -164,6 +164,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     let data;
     let ok = true;
     let error = null;
+    let own = false;
     try {
       if (def.kind === 'agent') {
         const r = await agent.call(target, name, args, { signal: ctx.signal, timeoutMs: def.timeoutMs ?? 60_000 });
@@ -175,6 +176,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
         // runsUnasked: whether a T2 step inside a tool (the first typing on a site) runs in this mode, by the same rules as a T2 tool
         const runsUnasked = (step, t) => policy.decide({ name: step, tier: t, source: ctx.source ?? 'user', job: ctx.job, taintAsk: ctx.tainted ? { reason: 'the chat has read outside content' } : null }).mode === 'auto';
         data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
+        if (data && typeof data === 'object' && data.yours === true) { own = true; ({ yours: own, ...data } = data); } // from a tab the person lent: private text (taint.js)
         if (data && typeof data === 'object' && data.error && Object.keys(data).length === 1) { ok = false; error = data.error; }
       }
     } catch (e) {
@@ -186,7 +188,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     await audit.append({ ...base, action: name, args, tier, decision: how, outcome: ok ? 'ok' : `error: ${clip(error, 120)}`, durationMs }).catch(() => {}); // it already ran; the started line is on record
     const label = tag(target);
     const body = ok ? wrapUntrusted(`${name} result from ${label}`, def.render ? def.render(data ?? null) : JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
-    return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs });
+    return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...(own ? { private: true } : {}) });
   }
 
   // Restricted handles for internal tools (OpenCode, browser). They reach the agent only through allowlisted proxy routes.

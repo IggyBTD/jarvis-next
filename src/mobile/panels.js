@@ -38,7 +38,8 @@ export function openChats({ onOpen, onNew }) {
 
   const edit = el('button', 'm-text-btn', 'Edit');
   edit.type = 'button';
-  const add = el('button', 'm-primary', 'New chat');
+  const add = el('button', 'm-primary', 'New');
+  add.setAttribute('aria-label', 'New chat');
   add.type = 'button';
   const sheet = openSheet({ title: 'Chats', content, footer: add, left: edit, label: 'Chats' });
   let items = [];

@@ -56,6 +56,7 @@ import { createHttpHandler, createHealth } from './api/http.js';
 import { attachWs } from './api/ws.js';
 import { createTerminals } from './core/terminals.js';
 import { createProjectFiles } from './core/project-files.js';
+import { createProjectFolder } from './core/project-folder.js';
 import { resolveBind, guardHost } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
 
@@ -63,14 +64,11 @@ import { installProcessGuards, isMain } from '../shared/util.js';
 function gitInfo(folder) {
   try {
     const head = fs.readFileSync(path.join(folder, '.git', 'HEAD'), 'utf8').trim();
-    return Promise.resolve({ branch: head.startsWith('ref:') ? head.replace(/^ref:\s*refs\/heads\//, '') : `detached at ${head.slice(0, 7)}`, dirty: null });
-  } catch { return Promise.resolve(null); }
+    return { branch: head.startsWith('ref:') ? head.replace(/^ref:\s*refs\/heads\//, '') : `detached at ${head.slice(0, 7)}`, dirty: null };
+  } catch { return null; }
 }
 
-// The project folder the person picked in the Environment tab (read for the git branch); empty = the default.
-const projectFolder = (dataDir) => { try { const f = JSON.parse(fs.readFileSync(path.join(dataDir, 'project.json'), 'utf8')).folder; return typeof f === 'string' && fs.existsSync(f) ? f : null; } catch { return null; } };
-
-export async function createServerApp({ cfg = loadConfig(), log = (l) => console.error(`${new Date().toISOString()} ${l}`), env = process.env } = {}) {
+export async function createServerApp({ cfg = loadConfig(), log = (l) => console.error(`${new Date().toISOString()} ${l}`), env = process.env, protect } = {}) { // protect: tests only (their temporary folders are under AppData)
   const machines = cfg.machines.machines;
   const ids = Object.keys(machines);
   const created = generateTokens(cfg);
@@ -92,7 +90,10 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const conversations = createConversations({ dir: dataPath(cfg, 'conversations'), onChange: (id) => bus.publish('conversations.changed', { id }) });
   const projects = createProjects({ dir: cfg.dataDir, onChange: () => bus.publish('projects.changed') });
   const memory = createMemory({ dataDir: cfg.dataDir });
-  const prompts = createPromptBuilder({ prompts: cfg.prompts, machines, timezone: cfg.schedules.timezone, getInfo: (id) => router.info(id), notes: memory.prompt });
+  const folders = createProjectFolder({ dataDir: cfg.dataDir, protect });
+  // the PC's project folder: the one the person picked, else the working folder if it is a repository, else the folder JARVIS itself runs from
+  const pcProject = (workspace = prompts.facts('pc')?.workspace_dir ?? machines.pc?.workspaceDir ?? null) => folders.picked() ?? (workspace && gitInfo(workspace) ? workspace : cfg.root);
+  const prompts = createPromptBuilder({ prompts: cfg.prompts, machines, timezone: cfg.schedules.timezone, getInfo: (id) => router.info(id), notes: memory.prompt, projectFolders: (id) => (id === 'pc' ? [pcProject(), ...folders.extras(pcProject())] : []) });
   const llm = createLlmClient({ config: cfg.models });
   // The model picked in the app's model menu outlives a restart; models.json names the one to start with.
   const choiceFile = path.join(cfg.dataDir, 'active-model.json');
@@ -105,7 +106,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
   registerAgentTaskTool(router, tasks);
   registerBrowserTools(router, { notify: (m) => bus.publish(m.type, m) });
-  const bridge = createOpencodeBridge({ router, gate, audit, tasks, policyCfg: cfg.policy, policy, machines, modes, log, alert: (reason) => bus.publish('security.alert', { reason }), protect: (m) => (m === 'pc' ? [cfg.root, cfg.dataDir] : []), trusted: (m) => [...(m === 'pc' ? [projectFolder(cfg.dataDir)] : []), ...(cfg.policy.opencode.trustedFolders?.[m] ?? [])].filter(Boolean) });
+  const bridge = createOpencodeBridge({ router, gate, audit, tasks, policyCfg: cfg.policy, policy, machines, modes, log, alert: (reason) => bus.publish('security.alert', { reason }), protect: (m) => (m === 'pc' ? [cfg.root, cfg.dataDir] : []), trusted: (m) => [...(m === 'pc' ? [folders.picked()] : []), ...(cfg.policy.opencode.trustedFolders?.[m] ?? [])].filter(Boolean) });
 
   // The head of the audit chain, sent to the Mac (system action audit_anchor; an old Mac agent without it is skipped). A PC-side rewrite
   // of the whole log cannot match anchors kept on another machine.
@@ -155,8 +156,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
   // The Intel page's browser view: the person's own page in the guarded browser of the active target (its own context, apart from the model's, F4-3). Reaches the
   // agent only through router.capabilities (allowlisted routes). Everything but looking is audited; typed text is never logged.
-  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', input: 'view_input' };
-  const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy']); // the mouse and the keys: what the person types is not written down
+  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', stop: 'view_stop', window: 'view_window', input: 'view_input' };
+  const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy', 'window']); // the mouse and the keys: what the person types is not written down
   const browserView = {
     // the live picture of the active computer's browser (sidecars/browser-guard/view.js), for as long as the signal lasts
     async stream(signal) { const r = await router.capabilities(targetState.get()).browserStream({ signal }); if (r.status !== 200) throw Object.assign(new Error(r.status === 503 ? 'The browser is not running on this computer.' : 'The helper on this computer is older than this app. Restart it.'), { status: 409 }); return r.body; },
@@ -197,12 +198,21 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     try { const b = await buildMacBundle({ root: cfg.root, outDir: out }); bundleCache = { at: Date.now(), zip: fs.readFileSync(b.zip) }; } finally { fs.rmSync(out, { recursive: true, force: true }); }
     return bundleCache.zip;
   };
-  const pcProject = async (workspace) => { const picked = projectFolder(cfg.dataDir); return picked ?? (workspace && await gitInfo(workspace) ? workspace : cfg.root); };
   // the panel's Changes tab asks the computer's agent (it runs git), the Files tab reads the PC's folder here
   const projectFiles = createProjectFiles({ dataDir: cfg.dataDir });
   const fromAgent = async (name, args) => { const r = await router.capabilities(targetState.get()).call(name, args); if (!r.ok) throw Object.assign(new Error(/unknown action/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 }); return r.data; };
-  const onPc = async () => { if (targetState.get() !== 'pc') throw Object.assign(new Error('The files of the Mac cannot be shown from here yet. Switch to the PC.'), { status: 409 }); return pcProject(prompts.facts('pc')?.workspace_dir ?? machines.pc?.workspaceDir ?? null); };
-  const projectView = { changes: () => fromAgent('project_changes', {}), diff: (file) => fromAgent('project_diff', { file }), list: async (p) => projectFiles.list(await onPc(), p), file: async (p) => projectFiles.read(await onPc(), p) };
+  const onPc = async () => { if (targetState.get() !== 'pc') throw Object.assign(new Error('The files of the Mac cannot be shown from here yet. Switch to the PC.'), { status: 409 }); return pcProject(); };
+  // the Files tab's other roots: only a folder the person added to this project, named exactly as it is stored
+  const rootOf = (main, root) => { if (!root) return main; if (folders.extras(main).includes(root)) return root; throw Object.assign(new Error('that folder is not part of this project'), { status: 404 }); };
+  const projectView = { changes: () => fromAgent('project_changes', {}), diff: (file) => fromAgent('project_diff', { file }), list: async (p, root) => { const main = await onPc(); const r = projectFiles.list(rootOf(main, root), p); return p || root ? r : { ...r, also: folders.extras(main) }; }, file: async (p, root) => projectFiles.read(rootOf(await onPc(), root), p) };
+  // Show in Explorer or Finder, the person's own press: the computer's agent finds its project folder itself (no path goes to it)
+  const reveal = async () => {
+    const target = targetState.get();
+    const r = await router.capabilities(target).call('project_reveal', {}).catch((e) => ({ ok: false, error: e.message }));
+    audit.append({ component: 'project', source: 'user', target, action: 'project_reveal', args: {}, tier: 'T1', decision: 'auto', outcome: r.ok ? 'ok' : 'error' }).catch(() => {});
+    if (!r.ok) throw Object.assign(new Error(/unknown action|unsupported/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 });
+    return {};
+  };
   const accounts = createGoogleAccounts({ dataDir: cfg.dataDir, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
   registerGoogleTools(router, { accounts, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
   const msClientFile = path.join(cfg.dataDir, 'tokens', 'microsoft-client.json');
@@ -225,16 +235,10 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     const machine = targetState.get();
     const facts = prompts.facts(machine) ?? (await prompts.refresh(machine).then((e) => e.facts).catch(() => null)) ?? {};
     const workspace = facts.workspace_dir ?? machines[machine]?.workspaceDir ?? null;
-    // the project the branch is read from: the one the person picked, else the working folder if it is a repository, else the folder JARVIS itself runs from
-    const project = machine === 'pc' ? await pcProject(workspace) : null;
-    const git = project ? await gitInfo(project) : null;
-    return { machine, label: machines[machine]?.label ?? machine, hostname: facts.hostname ?? null, os: facts.os_version ?? facts.os ?? null, user: facts.user ?? null, folder: workspace, project, branch: git?.branch ?? null, dirty: git?.dirty ?? null, repo: git ? true : machine === 'pc' ? false : null, remote: { on: true, url: cfg.machines.server.url ?? null, devices: clientCount() } };
-  }, setProject: (p) => {
-    const folder = path.resolve(String(p ?? ''));
-    if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw Object.assign(new Error('that folder does not exist'), { status: 400 });
-    fs.writeFileSync(path.join(cfg.dataDir, 'project.json'), JSON.stringify({ folder }));
-    return { folder };
-  }, models: {
+    const project = machine === 'pc' ? pcProject(workspace) : null;
+    const git = project ? gitInfo(project) : null;
+    return { machine, label: machines[machine]?.label ?? machine, hostname: facts.hostname ?? null, os: facts.os_version ?? facts.os ?? null, user: facts.user ?? null, folder: workspace, project, ...(project ? folders.info(project) : {}), branch: git?.branch ?? null, dirty: git?.dirty ?? null, repo: git ? true : machine === 'pc' ? false : null, remote: { on: true, url: cfg.machines.server.url ?? null, devices: clientCount() } };
+  }, setProject: (b) => (b.add !== undefined ? folders.add(pcProject(), b.add) : b.remove !== undefined ? folders.remove(pcProject(), b.remove) : folders.set(b.folder)), browseFolders: folders.browse, reveal, models: {
     list: () => llm.listModels(),
     canSee: () => llm.canSee(),
     select: async (key, opts = {}) => {

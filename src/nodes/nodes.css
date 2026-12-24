@@ -60,6 +60,11 @@ body { background: var(--bg); }
 #sidebar .chat-item[aria-selected="true"] { background: var(--rail-hover); color: var(--rail-ink-1); outline-color: var(--rail-teal); }
 /* the open chat is marked by its background alone: a mark on the left would push its name out of line with the others */
 #sidebar .chat-item.current::before { content: none; }
+#sidebar .chat-item.picked { background: color-mix(in srgb, var(--rail-teal) 28%, transparent); color: var(--rail-ink-1); }
+#sidebar #pick-bar { border-top-color: var(--rail-line); color: var(--rail-ink-1); }
+#sidebar #pick-bar :is(.icon-btn, .icon-btn .icon) { color: var(--rail-ink-2); }
+#sidebar #pick-bar .icon-btn:hover, #sidebar #pick-bar .icon-btn:hover .icon { color: var(--rail-ink-1); }
+#sidebar #pick-bar .pb-delete:hover, #sidebar #pick-bar .pb-delete:hover .icon { color: var(--rail-danger); }
 #sidebar .chat-item .ci-tag, #sidebar .folder-item .ci-count { color: var(--rail-ink-3); }
 #sidebar .ci-more { background: var(--rail-active); color: var(--rail-ink-2); }
 #sidebar .ci-more .icon { color: inherit; }

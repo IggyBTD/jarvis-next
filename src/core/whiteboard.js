@@ -378,7 +378,7 @@ function closeTab(id) {
 }
 
 let count = 0;
-const pathToClassic = !!$('page-intel'); // the classic design has its browser on the Intel page
+const pathToClassic = !!$('page-intel') && !window.jarvisTabs; // the classic design has its browser on the Intel page, except in JARVIS's own window, whose real tabs are in the panel
 // One of the panel's own tabs: goes to it when it is open, else opens it (at: the place of the tab it replaces).
 function openOwn(kind, at = null) {
   const k = KINDS.get(kind);

@@ -24,6 +24,10 @@ let running = null; // finish() of the sweep on screen
 
 export async function waveTo(apply, { onDone } = {}) {
   running?.();
+  // the web page in the panel is no part of this one: a picture of it is put in its place first (panel-web.js)
+  const waits = [];
+  document.dispatchEvent(new CustomEvent('jarvis:before-wave', { detail: waits }));
+  if (waits.length) await Promise.race([Promise.all(waits), new Promise((k) => { setTimeout(k, 150); })]);
   const html = document.documentElement, body = document.body;
   const speech = body.dataset.page === 'jarvis' ? document.getElementById('page-jarvis') : null; // the old view, live
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;

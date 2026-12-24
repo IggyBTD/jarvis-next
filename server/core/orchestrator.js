@@ -43,6 +43,8 @@ export function onlyLastPages(messages) {
   return out;
 }
 
+const KEEP_MS = 2000; // how much of a reply a server that dies can lose
+
 export class BusyError extends Error { constructor() { super('This conversation is still answering the last message.'); this.name = 'BusyError'; } }
 
 export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, now = () => new Date() }) {
@@ -58,8 +60,9 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
     return { ...m, images: urls, content: hidden ? `${m.content}\n\n[${hidden} image(s) attached here cannot be shown to you now.]` : m.content };
   };
 
-  // images: names of files already saved for this chat (conversations.saveImage)
-  async function runTurn({ convId, text, images, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
+  // images: names of files already saved for this chat (conversations.saveImage). id: the app's name for this message: `chat.saved` says
+  // that it is on disk, a `chat.error` with `unsent` that it is not and never will be, so the app gives the words back.
+  async function runTurn({ convId, text, images, id, project, code, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
     const conv = conversations.ensure(convId);
     if (active.has(conv.id)) throw new BusyError();
     const ctl = new AbortController();
@@ -67,22 +70,28 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
     bus.publish('chat.state', { convId: conv.id, running: true }); // the chat list shows which chats are working
     const { target } = targetState.bind();
     const emit = (type, payload = {}) => bus.publish(type, { convId: conv.id, target, ...payload });
-    let streamed = '';
+    let saved = resume;
+    let keptAt = Date.now();
     try {
       const sees = images?.length || conv.messages.some((m) => m.images) ? await llm.canSee() : null;
       // an image the model cannot get is refused before anything is written, never dropped
       const refusal = !images?.length ? null : sees === false ? NO_VISION : images.some((n) => !conversations.imageUrl(conv.id, n)) ? 'an attached image is not on the server. Attach it again.' : null;
-      if (refusal) { emit('chat.error', { reason: `Not sent: ${refusal}` }); return { ok: false, error: refusal }; }
+      if (refusal) { emit('chat.error', { reason: `Not sent: ${refusal}`, id, unsent: true }); return { ok: false, error: refusal }; }
       if (conv.lastTarget && conv.lastTarget !== target) {
         conversations.append(conv, { role: 'system', content: prompts.switchNotice({ from: conv.lastTarget, to: target, now: now() }), target });
       }
       conv.lastTarget = target;
+      const writing = conv.writing = { text: '', target }; // what this round has written so far
       // resume: no new user message; the system note already last in the history (a finished background task) is what the model answers
-      if (!resume) conversations.append(conv, { role: 'user', content: text, target, ...(images?.length ? { images } : {}) });
-      if (!resume && !conv.title) { conv.title = text.replace(/\s+/g, ' ').slice(0, 60); conversations.save(conv); emit('chat.title', { title: conv.title }); }
+      if (!resume) {
+        const first = conversations.addUser(conv, { text, project, code, target, ...(id ? { id } : {}), ...(images?.length ? { images } : {}) });
+        saved = true;
+        if (id) emit('chat.saved', { id });
+        if (first) emit('chat.title', { title: conv.title });
+      }
 
       const built = await prompts.build(target, { now: now() });
-      const system = voiceMode ? `${built}\n\nThis reply will be spoken aloud: lead with the answer, use short plain sentences, no tables, lists, headings or symbols, and never read code or long numbers.` : built;
+      const system = voiceMode ? `${built}\n\n${prompts.spoken}` : built;
       let calls = 0;
       let turnChars = 0;
       let malformed = 0;
@@ -109,11 +118,13 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now())}${effortNote(effort) ? `
 ${effortNote(effort)}` : ''}` }; // request only, never stored
         const messages = [{ role: 'system', content: system }, ...history.map((m) => (m.images ? withImages(conv.id, m, sees) : m))];
-        streamed = '';
+        writing.text = '';
+        if (!conversations.get(conv.id)) ctl.abort(); // the chat was deleted meanwhile
+        ctl.signal.throwIfAborted();
         if (queue.active() >= (models.concurrency ?? 1)) emit('chat.phase', { phase: 'queued' });
         const res = await queue.run('interactive', (signal) => llm.chat({
           messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think, signal,
-          onDelta: (d) => { if (d.phase) emit('chat.phase', { phase: d.phase, model: d.model, tool: d.tool }); if (d.content) { streamed += d.content; emit('chat.delta', { text: d.content }); onText?.(streamed, false); } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
+          onDelta: (d) => { if (d.phase) emit('chat.phase', { phase: d.phase, model: d.model, tool: d.tool }); if (d.content) { writing.text += d.content; emit('chat.delta', { text: d.content }); onText?.(writing.text, false); if (Date.now() - keptAt > KEEP_MS) { keptAt = Date.now(); try { conversations.keep(conv); } catch { /* the end of the reply saves it */ } } } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 
         ctl.signal.throwIfAborted(); // stop pressed as the reply ended: run none of its tools
@@ -132,12 +143,12 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
           if (saidBefore.has(said)) stalled = true;
           saidBefore.add(said);
         }
+        writing.text = ''; // saved with this message: a stop from here on must not save it twice
         conversations.append(conv, {
           role: 'assistant', content: res.content, target,
           tool_calls: res.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } })),
         });
         let capped = 0;
-        streamed = ''; // saved with the message above: a stop from here on must not save it twice
         for (const c of res.toolCalls) {
           ctl.signal.throwIfAborted(); // stopped: the rest of this batch does not run
           let content;
@@ -164,23 +175,22 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
           }
           conversations.append(conv, { role: 'tool', tool_call_id: c.id, name: c.name, content, target });
         }
-        if (malformed > 2) { emit('chat.error', { reason: 'The model kept sending malformed tool calls. Try rephrasing.' }); return { ok: false, error: 'malformed' }; }
+        if (malformed > 2) { const reason = 'The model kept sending malformed tool calls. Try rephrasing.'; conversations.finish(conv, reason); conversations.save(conv); emit('chat.error', { reason }); return { ok: false, error: 'malformed' }; }
         if (stalled) { wrapUp = true; conversations.append(conv, { role: 'system', content: 'You repeated yourself instead of doing the work. Tools are off for the rest of this message. Write the complete answer now, directly in your reply.', target }); }
         if (calls >= maxToolCalls || (capped && capped === res.toolCalls.length)) wrapUp = true;
-        streamed = '';
       }
 
       if (truncated) finalText += '\n\n[The reply was cut off by the output limit.]';
       const stats = { requests: turn.requests, tools: calls, completionTokens: turn.completionTokens, promptTokens: turn.promptTokens, ttftMs: turn.ttftMs, tokensPerSec: turn.genSeconds ? Number((turn.completionTokens / turn.genSeconds).toFixed(1)) : null, totalMs: Date.now() - turn.startedAt };
+      delete conv.writing;
       conversations.append(conv, { role: 'assistant', content: finalText, target, stats }); // the numbers are for the app; fit() keeps them out of the request
       emit('chat.done', { text: finalText, stats });
       return { ok: true, text: finalText, target };
     } catch (e) {
       const aborted = ctl.signal.aborted || e.name === 'AbortError';
-      // never leave a tool call without its result
-      const last = conv.messages.filter((m) => m.role === 'assistant' && m.tool_calls).at(-1);
-      if (last) for (const tc of last.tool_calls) if (!conv.messages.some((m) => m.tool_call_id === tc.id)) conversations.append(conv, { role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: 'Cancelled before it ran.', target });
-      if (streamed) conversations.append(conv, { role: 'assistant', content: streamed, target, partial: true });
+      if (!saved) { delete conv.writing; emit('chat.error', { reason: `Not sent: ${e.message}`, id, unsent: true }); return { ok: false, error: e.message }; }
+      conversations.finish(conv, aborted ? 'Stopped' : e.message);
+      try { conversations.save(conv); } catch { /* the disk refuses: it stays in memory and goes out with the next save */ }
       emit('chat.error', { reason: aborted ? 'aborted' : e.message });
       return { ok: false, error: aborted ? 'aborted' : e.message };
     } finally { active.delete(conv.id); bus.publish('chat.state', { convId: conv.id, running: false }); }

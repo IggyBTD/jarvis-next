@@ -5,6 +5,7 @@
 import { ingestTelemetry, useTelemetrySource } from './telemetry-view.js';
 import { getEffort, getThinking } from './effort-ui.js';
 import { chatStates as chatStatesOf } from './chat-states.js';
+import { createOutbox } from './outbox.js';
 
 const KEY = 'jarvis.server';
 const CONV_KEY = 'jarvis.server.conv';
@@ -35,11 +36,13 @@ export function saveSettings(next) {
   emit({ type: 'settings' });
 }
 
+const outbox = createOutbox('jarvis.outbox');
 const newConv = () => `c-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 let convId = (() => {
   let id = '';
   try {
-    id = localStorage.getItem(CONV_KEY) || newConv();
+    id = localStorage.getItem(CONV_KEY);
+    if (!id) { id = newConv(); localStorage.setItem('jarvis.unsent', id); } // a new chat: what is typed in it is the new chat's draft (drafts.js)
     localStorage.setItem(CONV_KEY, id); // saved at once: the first reload opens this chat again
   } catch { /* storage blocked */ }
   return id || newConv();
@@ -52,6 +55,8 @@ export function setConvId(id) {
   try { localStorage.setItem(CONV_KEY, convId); } catch { /* storage blocked */ }
   state.conversation = { id: convId, title: '', messages: [], streaming: null };
 }
+// Asks for the open chat as it is now: all of it, and the reply being written. What follows on the socket fits on to the answer (a `state`).
+export const askConversation = () => send({ type: 'hello', convId, clientId: `app-${reqId()}`, version: '1' });
 // An authenticated call to the server's HTTP API (saved chats, the globe's data).
 export function serverFetch(path, init = {}) {
   const base = savedOrLocal().trim().replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '');
@@ -87,6 +92,7 @@ let ws = null;
 let timer = 0;
 let attempts = 0;
 let wanted = false;
+let fresh = false; // a new connection whose first `state` has not come yet
 
 // The server usually runs on the PC this app runs on, and its LAN address changes (DHCP) while 127.0.0.1 does not. When the saved address
 // fails twice in the desktop app, the next tries go to the same port on this computer; if that fails twice too, back to the saved one.
@@ -127,6 +133,7 @@ export function connect() {
     openedAt.t = Date.now();
     attempts = 0;
     state.attempts = 0;
+    fresh = true;
     socket.send(JSON.stringify({ type: 'hello', convId, clientId: `app-${Math.random().toString(36).slice(2, 8)}`, version: '1' }));
   };
   socket.onmessage = (ev) => { if (typeof ev.data === 'string') handle(JSON.parse(ev.data)); else emit({ type: 'voice.audio', frame: new Uint8Array(ev.data) }); };
@@ -180,7 +187,9 @@ function handle(m) {
       emit({ type: 'state' });
       // the server's default conversation is "main"; this window talks in its own
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
+      if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: (id) => emit({ type: 'chat.saved', id, late: true }), lost: (message, known) => emit({ type: 'chat.unsent', message, known, reason: 'Your message did not reach the server.' }) }); }
       return;
+    case 'chat.saved': outbox.take(m.id); emit(m); return;
     case 'mode': state.permissionMode = m.mode; emit({ type: 'mode' }); return;
     case 'backend': state.codeBackend = m.backend; emit({ type: 'backend' }); return;
     case 'target.changed': state.target = m.to; ingestActive(); emit({ type: 'target', from: m.from, to: m.to }); return;
@@ -201,7 +210,17 @@ function handle(m) {
     case 'agent.status': state.agentTasks = [...state.agentTasks.filter((t) => t.taskId !== m.taskId), m]; emit({ type: 'agent.status', task: m }); emit({ type: 'chat-states' }); return;
     case 'digest.ready': state.digest = { date: m.date, ...(state.digest ?? {}) }; emit({ type: 'digest.ready', date: m.date }); return;
     case 'chat.title': if (m.convId === convId) { state.conversation.title = m.title; emit({ type: 'title', title: m.title }); } return;
-    case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result':
+    case 'chat.error': {
+      if (m.unsent && m.id) { // refused: nothing of it is saved there
+        const message = outbox.mine(m.id) && outbox.take(m.id);
+        if (!message) return;
+        loadMessages(m.convId).catch(() => null).then((saved) => emit({ type: 'chat.unsent', message, known: !!saved?.length, reason: m.reason }));
+        return;
+      }
+      if (m.convId === convId) emit(m);
+      return;
+    }
+    case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'tool.call': case 'tool.result':
       if (m.convId === convId) emit(m);
       else if (m.type === 'chat.done') { unseen.add(m.convId); emit({ type: 'chat-states' }); } // finished in a chat that is not open
       return;
@@ -233,10 +252,21 @@ export async function uploadImages(files) {
   } catch { return { ok: false, reason: notReachable() }; }
   return { ok: true, ids };
 }
-export function sendChat(text, { code = false, images = [], speak = false } = {}) { // speak: the reply is also said aloud (Jarvis Mode)
+// A chat's saved messages, null when there is no such chat; throws when the server cannot say.
+async function loadMessages(id) {
+  const r = await serverFetch(`/conversations/${id}`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`The server said ${r.status}.`);
+  return (await r.json()).messages;
+}
+// The person's words are kept from here until the server has them on disk; `chat.unsent` gives them back when it never does.
+export const holdMessage = (m) => outbox.hold({ convId, ...m });
+export const dropMessage = (id) => outbox.take(id);
+export function sendChat(text, { id, code = false, images = [], speak = false, project } = {}) { // speak: the reply is also said aloud (Jarvis Mode); project: the folder a new chat begins in
   if (!isOnline()) return { ok: false, reason: notReachable() };
-  send({ type: 'chat.send', convId, text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}), ...(speak ? { speak: true } : {}), ...(images.length ? { images } : {}) });
-  return { ok: true };
+  if (id) outbox.sent(id);
+  const gone = send({ type: 'chat.send', id, convId, ...(project ? { project } : {}), text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}), ...(speak ? { speak: true } : {}), ...(images.length ? { images } : {}) });
+  return gone ? { ok: true } : { ok: false, reason: notReachable() };
 }
 export const abortChat = () => send({ type: 'chat.abort', convId });
 export function setCodeBackend(backend) { if (isOnline()) { state.codeBackend = backend; send({ type: 'backend.set', backend }); emit({ type: 'backend' }); } }

@@ -19,7 +19,7 @@ import { estimateTokens, shouldCompact, trimToolResults, findCut, summaryRequest
 import { workContext, setPlanMode, isPlanMode, getTasks, setTasks, formatTasks, taskSummary } from './work-state.js';
 import { projectInstructionsContext } from './project-instructions.js';
 import { loadSkills, skillsContext, findSkill, skillPrompt, getSkills } from './skills.js';
-import { newSessionId, sessionTitle, saveSession, listSessions, loadSession, deleteSession, patchSession, copySession, toMarkdown, exportSession, textOf as messageText } from './sessions.js';
+import { newSessionId, sessionTitle, saveSession, slimHistory, listSessions, loadSession, deleteSession, patchSession, copySession, toMarkdown, exportSession, textOf as messageText } from './sessions.js';
 import { projectContext } from './projects.js';
 import { currentPage } from './whiteboard-mode.js';
 import { handleCommandKey } from './command-palette.js';
@@ -35,8 +35,8 @@ import { restoreProject } from './agent-client.js';
 import { actionCard, approvalCard, planCard } from './tool-cards.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
 import { recordReply, statsLine } from './reply-stats.js';
-import { serverMode, sendChat, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction } from './server-link.js';
-import { openDraft, renameDraft, forgetDraft } from './drafts.js';
+import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction } from './server-link.js';
+import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
 
 const input = document.getElementById('hud-chat-input');
 const output = document.getElementById('chat-output');
@@ -124,7 +124,8 @@ const fmtChars = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 // Transcript line: text container plus a small dim timestamp (and a preview card for each attached file, above the text).
 // Whoever shows the conversation somewhere else (the captions of Jarvis Mode) hears of every line: user, assistant (markdown so far), system, error.
 const tellTool = (detail) => document.dispatchEvent(new CustomEvent('jarvis:tool', { detail })); // without the server; with it, its own messages say so (jarvis-activity.js)
-const tellLine = (role, text, done = true) => { if (text) document.dispatchEvent(new CustomEvent('jarvis:line', { detail: { role, text, done } })); };
+let redrawing = false; // a saved chat is being drawn: its lines are not news, nobody is told of them
+const tellLine = (role, text, done = true) => { if (text && !redrawing) document.dispatchEvent(new CustomEvent('jarvis:line', { detail: { role, text, done } })); };
 function addLine(role, text, { files = [], meta = [clock()] } = {}) {
   tellLine(role, text);
   const el = document.createElement('div');
@@ -405,40 +406,49 @@ function giveBack(text) {
   input.value = [text, input.value].filter(Boolean).join('\n');
   input.dispatchEvent(new Event('input'));
 }
+const codingHere = () => link.agentTasks.some((t) => t.convId === getConvId() && !t.endedAt); // Claude Code is at work for the open chat
 const sayNotSent = () => document.dispatchEvent(new CustomEvent('jarvis:not-sent')); // no server: the banner above the card says so (server-ui.js)
 async function sendViaServer(text) {
   const context = link.health?.model?.contextLength; // the loaded model's: more context, more of each attached file
   const { content, files, images, putBack } = takeAsContent(text, context ? textBudget(context) : TEXT_BUDGET);
   const body = typeof content === 'string' ? content : textOf(content);
+  const code = currentPage() === 'code';
+  const id = holdMessage({ text, code, files: files.length });
   uploading = images.length > 0;
   const upload = uploading ? await uploadImages(images) : { ok: true, ids: [] };
   uploading = false;
-  const sent = upload.ok ? sendChat(body, { code: currentPage() === 'code', images: upload.ids, speak: currentPage() === 'jarvis' }) : upload;
+  const sent = upload.ok ? sendChat(body, { id, code, images: upload.ids, speak: currentPage() === 'jarvis', project: session.project }) : upload;
   notSent?.remove();
   notSent = null;
   if (!sent.ok) {
+    dropMessage(id);
     putBack(); // the files stay attached, the text goes back into the box
     if (isOnline()) notSent = addLine('system', sent.reason, { meta: '' }); else sayNotSent();
     giveBack(text);
     busy = false;
     return;
   }
-  await drawServerTurn(text, files, body);
+  await drawServerTurn(text, files, body, { id, putBack });
 }
-// Draws a turn the server has taken on, until it ends.
-async function drawServerTurn(text, files, body) {
-  renameDraft(getConvId());
-  lastSent = text;
-  noteUserUrls(text); // an address you typed may be fetched without asking (actions.js)
-  document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
-  setWorking(true);
+// Draws a turn the server has taken on, until it ends. live: it is under way already and renderHistory drew what is saved of it, so this goes
+// on from there: { work, running }, its open task card and run row, and whether a step is running.
+async function drawServerTurn(text, files, body, { id = null, putBack = null, live = null } = {}) {
   const target = (link.machines[link.target]?.label ?? link.target).toUpperCase();
-  addLine('user', text, { files, meta: [clock(), target] });
+  const before = output.lastChild; // everything after it belongs to this turn
+  setWorking(true);
+  if (!live) {
+    renameDraft(getConvId());
+    lastSent = text;
+    noteUserUrls(text); // an address you typed may be fetched without asking (actions.js)
+    document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
+    addLine('user', text, { files, meta: [clock(), target] });
+  }
   workspace.classList.add('has-output');
-  let pending = pendingLine();
+  const work = live?.work ?? turnWork();
+  let pending = live?.work ? waitingLine(work) : pendingLine();
   let latest = '';
-  let afterTool = false;
-  const work = turnWork();
+  let afterTool = !!live?.running;
+  if (afterTool) pending.remove();
   let frame = 0;
   const paint = (final) => { if (latest) renderAssistant(pending, latest, { done: final }); };
   let thought = null; // { line, text, start }: this round's reasoning, closed (with its time) when the answer or a tool call starts; line: null when it is a row of the run
@@ -451,12 +461,17 @@ async function drawServerTurn(text, files, body) {
   const stamp = (line, stats = null) => {
     replyRow(line, latest, { facts: [clock(), target], stats });
   };
-  output.scrollTop = output.scrollHeight;
+  if (!live) output.scrollTop = output.scrollHeight;
 
   await new Promise((finish) => {
-    const end = () => { cancelAnimationFrame(frame); settleThought(); work.end(); settleLogo(); off(); serverTurn = null; setThinking(false); busy = false; setWorking(false); document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')); finish(); };
-    serverTurn = { end };
-    const fail = (message, kind = 'error') => { pending.className = `chat-line ${kind}`; if (!pending.isConnected) pending = addLine(kind, '', { meta: '' }); /* it stopped while a step ran */ pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
+    let over = false;
+    let lost = null; // the note that the connection is gone, under a reply that has words already
+    let arrived = !id; // the server has said that the message is on disk
+    const end = () => { if (over) return; over = true; cancelAnimationFrame(frame); settleThought(); work.end(); settleLogo(); off(); serverTurn = null; setThinking(false); busy = false; setWorking(false); document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')); finish(); };
+    // The message was refused or lost: nothing of this turn stays on screen, the words (chat.unsent below) and the files go back.
+    serverTurn = { id, end, undo() { end(); while (output.lastChild && output.lastChild !== before) output.lastChild.remove(); if (!output.querySelector('.chat-line')) workspace.classList.remove('has-output'); settleLogo(); putBack?.(); } };
+    // What was written before it broke stays, with the reason under it.
+    const fail = (message, kind = 'error') => { lost?.remove(); if (latest && !afterTool) { cancelAnimationFrame(frame); frame = 0; pending.className = 'chat-line assistant'; paint(true); stamp(pending); addLine(kind, message, { meta: '' }); follow(following); end(); return; } pending.className = `chat-line ${kind}`; if (!pending.isConnected) pending = addLine(kind, '', { meta: '' }); /* it stopped while a step ran */ pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
     // Stop: the reply stays as far as it got, with a note under it.
     const stopped = () => {
       cancelAnimationFrame(frame);
@@ -469,7 +484,13 @@ async function drawServerTurn(text, files, body) {
       end();
     };
     const off = onLink((e) => {
+      if (over) return;
       switch (e.type) {
+        case 'chat.saved':
+          if (e.id !== id) break;
+          arrived = true;
+          if (e.late && !link.running.has(getConvId()) && !codingHere()) { end(); redraw(); } // it got there before the connection went, and is over
+          break;
         case 'chat.phase':
           if (afterTool) break;
           if (e.phase === 'writing' || e.phase === 'cut') settleThought();
@@ -496,6 +517,8 @@ async function drawServerTurn(text, files, body) {
           break;
         case 'resume': // reconnected while the reply was being written: the server sends what it has so far
           if (!e.text) break;
+          lost?.remove();
+          lost = null;
           latest = e.text;
           pending.className = 'chat-line assistant';
           paint(false);
@@ -523,15 +546,18 @@ async function drawServerTurn(text, files, body) {
           break;
         case 'chat.error': if (e.reason === 'aborted') stopped(); else fail(e.reason); break;
         case 'status':
-          if (link.status !== 'online' && link.status !== 'connecting') setText(pending, 'Lost the connection to the JARVIS server. Reconnecting; the reply continues there.');
+          if (link.status !== 'online' && link.status !== 'connecting') {
+            const note = 'Lost the connection to the JARVIS server. Reconnecting; the reply continues there.';
+            if (!latest && !afterTool) setText(pending, note); else lost ??= addLine('system', note, { meta: '' });
+          }
           break;
         case 'state': { // back online: the snapshot says whether the reply is still being written, finished, or is gone
-          if (link.conversation.streaming) break;
-          if (link.running.has(link.conversation.id)) { if (pending.hidden) setStatus(pending, ''); else if (pending.classList.contains('pending')) setText(pending, phaseText('processing')); break; }
+          if (link.running.has(link.conversation.id)) break; // drawn anew from the snapshot (rejoin)
           const last = link.conversation.messages.at(-1);
           const asked = link.conversation.messages.findLast((m) => m.role === 'user')?.content; // missing after a very long turn: the snapshot holds the newest 30
-          if (last?.role === 'assistant' && last.content && (asked === undefined || asked === body)) { latest = last.content; pending.className = 'chat-line assistant'; paint(true); stamp(pending); end(); }
-          else if (!link.agentTasks.some((t) => t.convId === link.conversation.id && !t.endedAt)) fail(asked === body ? 'The server stopped before it answered (it may have restarted). Send the message again.' : 'The message did not reach the server. Send it again.');
+          if (last?.role === 'assistant' && last.content && (live || asked === undefined || asked === body)) { end(); redraw(); }
+          else if (!arrived) break; // whether it got there is being asked: chat.saved or chat.unsent follows
+          else if (!codingHere()) fail('The server stopped before it answered (it may have restarted). Send the message again.');
           break;
         }
         case 'title': setMathText(document.getElementById('chat-title'), e.title); break;
@@ -541,6 +567,23 @@ async function drawServerTurn(text, files, body) {
   });
 }
 
+// A message that is not on the server and never will be: the words are given back, to its own chat, or to the new chat when it was to begin one.
+onLink((e) => {
+  if (e.type !== 'chat.unsent') return;
+  const { id, convId, text, code, files } = e.message;
+  const mine = serverTurn?.id === id;
+  if (mine) serverTurn.undo();
+  const here = convId === getConvId();
+  const exists = e.known || (here && !!output.querySelector('.chat-line'));
+  if (here && !exists) renameDraft(null);
+  const onScreen = returnDraft(exists ? convId : null, text, { code });
+  const lost = files && !mine ? ' Attach the files again.' : '';
+  notSent?.remove();
+  notSent = null;
+  if (onScreen && here) { notSent = addLine('system', `${/^(Not sent|Your message)/.test(e.reason) ? '' : 'Not sent: '}${e.reason} Your words are back in the message field.${lost}`, { meta: '' }); follow(true); } else toast(`A message was not sent. It is back in the message field of ${exists ? 'its chat' : 'the new chat'}.${lost}`);
+  if (here && link.running.has(convId)) askConversation(); // another device is being answered there: show it
+});
+
 // Said, not typed: the server is already answering it (server/voice/session.js).
 onLink((e) => {
   if (e.type !== 'voice.turn' || e.convId !== getConvId() || busy) return; // busy: chat.done below reads it back from the server
@@ -548,6 +591,26 @@ onLink((e) => {
   following = true;
   drawServerTurn(e.text, [], e.text);
 });
+
+// The open chat is being answered and this window is not drawing it (it was opened, reloaded or reconnected meanwhile): draw it from the
+// server's snapshot, which holds all that is saved, and go on from there.
+function rejoin() {
+  const at = following ? null : output.scrollTop;
+  serverTurn?.end();
+  history.splice(0, history.length, ...link.conversation.messages);
+  busy = true;
+  drawServerTurn('', [], '', { live: renderHistory({ live: true }) });
+  if (at !== null) output.scrollTop = at;
+}
+// The open chat as it is on the server.
+function redraw() {
+  const id = getConvId();
+  loadSession(id).then((saved) => {
+    if (busy || !saved.length || getConvId() !== id) return;
+    history.splice(0, history.length, ...saved);
+    renderHistory();
+  }).catch(() => {});
+}
 
 // Leaving a chat that is still being answered (a new chat, another chat, Code) does not stop it: with the server on, the reply keeps being
 // written there, saved in that chat, and the chat list shows the chat as working. Returns false only when something here is busy and cannot let go.
@@ -640,6 +703,7 @@ async function send(given, { quiet = false } = {}) {
   document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
 
   setWorking(true);
+  saveNow([...history, { role: 'user', content, ...(skillText ? { shown: text } : {}) }]); // on disk before the model is asked anything
   try { await maybeCompact(); } catch (e) { console.warn('[jarvis] compaction failed:', e); } // between turns, so no index shifts mid-turn
   const base = history.length;
   history.push({ role: 'user', content });
@@ -803,10 +867,11 @@ async function send(given, { quiet = false } = {}) {
         setText(pending, 'Stopped');
       }
     } else {
-      history.length = consistent > base + 1 ? consistent : base;
-      pending.className = 'chat-line error';
-      pending.querySelector('.thought')?.remove();
-      setText(pending, `Could not reach the model: ${e.message}`);
+      const partial = history.length === consistent ? latest.content : '';
+      history.length = consistent;
+      history.push({ role: 'assistant', content: partial ? `${partial}\n\n(Cut off: ${e.message})` : `(No answer: ${e.message})` });
+      if (latest.content) { pending.className = 'chat-line assistant'; paint(true); stamp(null, true); addLine('error', `Cut off: ${e.message}`, { meta: '' }); } // what was written stays
+      else { pending.className = 'chat-line error'; pending.querySelector('.thought')?.remove(); setText(pending, `Could not reach the model: ${e.message}`); }
     }
   } finally {
     offPhase();
@@ -996,17 +1061,22 @@ async function rewindCommand(args) {
 // --- saved sessions ------------------------------------------------------
 let session = { id: newSessionId(), name: '', created: Date.now() };
 let saveTimer = 0;
+let saving = Promise.resolve(); // one save after the other, so an older one never lands last
 function saveSoon() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (!history.length) return;
-    session.name ||= sessionTitle(history);
-    session.mode ||= currentPage() === 'code' ? 'code' : 'chat';
-    saveSession({ ...session, updated: Date.now(), messages: history.length }, history)
-      .then(() => document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')))
-      .catch(() => { /* a plain browser cannot save */ });
-  }, 400);
+  saveTimer = setTimeout(saveNow, 400);
 }
+function saveNow(messages = history) {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (serverMode() || !messages.length) return; // the server saves its chats itself
+  session.name ||= sessionTitle(messages);
+  session.mode ||= currentPage() === 'code' ? 'code' : 'chat';
+  const meta = { ...session, updated: Date.now(), messages: messages.length };
+  const copy = slimHistory(messages); // as it is now: the chat may be left before it is written
+  saving = saving.then(() => saveSession(meta, copy)).then(changed, (e) => { if (window.__TAURI_INTERNALS__) toast(`This chat could not be saved: ${e.message ?? e}`); }); // a plain browser cannot save
+}
+const flushSave = () => { if (saveTimer) saveNow(); }; // before the open chat is left
 const announceName = (animate) => document.dispatchEvent(new CustomEvent('jarvis:session-name', { detail: { id: session.id, name: session.name, animate } }));
 const startSession = (keep = {}) => { session = { id: newSessionId(), name: '', created: Date.now(), ...keep }; openDraft(null); announceName(false); };
 
@@ -1040,12 +1110,17 @@ async function sessionsCommand() {
 // When and where a saved message was written; local chats do not keep it.
 const when = (m) => (m.ts ? [clock(m.ts), ...(m.target ? [(link.machines[m.target]?.label ?? m.target).toUpperCase()] : [])] : []);
 // Redraws a saved conversation from its history (replies as text, actions as short lines).
-function renderHistory() {
+// live: the last turn is still going on. Its task card and run row stay open and are returned: { work, running } (drawServerTurn).
+function renderHistory(opts) { redrawing = true; try { return drawHistory(opts); } finally { redrawing = false; } }
+function drawHistory({ live = false } = {}) {
   output.replaceChildren();
   userLines.clear();
   let work = null; // the task card and the run rows of the turn being drawn
+  let running = false;
+  const now = live ? history.findLastIndex((m) => m.role === 'user') : Infinity;
+  const answered = new Set(history.filter((m) => m.role === 'tool').map((m) => m.tool_call_id));
   const rowOf = new Map(); // tool_call_id -> its row
-  for (const m of history) {
+  for (const [i, m] of history.entries()) {
     if (m.summary) { if (m.role === 'user') addLine('system', 'Earlier conversation summarised', { meta: '' }); continue; }
     if (m.role === 'user') {
       work?.end();
@@ -1057,28 +1132,39 @@ function renderHistory() {
       const text = messageText(m.content);
       if (text) { const line = addLine('assistant', '', { meta: '' }); renderAssistant(line, text, { done: true, quiet: true }); replyRow(line, text, { facts: when(m), stats: m.stats ?? null }); }
       if (m.tool_calls) {
-        work ??= turnWork({ still: true });
-        for (const c of m.tool_calls) rowOf.set(c.id, work.step(c.function.name, link.machines[m.target]?.label ?? m.target, 'stopped', parseArgs(c.function.arguments)));
+        work ??= turnWork({ still: i < now });
+        for (const c of m.tool_calls) {
+          const on = i > now && !answered.has(c.id);
+          if (on && running) break; // the calls after the one that runs now have not begun
+          running ||= on;
+          rowOf.set(c.id, work.step(c.function.name, link.machines[m.target]?.label ?? m.target, on ? 'running' : 'stopped', parseArgs(c.function.arguments)));
+        }
       }
     } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result?.state ?? resultState(m.content), m.result ?? summarizeSaved(m.name, m.content)); // the server has already summed its results up
+    if (m.ended) { work?.end(); work = null; addLine(m.ended === 'Stopped' ? 'system' : 'error', m.ended, { meta: '' }); } // why nothing more came
   }
-  work?.end();
+  if (!live) work?.end();
   const lastReply = [...output.querySelectorAll('.chat-line.assistant')].at(-1);
   if (lastReply) moveLogo(lastReply, { rest: true }); // a saved chat: the stamp is already under its last reply
   workspace.classList.toggle('has-output', history.length > 0);
   output.scrollTop = output.scrollHeight;
+  return { work, running };
 }
 
 async function resumeCommand(arg) {
   if (!detachRunning()) return 'JARVIS is busy. Use /stop first.';
   const q = arg.trim();
   if (!q) return sessionsCommand();
-  if (!lastListing.length) lastListing = await listSessions();
+  if (!lastListing.length || !/^\d+$/.test(q)) lastListing = await listSessions(); // anew: a chat made since the last time must be found
   const pick = /^\d+$/.test(q) ? lastListing[Number(q) - 1]
     : lastListing.find((s) => s.id === q) ?? lastListing.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
   if (!pick) return `No saved session matches "${q}". Type /sessions.`;
-  const saved = await loadSession(pick.id);
-  if (serverMode()) setConvId(pick.id);
+  flushSave();
+  await saving;
+  const from = getConvId();
+  if (serverMode()) setConvId(pick.id); // first, so that a reply that ends while the chat is being read is not missed
+  let saved;
+  try { saved = await loadSession(pick.id); } catch (e) { if (serverMode()) { setConvId(from); if (isOnline()) askConversation(); } throw e; }
   openDraft(pick.id);
   history.length = 0;
   history.push(...saved);
@@ -1090,6 +1176,7 @@ async function resumeCommand(arg) {
   lastUsed = 0;
   turn = null;
   renderHistory();
+  if (serverMode() && link.running.has(pick.id)) askConversation(); // the reply is still being written: go on with it (rejoin)
   return `Resumed "${pick.name}" (${history.length} messages). File changes from before cannot be rewound, but the conversation can.`;
 }
 
@@ -1123,6 +1210,11 @@ onLink((e) => {
 onLink((e) => {
   if (!serverMode()) return;
   if (e.type === 'status' && link.status === 'online') document.dispatchEvent(new CustomEvent('jarvis:sessions-changed'));
+  if (e.type === 'state' && link.conversation.id === getConvId() && link.running.has(link.conversation.id) && link.conversation.messages.length && !(busy && !serverTurn)) {
+    if (!history.length && !serverTurn) { openDraft(link.conversation.id); session.name = link.conversation.title || session.name; announceName(false); }
+    rejoin();
+    return;
+  }
   const untouched = e.type === 'state' && !working && !history.length && !output.querySelector('.chat-line');
   if (untouched && !link.conversation.messages.length && !link.conversation.streaming) renameDraft(null); // nothing was sent in it yet
   else if (untouched) {
@@ -1136,16 +1228,8 @@ onLink((e) => {
       announceName(false);
     });
   }
-  // A reply finished in the open chat, but this window was not waiting for it (it was started, then the chat was left and opened again):
-  // the server has saved it, so read it back.
-  if (e.type === 'chat.done' && !serverTurn && !working) {
-    loadSession(link.conversation.id).then((saved) => {
-      if (working || !saved.length || saved.length <= history.length) return;
-      history.length = 0;
-      history.push(...saved);
-      renderHistory();
-    }).catch(() => {});
-  }
+  // A reply ended in the open chat, but this window was not waiting for it (another device asked): the server has saved it, so read it back.
+  if (['chat.done', 'chat.error'].includes(e.type) && !serverTurn && !working) redraw();
 });
 
 async function exportCommand() {
@@ -1184,24 +1268,48 @@ function btw(question) {
 
 // --- actions on saved chats, asked for by the sidebar and the Projects page --------------------------
 const toast = (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } }));
+const changed = () => document.dispatchEvent(new CustomEvent('jarvis:sessions-changed'));
+async function patchChat(id, patch) {
+  if (id === session.id) {
+    Object.assign(session, patch);
+    if (patch.name !== undefined) announceName(true);
+    if (history.length) saveSoon();
+    if (serverMode()) await patchSession(id, patch); // the server keeps the chat; its name, pin and folder are saved there
+  } else await patchSession(id, patch);
+}
+async function deleteChat(id) {
+  if (id === session.id) await runCommand('/clear');
+  await saving; // a save on its way must not bring it back
+  await deleteSession(id);
+  forgetDraft(id);
+}
+// Several chats at once (the sidebar's selection): the list is told once, at the end, and the ids that failed go back.
+async function manyChats({ op, ids, patch, done }) {
+  const failed = [];
+  let busy = false;
+  const open = session.id;
+  const order = op === 'delete' ? [...ids].sort((a, b) => (a === open) - (b === open)) : ids; // the open one is deleted last: leaving it repaints the list
+  for (const id of order) {
+    try {
+      if (op !== 'delete') await patchChat(id, patch);
+      else if (working && id === session.id) { busy = true; failed.push(id); } else await deleteChat(id);
+    } catch { failed.push(id); }
+  }
+  changed();
+  if (failed.length) toast(`Could not ${op === 'delete' ? 'delete' : 'change'} ${failed.length} of ${ids.length} chats.${busy ? ' JARVIS is busy. Stop it first.' : ''}`);
+  done?.(failed);
+}
 document.addEventListener('jarvis:session-op', async (e) => {
+  if (e.detail.ids) { await manyChats(e.detail); return; }
   const { op, id = session.id, ...rest } = e.detail;
   const mine = id === session.id;
-  const changed = () => document.dispatchEvent(new CustomEvent('jarvis:sessions-changed'));
   try {
     if (op === 'patch') {
-      if (mine) {
-        Object.assign(session, rest.patch);
-        if (rest.patch.name !== undefined) announceName(true);
-        if (history.length) saveSoon();
-        if (serverMode()) await patchSession(id, rest.patch); // the server keeps the chat; its name, pin and folder are saved there
-      } else await patchSession(id, rest.patch);
+      await patchChat(id, rest.patch);
       changed();
     } else if (op === 'delete') {
       if (working && mine) { toast('JARVIS is busy. Stop it first.'); return; }
-      if (mine) await runCommand('/clear');
-      await deleteSession(id);
-      forgetDraft(id);
+      await deleteChat(id);
       changed();
     } else if (op === 'duplicate') {
       if (mine && history.length) await saveSession({ ...session, updated: Date.now(), messages: history.length }, history);
@@ -1305,6 +1413,7 @@ registerCommandHost({
   },
   clear: () => {
     if (!detachRunning()) return 'JARVIS is busy. Use /stop first.';
+    flushSave();
     document.dispatchEvent(new CustomEvent('jarvis:cleared'));
     history.length = 0;
     turn = null;

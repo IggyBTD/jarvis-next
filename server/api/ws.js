@@ -32,7 +32,6 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   };
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false, handleProtocols: (protocols) => (protocols.has('jarvis.v1') ? 'jarvis.v1' : false) });
   const clients = new Set();
-  const streams = new Map(); // convId -> text of the reply being written
   const origins = cfg.machines.server.origins ?? [];
   const machines = cfg.machines.machines;
 
@@ -42,14 +41,12 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     c.ws.send(JSON.stringify(obj));
   };
   const broadcast = (obj) => { for (const c of clients) send(c, obj); };
-  // A refused chat message is answered as that chat's error: the app is waiting for a reply to it, and would wait for ever.
-  const reject = (c, m, reason, id) => send(c, m?.type === 'chat.send'
-    ? { type: 'chat.error', convId: typeof m.convId === 'string' ? m.convId : DEFAULT_CONV, reason: `Not sent: ${reason}` }
-    : m?.type === 'term.open' ? { type: 'term.refused', id, reason, pin: /PIN/.test(reason) } : { type: 'error', id, reason });
+  // A refused chat message is answered as that chat's error: the app is waiting for a reply to it, and would wait for ever. unsent: it is
+  // saved nowhere, so the app puts the words back into the message field.
+  const unsent = (c, m, reason) => send(c, { type: 'chat.error', convId: typeof m.convId === 'string' ? m.convId : DEFAULT_CONV, id: typeof m.id === 'string' ? m.id : undefined, unsent: true, reason });
+  const reject = (c, m, reason, id) => (m?.type === 'chat.send' ? unsent(c, m, `Not sent: ${reason}`) : send(c, m?.type === 'term.open' ? { type: 'term.refused', id, reason, pin: /PIN/.test(reason) } : { type: 'error', id, reason }));
 
   bus.subscribe((m) => {
-    if (m.type === 'chat.delta') streams.set(m.convId, (streams.get(m.convId) ?? '') + m.text);
-    if (m.type === 'chat.done' || m.type === 'chat.error') streams.delete(m.convId);
     if (BROADCAST.has(m.type)) broadcast(m);
   });
   bus.subscribe((m) => { if (m.type === 'target.changed') prompts.refresh(m.to).catch(() => {}); });
@@ -57,23 +54,29 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   async function buildState(convId = DEFAULT_CONV) {
     const h = await health();
     const conv = conversations.get(convId);
+    const busy = !!orchestrator.isBusy?.(convId); // then all of it: the app draws the open chat from this snapshot, and what follows it on the socket fits on
     return {
       type: 'state', target: targetState.get(), machines: Object.fromEntries(Object.entries(machines).map(([id, m]) => [id, { label: m.label, os: m.os, online: h.machines[id]?.online ?? false }])),
       health: h, pendingApprovals: gate.pending(), telemetry: telemetry?.snapshot() ?? {}, digest: digest?.latestMeta?.() ?? null,
-      conversation: { id: convId, title: conv?.title ?? '', messages: conv ? conversations.recent(conv) : [], streaming: streams.has(convId) ? { text: streams.get(convId) } : null },
+      conversation: { id: convId, title: conv?.title ?? '', messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
       running: orchestrator.busyIds?.() ?? [], permissionMode: modes?.get() ?? 'auto', codeBackend: backend?.get() ?? 'local', agentTasks: agentTasks?.list?.() ?? [], reminders: reminders?.missedFor?.() ?? [], voice: voice ? { enabled: true } : { enabled: false },
     };
   }
 
   // Code page with the Claude backend: the message is the coding task itself (no local model in between). The reply is written into the chat when the run ends.
   // The task goes through the router like any other tool call (policy, audit), never to the task list directly.
-  async function codeTurn(c, convId, text) {
-    if (!agentTasks) return send(c, { type: 'chat.error', convId, reason: 'The coding agent is not available.' });
+  async function codeTurn(c, convId, { text, id, project }) {
+    if (!agentTasks) return unsent(c, { convId, id }, 'The coding agent is not available.');
     const conv = conversations.ensure(convId);
     const target = targetState.get();
-    conversations.append(conv, { role: 'user', content: text, target });
+    if (conversations.addUser(conv, { text, project, code: true, target, ...(id ? { id } : {}) })) bus.publish('chat.title', { convId, title: conv.title });
+    if (id) bus.publish('chat.saved', { convId, id });
     const out = await router.invoke({ name: 'agent_task', args: { prompt: text } }, { target, source: 'user', convId, direct: true });
-    if (!out.ok) send(c, { type: 'chat.error', convId, reason: out.error ?? 'the coding task did not start' });
+    if (out.ok) return;
+    const reason = out.error ?? 'the coding task did not start';
+    conversations.finish(conv, reason);
+    conversations.save(conv);
+    send(c, { type: 'chat.error', convId, reason });
   }
 
   const handlers = {
@@ -81,12 +84,11 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     ping(c, m) { send(c, { type: 'pong', id: m.id }); },
     'chat.send'(c, m) {
       const convId = m.convId ?? DEFAULT_CONV;
-      if (orchestrator.isBusy(convId)) return send(c, { type: 'chat.error', convId, reason: 'The last message is still being answered.' });
-      if (m.code) { const conv = conversations.ensure(convId); if (conv.mode !== 'code') { conv.mode = 'code'; conversations.save(conv); } } // marks the chat as a coding session
-      if (m.code && backend?.get() === 'claude') return m.images?.length ? send(c, { type: 'chat.error', convId, reason: 'Not sent: Claude Code takes text only. Remove the image.' }) : codeTurn(c, convId, m.text);
-      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, source: 'user', effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
+      if (orchestrator.isBusy(convId)) return unsent(c, m, 'The last message is still being answered.');
+      if (m.code && backend?.get() === 'claude') return m.images?.length ? unsent(c, m, 'Not sent: Claude Code takes text only. Remove the image.') : codeTurn(c, convId, m).catch((e) => { log(`code message: ${e.stack ?? e}`); if (!conversations.get(convId)?.messages.some((x) => x.id && x.id === m.id)) unsent(c, m, `Not sent: ${e.message}`); else send(c, { type: 'chat.error', convId, reason: 'the coding task did not start' }); });
+      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, source: 'user', effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
       const turn = m.speak && voice ? voice.reply(c, run) : run();
-      turn.catch((e) => send(c, { type: 'chat.error', convId, reason: e instanceof BusyError ? e.message : 'internal error' }));
+      turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); unsent(c, m, `Not sent: ${e.message}`); } }); // runTurn throws only before anything is saved
     },
     'chat.abort'(c, m) { orchestrator.abort(m.convId); agentTasks?.abortConv?.(m.convId); },
     'mode.set'(c, m) { modes.set(m.mode); },

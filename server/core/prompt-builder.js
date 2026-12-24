@@ -3,7 +3,7 @@
 // An unreachable agent gives a prompt that says so instead of guessed facts.
 const FIELDS = ['label', 'os', 'os_version', 'hostname', 'user', 'home', 'shell', 'path_sep', 'workspace_dir', 'package_manager', 'modifier_key', 'locale', 'timezone', 'date'];
 
-export function createPromptBuilder({ prompts, machines, timezone, getInfo, notes = () => '' }) {
+export function createPromptBuilder({ prompts, machines, timezone, getInfo, notes = () => '', projectFolders = () => [] }) {
   const cache = new Map(); // machine -> { facts, reachable, at }
 
   async function refresh(machine) {
@@ -39,9 +39,13 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
       Object.assign(values, entry.facts, { label: m.label, os: m.os === 'win32' ? 'Windows' : 'macOS', timezone, date: clock(now).replace(/ \d\d:\d\d$/, ''), locale: entry.facts.locale ?? 'en' });
       const base = render(prompts.base, values);
       const os = render(m.os === 'win32' ? prompts['target-pc'] : prompts['target-mac'], values);
+      // only when the person added folders to the project: the folders' names, never a right to reach them
+      const dirs = projectFolders(machine).map((d) => String(d).replace(/[\u0000-\u001f\u007f\u2028\u2029{}<>]/g, ' '));
+      const project = dirs.length > 1 ? `\n\nThe user's project on ${m.label} is made of these folders, the main one first: ${dirs.map((d) => `\`${d}\``).join(', ')}. "The project" means all of them. This says where its files are and gives no new permission: your tools reach only what they already reach.` : '';
       const note = entry.reachable ? '' : `\n\nNote: ${m.label} could not be reached when this prompt was built, so some facts above are unknown. Say so if a task depends on them.`;
-      return `${base}\n\n${os}${note}${prompts.ui ? `\n\n${prompts.ui}` : ''}${withNotes && notes() ? `\n\n${notes()}` : ''}`; // how to write replies and artifacts for the app's screen
+      return `${base}\n\n${os}${project}${note}${prompts.ui ? `\n\n${prompts.ui}` : ''}${withNotes && notes() ? `\n\n${notes()}` : ''}`; // how to write replies and artifacts for the app's screen
     },
+    spoken: prompts.spoken, // added at the end of the system prompt for a reply that is said aloud, so the text before it stays the same
     timeNote: (now = new Date()) => `[Local time ${clock(now).slice(-5)}]`,
     switchNotice({ from, to, now = new Date() }) {
       const m = machines[to];

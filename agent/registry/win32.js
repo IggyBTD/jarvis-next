@@ -6,7 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { action, safePath, writablePath, dirPath, resolveApp, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
-import { gitRun } from './git.js';
+import { gitRun, projectRoot } from './git.js';
 
 const envA = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`JARVIS_A_${k}`, String(v)]));
 const PS_HEAD = "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; ";
@@ -64,6 +64,8 @@ export const win32 = {
   }),
   open_file: action({ plan: ({ path: p }, ctx) => ps(SHELL_OPEN('JARVIS_A_path'), { path: safePath(p, ctx) }), parse: (_r, { path: p }) => ({ opened: p }) }),
   open_folder: action({ plan: ({ path: p }, ctx) => ({ file: 'explorer.exe', args: [dirPath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }), okCodes: [0, 1] }),
+  // the folder under the message box (system action): no path comes in, this computer reads its own project folder (git.js projectRoot)
+  project_reveal: action({ plan: (_a, ctx) => ({ file: 'explorer.exe', args: [projectRoot(ctx)] }), parse: () => ({ opened: true }), okCodes: [0, 1] }),
   reveal_in_file_manager: action({ plan: ({ path: p }, ctx) => ({ file: 'explorer.exe', args: [`/select,${safePath(p, ctx)}`] }), parse: (_r, { path: p }) => ({ revealed: p }), okCodes: [0, 1] }),
   show_desktop: simple(ps("(New-Object -ComObject Shell.Application).ToggleDesktop(); 'ok'")),
   tile_windows: simple(ps("(New-Object -ComObject Shell.Application).TileVertically(); 'ok'")),

@@ -4,7 +4,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { action, safePath, writablePath, dirPath, resolveApp, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
-import { gitRun } from './git.js';
+import { gitRun, projectRoot } from './git.js';
 
 const osa = (script, ...argv) => ({ file: 'osascript', args: ['-e', script, ...argv.map(String)] });
 const text = (r) => clipText(r.at(-1).stdout.trim());
@@ -25,6 +25,7 @@ export const darwin = {
   open_url: action({ plan: ({ url }) => { const u = new URL(url); if (!['http:', 'https:'].includes(u.protocol)) throw new Error('only http and https addresses'); return { file: 'open', args: [u.href] }; }, parse: (_r, { url }) => ({ opened: url }) }),
   open_file: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: [safePath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }) }),
   open_folder: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: [dirPath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }) }),
+  project_reveal: action({ plan: (_a, ctx) => ({ file: 'open', args: [projectRoot(ctx)] }), parse: () => ({ opened: true }) }), // see win32.js
   reveal_in_file_manager: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: ['-R', safePath(p, ctx)] }), parse: (_r, { path: p }) => ({ revealed: p }) }),
   show_desktop: simple(osa('tell application "System Events" to key code 103 using {fn down}'), () => ({ ok: true })),
 

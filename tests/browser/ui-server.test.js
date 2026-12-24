@@ -129,7 +129,7 @@ test('Thinking: a toggle in the model menu that really turns thinking off for th
     const ask = async (text) => { rig.model.script({ content: 'ok' }); await send(text); await waitFor(() => rig.model.requests.some((r) => JSON.stringify(r.body.messages.at(-1)).includes(text))); return rig.model.requests.findLast((r) => JSON.stringify(r.body.messages.at(-1)).includes(text)).body.reasoning_effort; };
     await page.click('#model-chip');
     assert.equal(await t.getAttribute('aria-checked'), 'true');
-    assert.equal(await ask('thinking is on'), 'low'); // Medium
+    assert.equal(await ask('thinking is on'), 'medium'); // Medium
     if (await page.isHidden('#model-menu')) await page.click('#model-chip');
     await t.click();
     assert.equal(await t.getAttribute('aria-checked'), 'false');

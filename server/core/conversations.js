@@ -1,6 +1,8 @@
 // Conversations persist in data/conversations/<id>.json (atomic writes). Messages are in OpenAI chat format plus a few
 // bookkeeping fields (target, ts, partial). fit() keeps a conversation inside the context budget without ever splitting a
-// tool call from its result.
+// tool call from its result. A chat is on disk from its first message on (addUser), before the model is asked. While a reply is written the
+// chat has `writing` ({ text, target }), saved every two seconds; finish() turns it into the last message. A server that died leaves it in the
+// file, and the next one finishes it when the chat is read. `ended` on a message says why nothing more came after it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic, readJson, newId, wrapUntrusted } from '../../shared/util.js';
@@ -16,6 +18,7 @@ const IMAGE_NAME = /^img-[0-9a-f-]+\.(png|jpg|webp)$/;
 // by the first bytes, never by what the sender says it is
 const imageExt = (b) => (b.toString('hex', 0, 8) === '89504e470d0a1a0a' ? 'png' : b.toString('hex', 0, 3) === 'ffd8ff' ? 'jpg' : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : null);
 const ID_RE = /^[\w-]{1,64}$/;
+const PROJECT_ID = /^[\w-]{1,40}$/;
 
 // A saved message as the app draws it: what was said, when and where, what the reply cost, and for the steps in between the call and a short
 // account of what came back. Never the whole tool output, and long arguments are cut: this is for reading, the file keeps all of it.
@@ -25,7 +28,7 @@ const clipRaw = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const argsOf = (raw) => { try { return cut(JSON.parse(raw || '{}')); } catch { return {}; } };
 function view(m) {
   const text = typeof m.content === 'string' ? m.content : '';
-  const base = { role: m.role, content: text, target: m.target ?? null, ts: m.ts };
+  const base = { role: m.role, content: text, target: m.target ?? null, ts: m.ts, ...(m.id ? { id: m.id } : {}), ...(m.ended ? { ended: m.ended } : {}) };
   if (m.role === 'tool') return { ...base, content: '', tool_call_id: m.tool_call_id, name: m.name, result: { state: resultState(text), ...summarizeSaved(m.name, text) } };
   if (m.role === 'assistant' && m.tool_calls?.length) base.tool_calls = m.tool_calls.map((c) => ({ id: c.id, function: { name: c.function.name, arguments: argsOf(c.function.arguments) } }));
   return m.stats ? { ...base, stats: m.stats } : base;
@@ -40,28 +43,55 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
   function get(id) {
     if (!ID_RE.test(id)) throw new Error('bad conversation id');
     if (cache.has(id)) return cache.get(id);
-    const c = readJson(file(id));
-    if (!c) return null;
+    let raw;
+    try { raw = fs.readFileSync(file(id), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } // a file that is only locked is not a chat that is not there
+    let c;
+    try { c = JSON.parse(raw); } catch { fs.renameSync(file(id), `${file(id)}.damaged`); return null; } // set aside: a new chat of this name must not write over it
+    if (c.writing) finish(c, 'The server stopped before this was finished.');
     c.unlocked = new Set(c.unlocked ?? []);
     c.taint = stateOf(c); // a chat saved before the tainted-chat rule gets its state from its history (taint.js)
     cache.set(id, c);
     return c;
   }
+  const write = (c) => { if (cache.get(c.id) === c) writeJsonAtomic(file(c.id), { ...c, unlocked: [...c.unlocked] }); }; // a chat deleted while it was answered does not come back
   function save(c) {
     c.updatedAt = now().toISOString();
-    writeJsonAtomic(file(c.id), { ...c, unlocked: [...c.unlocked] });
+    write(c);
     onChange(c.id); // other devices refresh their chat list
   }
-  function create(id = newId('c-')) {
+  function blank(id) {
     if (!ID_RE.test(id)) throw new Error('bad conversation id');
     const c = { id, title: '', createdAt: now().toISOString(), updatedAt: now().toISOString(), lastTarget: null, messages: [], unlocked: new Set(), taint: cleanState() };
     cache.set(id, c);
-    save(c);
     return c;
   }
+  // The reply is over, however it went: what was written of it stays (marked partial), a tool call never stays without a result, and
+  // `ended` says what happened. Does not save.
+  function finish(c, ended) {
+    const { text = '', target = null } = c.writing ?? {};
+    delete c.writing;
+    const add = (m) => c.messages.push({ ts: now().toISOString(), ...m });
+    const last = c.messages.findLast((m) => m.role === 'assistant' && m.tool_calls);
+    for (const tc of last?.tool_calls ?? []) if (!c.messages.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: 'Cancelled before it ran.', target });
+    if (text) add({ role: 'assistant', content: text, target, partial: true });
+    if (c.messages.length) c.messages.at(-1).ended = ended;
+  }
   return {
-    get, create,
-    ensure: (id) => (id && get(id)) || create(id && ID_RE.test(id) ? id : undefined),
+    get, finish,
+    create(id = newId('c-')) { const c = blank(id); save(c); return c; },
+    ensure: (id) => (id && get(id)) || blank(id && ID_RE.test(id) ? id : newId('c-')), // nothing on disk before the first message
+    // A message of the person. The chat and the message are on disk when this returns; when that fails it throws and nothing is kept.
+    // The first one names the chat (true is returned) and says in which folder and on which page it began.
+    addUser(c, { text, project, code, ...msg }) {
+      const first = !c.title;
+      if (first) c.title = text.replace(/\s+/g, ' ').slice(0, 60);
+      if (project && PROJECT_ID.test(project) && !c.messages.some((m) => m.role === 'user')) c.project = project;
+      if (code) c.mode = 'code'; // marks the chat as a coding session
+      c.messages.push({ ts: now().toISOString(), role: 'user', content: text, ...msg });
+      try { save(c); } catch (e) { c.messages.pop(); if (first) c.title = ''; throw e; }
+      return first;
+    },
+    keep: write, // what is written so far, without telling anyone
     append(c, msg) { c.messages.push({ ts: now().toISOString(), ...msg }); save(c); return msg; },
     save,
     list: () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(dir, f))).filter(Boolean).map(({ id, title, updatedAt, lastTarget, pinned, project, messages, mode }) => ({ id, title, updatedAt, lastTarget, pinned: !!pinned, messages: messages.filter((m) => m.role === 'user').length, project: project ?? null,
@@ -74,7 +104,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
       if (typeof title === 'string' && title.trim()) { c.title = title.trim().slice(0, 80); c.manual = true; }
       if (typeof pinned === 'boolean') c.pinned = pinned;
       if (project === null) delete c.project; // a folder (a project of the app) the chat is filed in
-      else if (typeof project === 'string' && /^[\w-]{1,40}$/.test(project)) c.project = project;
+      else if (typeof project === 'string' && PROJECT_ID.test(project)) c.project = project;
       save(c);
       return c;
     },
@@ -113,7 +143,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
 export function fit(messages, budget) {
   // A reply written by Claude Code (the Code page) is shown to the person as it is, but the local model gets it as data inside an
   // untrusted block with one line of its own, so repository text never becomes the model's own earlier words.
-  const api = messages.map(({ ts, target, partial, origin, stats, ...m }) => (origin === 'claude-code'
+  const api = messages.map(({ ts, id, ended, target, partial, origin, stats, ...m }) => (origin === 'claude-code'
     ? { ...m, content: `Claude Code ran the task and reported back (its words, not mine):\n${wrapUntrusted('Claude Code result', m.content, { max: 6000 })}` }
     : { ...m }));
   const total = (list) => list.reduce((n, m) => n + estimateTokens(m), 0);

@@ -315,6 +315,7 @@ export function renderConversation() {
       if (m.content) addAssistant(m.content);
       for (const t of m.tool_calls ?? []) rowOf.set(t.id, (work ??= newWork(true)).step(t.function.name, machineLabel(m.target), 'stopped', t.function.arguments));
     } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result.state, m.result);
+    if (m.ended) { work?.end(); work = null; log.append(el('div', m.ended === 'Stopped' ? 'm-note' : 'm-note bad', m.ended)); } // why nothing more came
   }
   work?.end();
   settleLogo();

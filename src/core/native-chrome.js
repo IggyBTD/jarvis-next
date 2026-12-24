@@ -45,7 +45,10 @@ function showTip(el) {
   const under = !!el.closest('.jm-bar') && r.bottom + 4 + t.height <= window.innerHeight; // Jarvis Mode: the caption is above the buttons
   const y = under ? r.bottom + 4 : above >= 8 ? above : r.bottom + 8;
   const z = pageZoom();
-  tip.style.translate = `${Math.round(x / z)}px ${Math.round(y / z)}px`;
+  // in a button's menu the tip goes beside the entry, so it covers none of the others
+  const side = el.closest('#app-menu[data-at]')?.getBoundingClientRect();
+  const beside = side && side.right + 8 + t.width <= window.innerWidth;
+  tip.style.translate = `${Math.round((beside ? side.right + 8 : x) / z)}px ${Math.round((beside ? r.top + (r.height - t.height) / 2 : y) / z)}px`;
 }
 
 function hideTip() {
@@ -144,10 +147,9 @@ function itemsFor(target) {
   return items;
 }
 
-function openMenu(x, y, target) {
-  hideTip();
-  returnFocus = document.activeElement;
-  menu.replaceChildren(...itemsFor(target).map((item) => {
+// `enabled` false greys the entry out; a string does too and says why in a tooltip (that entry keeps the focus, so the keyboard gets there).
+function render(items) {
+  menu.replaceChildren(...items.map((item) => {
     if (item === 'sep') return Object.assign(document.createElement('div'), { className: 'menu-sep', role: 'separator' });
     const [label, action, enabled, tone] = item;
     const b = document.createElement('button');
@@ -155,11 +157,40 @@ function openMenu(x, y, target) {
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
     b.textContent = label;
-    b.disabled = !enabled;
-    b.addEventListener('click', () => { closeMenu(); action(); });
+    if (typeof enabled === 'string') { b.setAttribute('aria-disabled', 'true'); b.setAttribute('aria-description', enabled); b.title = enabled; }
+    else b.disabled = !enabled;
+    b.addEventListener('click', () => { if (typeof enabled === 'string') return; closeMenu(); action(); });
     return b;
   }));
   menu.hidden = false;
+}
+
+let anchor = null; // the button whose menu is open
+// A menu that belongs to a button: it opens above it (below when there is no room), a second press closes it, the button gets the focus back.
+export function openMenuAt(button, items, label) {
+  const again = !menu.hidden && anchor === button;
+  closeMenu();
+  if (again) return;
+  hideTip();
+  anchor = returnFocus = button;
+  button.setAttribute('aria-expanded', 'true');
+  menu.dataset.at = 'button';
+  menu.setAttribute('aria-label', label);
+  render(items);
+  const z = pageZoom();
+  const b = button.getBoundingClientRect();
+  const w = menu.offsetWidth * z, h = menu.offsetHeight * z, gap = 8 * z; // offset sizes: the opening animation does not scale them
+  const x = Math.max(8, Math.min(b.left, window.innerWidth - w - 8));
+  const y = b.top - gap - h >= 8 ? b.top - gap - h : Math.max(8, Math.min(b.bottom + gap, window.innerHeight - h - 8));
+  menu.style.translate = `${Math.round(x / z)}px ${Math.round(y / z)}px`;
+  menu.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+}
+
+function openMenu(x, y, target) {
+  closeMenu();
+  hideTip();
+  returnFocus = document.activeElement;
+  render(itemsFor(target));
   const r = menu.getBoundingClientRect();
   const z = pageZoom();
   menu.style.translate = `${Math.round(Math.min(x, window.innerWidth - r.width - 8) / z)}px ${Math.round(Math.min(y, window.innerHeight - r.height - 8) / z)}px`;
@@ -169,6 +200,10 @@ function openMenu(x, y, target) {
 function closeMenu() {
   if (menu.hidden) return;
   menu.hidden = true;
+  anchor?.setAttribute('aria-expanded', 'false');
+  anchor = null;
+  delete menu.dataset.at;
+  menu.setAttribute('aria-label', 'Actions');
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   returnFocus = null;
 }
@@ -194,7 +229,7 @@ window.addEventListener('message', (e) => {
   openMenu(r.left + Math.min(Math.max(d.x, 0), r.width), r.top + Math.min(Math.max(d.y, 0), r.height), frame);
 });
 
-document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); }, true);
+document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !anchor?.contains(e.target)) closeMenu(); }, true);
 window.addEventListener('blur', closeMenu); // also fires when a click lands inside an artifact frame
 window.addEventListener('resize', closeMenu);
 menu.addEventListener('keydown', (e) => {

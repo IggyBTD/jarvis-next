@@ -63,6 +63,17 @@ export function renameDraft(id = null) {
   put(key, input.value);
 }
 
+// Words that were sent and did not arrive go back where they were typed: before what is in the field now, or, when that chat is not open, into
+// its draft. id null: the chat they were to begin does not exist, so they wait in the new chat. Returns whether they are on screen.
+export function returnDraft(id, text, { code = false } = {}) {
+  const to = id ?? (code ? 'new-code' : 'new-chat');
+  const join = (now) => [text, now].filter(Boolean).join('\n');
+  if (to !== key) { put(to, join(texts.get(to))); return false; }
+  input.value = join(input.value);
+  input.dispatchEvent(new Event('input'));
+  return true;
+}
+
 export function forgetDraft(id) { put(id, ''); forgetQueue(id); }
 
 input.addEventListener('input', () => { if (input.value !== (texts.get(key) ?? '')) put(key, input.value); });

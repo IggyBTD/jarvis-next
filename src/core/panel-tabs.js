@@ -117,35 +117,39 @@ function mountFiles(pane) {
   const tree = el('div', { className: 'pt-scroll ft' });
   const title = el('span', { className: 'pt-title', textContent: 'Files' });
   const view = el('div', { className: 'ft-view', hidden: true });
-  const row = (path, e, depth) => {
-    const b = el('button', { type: 'button', className: 'ft-row', title: path });
+  // root: '' for the project folder, else one of the folders added to it (Add folder under the message box)
+  const from = (root) => (root ? `&root=${encodeURIComponent(root)}` : '');
+  const row = (path, e, depth, root = '') => {
+    const b = el('button', { type: 'button', className: 'ft-row', title: e.full ?? path });
+    b.dataset.path = `${root}|${path}`;
     b.style.setProperty('--d', depth);
     b.innerHTML = `${e.dir ? icon('chevron-right', { size: 14 }) : '<span class="ft-none"></span>'}${icon(e.dir ? 'folder' : 'file', { size: 16 })}`;
     b.append(el('span', { textContent: e.name }));
-    if (!e.dir) { b.addEventListener('click', () => show(path, e.name)); return [b]; }
+    if (!e.dir) { b.addEventListener('click', () => show(path, e.name, root)); return [b]; }
     const kids = el('div', { hidden: true });
     b.setAttribute('aria-expanded', 'false');
     b.addEventListener('click', async () => {
       kids.hidden = !kids.hidden;
       b.setAttribute('aria-expanded', String(!kids.hidden));
-      if (!kids.hidden) await fillDir(kids, path, depth + 1);
+      if (!kids.hidden) await fillDir(kids, path, depth + 1, root);
     });
     return [b, kids];
   };
-  async function fillDir(box, path, depth) {
+  async function fillDir(box, path, depth, root = '') {
     try {
-      const { entries, more } = await ask(`list?path=${encodeURIComponent(path)}`);
-      box.replaceChildren(...entries.flatMap((e) => row(path ? `${path}/${e.name}` : e.name, e, depth)), ...(more ? [note(`and ${num(more)} more`)] : []), ...(entries.length ? [] : [note('Empty folder')]));
+      const { entries, more, also = [] } = await ask(`list?path=${encodeURIComponent(path)}${from(root)}`);
+      box.replaceChildren(...entries.flatMap((e) => row(path ? `${path}/${e.name}` : e.name, e, depth, root)), ...(more ? [note(`and ${num(more)} more`)] : []), ...(entries.length ? [] : [note('Empty folder')]),
+        ...(also.length ? [note('Added folders'), ...also.flatMap((f) => row('', { name: f.split(/[\\/]/).filter(Boolean).pop() ?? f, dir: true, full: f }, 0, f))] : []));
     } catch (e) { box.replaceChildren(note(e.message)); }
   }
-  async function show(path, name) {
+  async function show(path, name, root) {
     const body = el('div', { className: 'pt-scroll' }, note('Reading...'));
-    const back = () => { view.hidden = true; main.hidden = false; tree.querySelector(`[title="${CSS.escape(path)}"]`)?.focus(); };
+    const back = () => { view.hidden = true; main.hidden = false; tree.querySelector(`[data-path="${CSS.escape(`${root}|${path}`)}"]`)?.focus(); };
     view.replaceChildren(el('div', { className: 'pt-bar' }, iconBtn('chevron-left', 'Back to the files', back), el('span', { className: 'pt-title', textContent: name, title: path })), body);
     main.hidden = true; view.hidden = false;
     view.querySelector('button').focus();
     try {
-      const f = await ask(`file?path=${encodeURIComponent(path)}`);
+      const f = await ask(`file?path=${encodeURIComponent(path)}${from(root)}`);
       if (f.binary) { body.replaceChildren(note('This is not a text file.')); return; }
       const code = el('code', { className: 'hljs' });
       const lang = LANG[name.split('.').pop().toLowerCase()];
@@ -161,7 +165,9 @@ function mountFiles(pane) {
   const now = () => `${state.target} ${document.querySelector('#bar-folder')?.title ?? ''}`;
   const show2 = () => { title.textContent = document.querySelector('#bar-folder .val')?.textContent || 'Files'; if (of === now() && tree.childElementCount > 1) return; of = now(); view.hidden = true; main.hidden = false; load(); };
   const off = onLink((e) => { if (['target', 'state'].includes(e?.type) && !pane.hidden) setTimeout(show2, 500); });
-  return { show: show2, dispose: () => off?.() };
+  const fresh = () => { of = null; if (!pane.hidden) show2(); };
+  document.addEventListener('jarvis:project-folders', fresh);
+  return { show: show2, dispose: () => { off?.(); document.removeEventListener('jarvis:project-folders', fresh); } };
 }
 
 // ---- Background tasks: the Overview's own card, lent to this tab while it is in front -------------------------------------------------------

@@ -53,7 +53,7 @@ export function createHealth({ llm, queue, router, machines, contextLength = nul
 const readBytes = (req, max) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > max) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
 const readBody = async (req) => { const b = await readBytes(req, 20_000); try { return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { throw Object.assign(new Error('body must be JSON'), { status: 400 }); } };
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -98,7 +98,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       // model menu and the device list; admin (settings plus the desktop on the PC or the PIN) for the trusted project folder.
       const may = (what, opts = {}) => (devices ? devices.can(verdict.principal, what, { ip, ...opts }) : { ok: true });
       const refused = (r) => json(res, 403, { error: r.reason || 'this device may not do that' }, cors);
-      const settingsRoute = /^\/api\/(audit|project\/|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal';
+      const settingsRoute = /^\/api\/(audit|folders$|project\/|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal';
       const scope = may(settingsRoute ? 'settings' : 'chat');
       if (!scope.ok) return refused(scope);
       if (devices && p.startsWith('/api/devices/') && req.method === 'POST') {
@@ -125,10 +125,13 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         try { return json(res, 200, await models.select(key, { vision: typeof b.vision === 'boolean' ? b.vision : undefined, context: Number.isFinite(b.context) ? b.context : undefined }), cors); } catch (e) { return json(res, e.status === 409 || e.status === 404 ? e.status : 502, { error: e.message }, cors); }
       }
       if (environment && p === '/api/environment' && req.method === 'GET') return json(res, 200, await environment(), cors);
-      if (setProject && p === '/api/project' && req.method === 'POST') { try { const b = await readBody(req); const ok = may('admin', { pin: b.pin }); if (!ok.ok) return refused(ok); return json(res, 200, setProject(b.folder), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      if (setProject && p === '/api/project' && req.method === 'POST') { try { const b = await readBody(req); const ok = may('admin', { pin: b.pin }); if (!ok.ok) return refused(ok); return json(res, 200, setProject(b), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      // the folder chooser (folder names only, project-folder.js): the same right as choosing the folder; a POST, so the PIN is never in an address
+      if (browseFolders && p === '/api/folders' && req.method === 'POST') { try { const b = await readBody(req); const ok = may('admin', { pin: b.pin }); if (!ok.ok) return refused(ok); return json(res, 200, browseFolders(b.path), cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      if (reveal && p === '/api/project/reveal' && req.method === 'POST') { try { return json(res, 200, await reveal(), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } }
       // the panel's Changes and Files tabs: the project folder, read only
       const proj = project && req.method === 'GET' && p.match(/^\/api\/project\/(changes|diff|list|file)$/);
-      if (proj) { try { return json(res, 200, await project[proj[1]](url.searchParams.get('path') ?? ''), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } }
+      if (proj) { try { return json(res, 200, await project[proj[1]](url.searchParams.get('path') ?? '', url.searchParams.get('root')), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } }
       if (req.method === 'GET' && p === '/api/audit') return json(res, 200, { entries: audit.tail(Math.min(200, Number(url.searchParams.get('n')) || 50)), verify: url.searchParams.get('verify') === '1' ? audit.verify() : undefined }, cors);
       if (osint && p === '/api/osint/aircraft' && req.method === 'GET') { const q = url.searchParams; return json(res, 200, await osint.aircraft({ force: q.get('force') === '1', since: q.get('since') ?? 0, mine: q.get('watch') !== '0' }), cors); }
       if (osint && p === '/api/osint/watch' && req.method === 'GET') return json(res, 200, osint.watch(), cors);

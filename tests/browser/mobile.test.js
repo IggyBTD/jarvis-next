@@ -510,6 +510,24 @@ test('unsent text stays with its chat over New chat, a chat switch and a reload,
   assert.equal(await draftCount(), 1, 'an emptied field leaves nothing behind');
 });
 
+test('a message iOS cut off on its way comes back to the field, and a chat begun in a project is filed by its first message', async () => {
+  await newChatButton();
+  const id = await page.evaluate(() => localStorage.getItem('jarvis.phone.conv'));
+  // the socket looks open and is not: what is sent goes nowhere
+  await page.evaluate(() => { const real = WebSocket.prototype.send; WebSocket.prototype.send = function send(d) { if (String(d).includes('chat.send')) { window.__dead = this; return; } real.call(this, d); }; window.__heal = () => { WebSocket.prototype.send = real; window.__dead.close(); }; });
+  await typeAndSend('cut off on the way');
+  assert.equal(await page.inputValue('#m-input'), '');
+  await page.evaluate(() => window.__heal());
+  await waitFor(async () => (await page.inputValue('#m-input')) === 'cut off on the way', { timeout: 10000 });
+  assert.equal(rig.conversations.get(id), null, 'nothing was made on the PC');
+  await waitFor(async () => (await page.locator('.m-msg.user').count()) === 0);
+  await page.evaluate(async (c) => { (await import('/src/mobile/link.js')).sendChat('filed from the phone', { project: c }); }, 'proj-phone');
+  await waitFor(() => rig.conversations.get(id)?.project === 'proj-phone');
+  await waitFor(async () => !rig.orchestrator.isBusy(id));
+  await page.fill('#m-input', '');
+  await newChatButton();
+});
+
 test('deleting a chat takes a second tap, and the button goes back on a tap elsewhere or after a few seconds', async () => {
   rig.model.script({ content: 'Sure.' });
   await typeAndSend('second chat');

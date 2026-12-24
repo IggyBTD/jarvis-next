@@ -5,12 +5,14 @@
 // iOS suspends a page's sockets when the app goes to the background, so the link reconnects the moment the app is visible again, and a reply
 // that was still being written comes back in the first `state` message (`conversation.streaming`).
 import { DEFAULT_EFFORT, EFFORTS } from '../../shared/effort.js';
+import { createOutbox } from '../core/outbox.js';
 
 const KEY = 'jarvis.phone';
 const CONV_KEY = 'jarvis.phone.conv';
 const EFFORT_KEY = 'jarvis.phone.effort';
 const NEW_KEY = 'jarvis.phone.new'; // the id of the new chat nothing has been sent in yet: New chat goes back to it, and to its draft
 const DRAFTS_KEY = 'jarvis.phone.drafts';
+const outbox = createOutbox('jarvis.phone.outbox'); // iOS cuts a socket without a word: a message is kept until the server has it on disk
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: lasts until the app closes */ } },
@@ -31,7 +33,7 @@ export async function pair(code, name = 'iPhone') {
   store.set(KEY, JSON.stringify({ token }));
   return { ok: true };
 }
-export function forget() { store.del(KEY); store.del(CONV_KEY); store.del(NEW_KEY); store.del(DRAFTS_KEY); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
+export function forget() { store.del(KEY); store.del(CONV_KEY); store.del(NEW_KEY); store.del(DRAFTS_KEY); store.del('jarvis.phone.outbox'); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
 
 const newId = () => `p-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
 const firstId = () => { const id = newId(); store.set(CONV_KEY, id); store.set(NEW_KEY, id); return id; }; // saved at once, so a reload opens the same chat
@@ -103,6 +105,7 @@ let ws = null;
 let timer = 0;
 let attempts = 0;
 let wanted = false;
+let fresh = false; // a new connection whose first `state` has not come yet
 
 export function connect() {
   if (!token) { setStatus('off'); return; }
@@ -119,6 +122,7 @@ export function connect() {
     opened = Date.now();
     attempts = 0;
     state.attempts = 0;
+    fresh = true;
     socket.send(JSON.stringify({ type: 'hello', convId, clientId: `phone-${Math.random().toString(36).slice(2, 8)}`, version: '1' }));
   };
   socket.onmessage = (ev) => { if (typeof ev.data === 'string') { try { handle(JSON.parse(ev.data)); } catch (e) { console.warn('[jarvis] bad message', e); } } };
@@ -149,7 +153,9 @@ function handle(m) {
       setStatus('online');
       emit({ type: 'state' });
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
+      if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: () => {}, lost: (message, known) => giveBack(message, known, 'It did not reach the PC.') }); }
       return;
+    case 'chat.saved': outbox.take(m.id); return;
     case 'mode': state.permissionMode = m.mode; emit({ type: 'mode' }); return;
     case 'target.changed': state.target = m.to; emit({ type: 'target' }); return;
     case 'target.rejected': state.target = m.target; emit({ type: 'target', rejected: true, reason: m.reason }); return;
@@ -160,7 +166,15 @@ function handle(m) {
     case 'agent.status': state.agentTasks = [...state.agentTasks.filter((t) => t.taskId !== m.taskId), m]; emit({ type: 'agent.status', task: m }); return;
     case 'agent.step': emit(m); return;
     case 'chat.title': if (m.convId === convId) { state.conv.title = m.title; emit({ type: 'title', title: m.title }); } return;
-    case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'chat.error': case 'tool.call': case 'tool.result': case 'chat.note':
+    case 'chat.error':
+      if (m.unsent && m.id) { // refused: nothing of it is saved there
+        const message = outbox.mine(m.id) && outbox.take(m.id);
+        if (message) loadMessages(m.convId).catch(() => null).then((saved) => giveBack(message, !!saved?.length, m.reason));
+        return;
+      }
+      if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
+      return;
+    case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'tool.call': case 'tool.result': case 'chat.note':
       if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
       return;
     case 'error': emit({ type: 'server-error', reason: m.reason }); return;
@@ -169,9 +183,21 @@ function handle(m) {
 }
 
 // ---- what you do ------------------------------------------------------------------------------------------------------------------
-export function sendChat(text, { code = false } = {}) {
+// A chat's saved messages, null when there is no such chat; throws when the PC cannot say.
+const loadMessages = (id) => getChat(id).then((c) => c.messages, (e) => { if (/HTTP 404/.test(e.message)) return null; throw e; });
+// The words go back into the draft of their chat; one that was to begin a chat becomes the unsent new chat again.
+function giveBack({ convId: id, text }, known, reason) {
+  if (!known && id !== convId) { id = store.get(NEW_KEY) || id; }
+  if (!known) store.set(NEW_KEY, id);
+  setDraft(id, [text, getDraft(id)].filter(Boolean).join('\n'));
+  emit({ type: 'unsent', here: id === convId, reason });
+  if (id === convId) hello(id); // the conversation without it, as the PC has it
+}
+export function sendChat(text, { code = false, project = null } = {}) { // project: the folder a new chat begins in
   if (!isOnline()) return { ok: false, reason: state.status === 'connecting' ? 'Still connecting.' : 'Not connected to the PC. Nothing was sent.' };
-  send({ type: 'chat.send', convId, text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}) });
+  const id = outbox.hold({ convId, text });
+  outbox.sent(id);
+  if (!send({ type: 'chat.send', id, convId, ...(project ? { project } : {}), text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}) })) { outbox.take(id); return { ok: false, reason: 'Not connected to the PC. Nothing was sent.' }; }
   if (store.get(NEW_KEY) === convId) store.del(NEW_KEY);
   return { ok: true };
 }
@@ -196,12 +222,13 @@ export function newChat() {
   state.conv = { id: convId, title: '', messages: [], streaming: null };
   emit({ type: 'conversation' });
 }
+const hello = (id) => send({ type: 'hello', convId: id, clientId: `phone-${Math.random().toString(36).slice(2, 8)}`, version: '1' });
 // Opens a saved chat: the server's next snapshot (a `hello` with this id) carries its recent messages and any reply still being written.
 export function openChat(id) {
   convId = id;
   store.set(CONV_KEY, id);
   state.conv = { id, title: '', messages: [], streaming: null };
-  send({ type: 'hello', convId: id, clientId: `phone-${Math.random().toString(36).slice(2, 8)}`, version: '1' });
+  hello(id);
   emit({ type: 'conversation' });
 }
 export const listChats = async () => (await api('/conversations')).conversations ?? [];

@@ -51,6 +51,16 @@ test('only the api layer and the voice matcher may name target-state.set; the ro
   }
 });
 
+test('a spoken reply gets the spoken rules at the end of the system prompt; the text before them stays the same', async () => {
+  const r = await makeRig();
+  try {
+    for (const voiceMode of [false, true]) { r.model.script({ content: 'ok' }); await r.orchestrator.runTurn({ convId: 'v', text: 'hello', voiceMode }); }
+    const [written, spoken] = r.model.requests.slice(-2).map((q) => q.body.messages[0].content);
+    assert.ok(!written.includes('spoken aloud, to someone'));
+    assert.equal(spoken, `${written}\n\n${r.cfg.prompts.spoken}`);
+  } finally { await r.close(); }
+});
+
 test('prompts: per-OS text, live facts, no hardcoded machine facts, switch notice, unreachable agent', async () => {
   const r = await makeRig();
   try {

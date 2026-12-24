@@ -14,7 +14,7 @@ const msg = (props, required = []) => ({ type: 'object', properties: { type: str
 export const CLIENT_MESSAGES = {
   hello: msg({ clientId: str(80), version: optStr(40), convId: str(64) }, ['clientId']),
   ping: msg({}),
-  'chat.send': msg({ convId: str(64), text: { type: 'string', minLength: 1, maxLength: MAX_CHAT_TEXT }, effort: { enum: EFFORTS }, think: { type: 'boolean' }, code: { type: 'boolean' }, speak: { type: 'boolean' }, images: { type: 'array', items: str(64), maxItems: 8 } }, ['text']), // images: names from POST /api/conversations/<id>/images
+  'chat.send': msg({ convId: str(64), text: { type: 'string', minLength: 1, maxLength: MAX_CHAT_TEXT }, effort: { enum: EFFORTS }, think: { type: 'boolean' }, code: { type: 'boolean' }, speak: { type: 'boolean' }, project: { type: 'string', pattern: '^[\\w-]{1,40}$' }, images: { type: 'array', items: str(64), maxItems: 8 } }, ['text']), // images: names from POST /api/conversations/<id>/images; id comes back in chat.saved, or in a chat.error with `unsent`; project: the folder a new chat begins in
   'chat.abort': msg({ convId: str(64) }, ['convId']),
   'mode.set': msg({ mode: { enum: MODES }, pin: optStr(64) }, ['mode']), // pin: the owner's PIN for Bypass from a device that is not the desktop (never logged)
   'backend.set': msg({ backend: { enum: ['local', 'claude'] } }, ['backend']),
@@ -51,7 +51,7 @@ export function parseClientMessage(raw) {
 
 // Server -> client types that every client receives from the bus. Anything not listed here stays inside the server.
 export const BROADCAST = new Set([
-  'chat.delta', 'chat.reasoning', 'chat.phase', 'chat.done', 'chat.error', 'chat.title', 'chat.state', 'tool.call', 'tool.result', 'agent.step',
+  'chat.delta', 'chat.reasoning', 'chat.phase', 'chat.done', 'chat.error', 'chat.title', 'chat.state', 'chat.saved', 'tool.call', 'tool.result', 'agent.step',
   'gate.request', 'gate.resolved', 'gate.queued', 'target.changed', 'telemetry', 'agent.status',
   'digest.ready', 'digest.error', 'health', 'reminder.fire', 'auth.banner', 'chat.note', 'mode', 'backend', 'memory.added', 'memory.removed', 'security.alert', 'conversations.changed', 'projects.changed',
 ]);

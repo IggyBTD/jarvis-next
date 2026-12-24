@@ -1,0 +1,33 @@
+// JARVIS's own box for "are you sure?" and for a new name, in place of the browser's grey ones: a title, one sentence, Cancel and
+// an action named after what it does. Enter and Esc work (the dialog's own), and the focus goes back to where it was.
+import '../ui/ask.css';
+
+/** -> null when cancelled; else the trimmed name (when `value` was given) or true */
+export function ask({ title, text, action, value, danger = false }) {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const dialog = el('dialog', { id: 'ask-dialog' });
+  const form = el('form', { method: 'dialog' });
+  const field = value === undefined ? null : el('input', { type: 'text', className: 'av-input', value, maxLength: 80, spellcheck: false, autocomplete: 'off', ariaLabel: 'Name' });
+  const cancel = el('button', { type: 'button', className: 'av-btn', textContent: 'Cancel' });
+  const ok = el('button', { type: 'submit', className: `av-btn ${danger ? 'danger' : 'primary'}`, textContent: action });
+  const foot = el('div', { className: 'ask-foot' });
+  foot.append(cancel, ok);
+  form.append(el('h2', { id: 'ask-title', textContent: title }), el('p', { id: 'ask-text', textContent: text }), ...(field ? [field] : []), foot);
+  dialog.append(form);
+  dialog.setAttribute('aria-labelledby', 'ask-title');
+  dialog.setAttribute('aria-describedby', 'ask-text');
+  return new Promise((done) => {
+    let answer = null;
+    form.addEventListener('submit', (e) => {
+      const name = field?.value.trim();
+      if (field && !name) { e.preventDefault(); field.focus(); return; }
+      answer = field ? name : true;
+    });
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('keydown', (e) => e.stopPropagation()); // Esc closes the box, not the reply or panel behind it
+    dialog.addEventListener('close', () => { dialog.remove(); done(answer); });
+    document.body.append(dialog);
+    dialog.showModal();
+    if (field) { field.focus(); field.select(); } else (danger ? cancel : ok).focus();
+  });
+}
