@@ -1006,6 +1006,8 @@ version = "0.1.0"
 dependencies = [
  "tao",
  "tauri-winres",
+ "webview2-com",
+ "windows-core",
  "wry",
 ]
 

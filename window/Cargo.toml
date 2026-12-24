@@ -7,6 +7,10 @@ edition = "2021"
 tao = "0.38"
 wry = "0.58"
 
+[dev-dependencies]
+webview2-com = "0.39" # examples/browser_trial.rs
+windows-core = "0.62"
+
 [build-dependencies]
 tauri-winres = "0.3"
 
