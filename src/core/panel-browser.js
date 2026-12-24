@@ -2,10 +2,13 @@
 // end). It has the person's pages and JARVIS's side by side; both can be watched and used. The picture comes as a stream of frames drawn on a
 // canvas; the mouse, the keys, choices, questions and files go back. What Chrome would open as a window of its own (a choice list, a question,
 // the menu of the right button) is drawn here. The classic design has its simpler view on the Intel page (browser-view.js).
+// In JARVIS's own window on this PC there is no picture: the tabs are real browser views of the window (panel-web.js), shared by the person and
+// JARVIS. The strip, the bar and the notices are the same; what they do goes to the window, and the person can lend JARVIS a tab there.
 import { pageZoom } from './zoom.js';
 import { icon } from '../icons/index.js';
 import { serverFetch, serverMode, state as link, onLink, isOnline } from './server-link.js';
 import { el } from './panel-ui.js';
+import { hasTabs, tell, follow } from './panel-web.js';
 
 const post = async (body) => { const r = await serverFetch('/browser/do', { method: 'POST', body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? 'The browser did not answer.'); return j; };
 const toast = (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } }));
@@ -32,10 +35,11 @@ export function mount(pane) {
 function create() {
   const strip = el('div', { className: 'bw-tabs', role: 'tablist' });
   const address = el('input', { type: 'text', className: 'bw-url', placeholder: 'Search or type an address', autocomplete: 'off', spellcheck: false, ariaLabel: 'Address' });
-  const act = (body) => post(body).then((r) => { if (r.status === 'refused') say(r.reason); return r; }).catch((e) => say(e.message));
+  let real = false; // the window's own tabs, not a picture
+  const act = (body) => (real ? inWindow(body) : post(body)).then((r) => { if (r.status === 'refused') say(r.reason); return r; }).catch((e) => say(e.message));
   const back = btn('chevron-left', 'Back', () => act({ type: 'back' })), forward = btn('chevron-right', 'Forward', () => act({ type: 'forward' })), reload = btn('refresh', 'Reload', () => act(shownTab()?.loading ? { type: 'tab', do: 'stop', tab: now.shown } : { type: 'reload' }));
   const hand = el('button', { type: 'button', className: 'av-btn bw-hand', textContent: 'Give to JARVIS', title: 'Opens this address in a tab of JARVIS, without your login' });
-  hand.addEventListener('click', () => act({ type: 'tab', do: 'hand', tab: now.shown }));
+  hand.addEventListener('click', () => act({ type: hand.dataset.do === 'stop' ? 'stop' : 'tab', do: hand.dataset.do, tab: now.shown }));
   const bar = el('form', { className: 'bw-bar' }, back, forward, reload, address, hand);
   const notice = el('div', { className: 'bw-notice', role: 'status', hidden: true });
   const canvas = el('canvas', { className: 'bw-canvas', tabIndex: 0 });
@@ -58,6 +62,9 @@ function create() {
   // ---- the stream ------------------------------------------------------------------------------------------------------------------------
   async function start(p) {
     pane = p;
+    if (box.parentNode !== p) p.append(box);
+    if (real !== hasTabs()) { stop(); real = hasTabs(); now = { tabs: [], shown: null, width: 1000, height: 700 }; canvas.dataset.on = ''; box.toggleAttribute('data-real', real); }
+    if (real) { startReal(); return; }
     if (on) { size(); canvas.focus({ preventScroll: true }); return; }
     if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
     on = true;
@@ -84,7 +91,7 @@ function create() {
       if (!mine.signal.aborted) throw new Error('The picture of the browser stopped.');
     } catch (e) { if (!mine.signal.aborted) { blank(e.message, true); } } finally { if (ctl === mine) { on = false; reader = null; } }
   }
-  function stop() { on = false; ctl?.abort(); ctl = null; release(); }
+  function stop() { if (real) { on = false; view?.stop(); return; } on = false; ctl?.abort(); ctl = null; release(); }
   function record(type, bytes) {
     if (type !== 1) { draw(bytes, type); return; }
     const m = JSON.parse(new TextDecoder().decode(bytes));
@@ -96,6 +103,42 @@ function create() {
     if (m.type === 'files') { pick.multiple = m.many; pick.value = ''; pick.click(); }
     if (m.type === 'note' && m.download) toast({ started: `Downloading ${m.download}`, done: `${m.download} is in Downloads on the ${link.machines[link.target]?.label ?? 'computer'}`, failed: `${m.download} could not be downloaded` }[m.state]);
   }
+  // ---- the window's own tabs ---------------------------------------------------------------------------------------------------------------
+  let view = null, busyUntil = 0, into = false; // into: the keys go to the page as soon as it is there
+  const page = () => { const x = shownTab(); return !!x && x.url !== 'about:blank' && !x.fresh; };
+  async function startReal() {
+    if (!view) {
+      view = follow({ stage, canvas, wants: () => real && on && page() });
+      window.addEventListener('jarvis:web', ({ detail: m }) => { if (real) fromWindow(m); });
+    }
+    if (!on) { on = true; tell('hello'); view.start(); } else view.look();
+    if (now.ready) { if (page()) tell('in'); return; }
+    if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
+    const r = await post({ type: 'window' }).catch((e) => ({ reason: e.message })); // wakes the helper, whose proxy every page goes through
+    if (r.window) paint(); else if (real && on && !now.ready) blank(r.reason ?? 'The browser helper of this computer does not know this window yet. Restart JARVIS\'s helper.', true);
+  }
+  function fromWindow(m) {
+    if (m.type === 'state') {
+      if (now.shown !== m.shown) canvas.dataset.on = '';
+      now = { ...now, ...m, error: null }; if (page()) wanted = '';
+      paint();
+      if (into && page()) { into = false; tell('in'); }
+    }
+    if (m.type === 'say') { if (m.working) { busyUntil = Date.now() + 4000; setTimeout(paint, 4100); } now = { ...now, working: m.working, paused: m.paused, front: m.front, ...(m.helper === false ? { ready: false } : {}) }; paint(); if (m.helper === false && on) setTimeout(() => { if (on && real && !now.ready) startReal(); }, 3000); }
+    if (m.type === 'refused') { wanted = ''; paint(); say(m.reason ? `This address was not opened: ${m.reason}.`.replace(/\.\.$/, '.') : 'This address was not opened.'); }
+    if (m.type === 'note') { if (m.download) toast({ started: `Downloading ${m.download}`, done: `${m.download} is in Downloads`, failed: `${m.download} could not be downloaded` }[m.state]); else say(m.text); }
+    if (m.type === 'focus') stage.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // a press in the page closes an open menu, as a press beside it does
+    if (m.type === 'key') { if (m.key === 'close') act({ type: 'tab', do: 'close', tab: now.shown }); else { tell('focus'); if (m.key === 'new') act({ type: 'tab', do: 'new' }); address.focus(); } }
+  }
+  // What the picture's side asks the helper for, asked of the window
+  async function inWindow(b) {
+    if (b.type === 'navigate') { into = true; tell('go', { url: b.url, ...(now.shown ? { tab: now.shown } : {}) }); }
+    else if (['resume', 'stop'].includes(b.type)) return post({ type: b.type });
+    else if (b.type === 'tab') { if (['lend', 'take', 'close', 'show', 'stop', 'new'].includes(b.do)) tell(b.do, b.tab ? { tab: b.tab } : {}); if (b.do === 'show') tell('in'); if (b.do === 'close' || b.do === 'new') say(''); }
+    else tell(b.type, { tab: now.shown });
+    return { status: 'ok' };
+  }
+
   let drawing = 0, drawn = 0, ratio = 1; // ratio: screen pixels per CSS pixel of the app, the device's times the app's own zoom
   async function draw(bytes) {
     const mine = ++drawing, tab = now.shown;
@@ -119,11 +162,12 @@ function create() {
     strip.replaceChildren(...now.tabs.map((t) => {
       const b = el('div', { className: 'bw-tab' });
       b.dataset.side = t.side;
+      if (t.lent) b.dataset.lent = '';
       b.setAttribute('aria-selected', String(t.id === now.shown));
       const name = t.title || (t.url === 'about:blank' ? 'New tab' : t.url.replace(/^https?:\/\/(www\.)?/, ''));
-      const l = el('button', { type: 'button', className: 'bw-label', role: 'tab', title: `${name}${t.side === 'jarvis' ? ' (JARVIS)' : ''}` }, ...(t.side === 'jarvis' ? [el('span', { className: 'bw-who', textContent: 'JARVIS' })] : []), el('span', { className: 'bw-name', textContent: name }));
+      const l = el('button', { type: 'button', className: 'bw-label', role: 'tab', title: `${name}${t.side === 'jarvis' ? ' (JARVIS)' : t.lent ? ' (yours, JARVIS may use it)' : ''}` }, ...(t.icon ? [el('img', { className: 'bw-ico', src: t.icon, alt: '' })] : []), ...(t.side === 'jarvis' || t.lent ? [el('span', { className: 'bw-who', textContent: t.lent ? 'Lent' : 'JARVIS' })] : []), el('span', { className: 'bw-name', textContent: name }));
       l.setAttribute('aria-selected', String(t.id === now.shown));
-      if (t.loading || (t.side === 'jarvis' && t.front && now.working)) b.dataset.busy = '';
+      if (t.loading || (t.side === 'jarvis' && t.front && now.working) || (real && now.working && now.front === t.id)) b.dataset.busy = '';
       l.addEventListener('click', () => act({ type: 'tab', do: 'show', tab: t.id }));
       b.addEventListener('auxclick', (e) => { if (e.button === 1) act({ type: 'tab', do: 'close', tab: t.id }); });
       const c = btn('close', `Close ${name}`, () => act({ type: 'tab', do: 'close', tab: t.id }), 't-x');
@@ -134,18 +178,24 @@ function create() {
     const loading = !!x?.loading || !!wanted;
     if (loading !== line.hasAttribute('data-on')) { line.toggleAttribute('data-on', loading); const name = loading ? 'Stop' : 'Reload'; reload.innerHTML = icon(loading ? 'close' : 'refresh', { size: 16 }); reload.title = name; reload.setAttribute('aria-label', name); }
     back.disabled = !x || now.back === false; forward.disabled = !x || now.forward === false; reload.disabled = !x;
-    hand.hidden = !x || x.side !== 'you' || !/^https?:/.test(x.url);
+    const his = real && x && now.front === x.id && Date.now() < busyUntil && !now.paused; // he is at work in this tab
+    const [does, words, more] = !real ? ['hand', 'Give to JARVIS', 'Opens this address in a tab of JARVIS, without your login'] : x?.lent ? ['take', 'Take back', 'JARVIS may use this tab. Take it back, and he stops at once'] : x?.side === 'jarvis' ? ['stop', 'Stop JARVIS', 'He stops here until you let him go on'] : ['lend', 'Lend to JARVIS', 'Lets JARVIS use this tab, with your login. He asks before he does anything in it, and only on this site'];
+    if (hand.dataset.do !== does) { hand.dataset.do = does; hand.textContent = words; hand.title = more; }
+    hand.hidden = !x || !/^https?:/.test(x.url) || x.home || (x.side !== 'you' && !(does === 'stop' && his));
     stage.dataset.side = x?.side ?? '';
     const blankTab = !wanted && (!x || (x.url === 'about:blank' && !x.loading));
     empty.hidden = !blankTab && !now.error;
-    const waiting = (loading || !!wanted) && !blankTab && !canvas.dataset.on; // nothing of the page has come yet
+    const waiting = real ? !blankTab && !page() : (loading || !!wanted) && !blankTab && !canvas.dataset.on; // nothing of the page has come yet
     if (waiting) empty.hidden = false;
     canvas.hidden = blankTab || !!now.error;
+    view?.look();
     empty.toggleAttribute('data-cover', waiting);
     if (now.error) empty.replaceChildren(el('h3', { textContent: 'This page did not open' }), el('p', { textContent: WHY[now.error] ?? `The browser says: ${now.error.replace(/^ERR_/, '').replaceAll('_', ' ').toLowerCase()}.` }));
     else if (waiting) empty.replaceChildren(el('p', { textContent: `Opening ${wanted || (x?.url ?? '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}` }));
-    else if (blankTab) empty.replaceChildren(el('h3', { textContent: x?.side === 'jarvis' ? 'JARVIS has nothing open' : 'Where to?' }), el('p', { textContent: x?.side === 'jarvis' ? 'Ask in the chat, and watch it work here.' : 'Type an address above, or words to search for. You stay signed in on the sites you use. JARVIS works in tabs of its own and cannot see yours.' }));
-    if (now.paused && x?.side === 'jarvis') { notice.replaceChildren(el('span', { textContent: 'JARVIS stopped at a check for robots. Solve it here, then let it go on.' }), (() => { const b = el('button', { type: 'button', className: 'av-btn', textContent: 'Go on' }); b.addEventListener('click', () => act({ type: 'resume' }).then((r) => { if (r?.status === 'captcha') toast('The check is still showing.'); })); return b; })()); notice.hidden = false; } else if (now.paused) say('JARVIS needs you in its tab: a check for robots.'); else if (notice.dataset.paused) say('');
+    else if (blankTab) empty.replaceChildren(el('h3', { textContent: x?.side === 'jarvis' ? 'JARVIS has nothing open' : 'Where to?' }), el('p', { textContent: x?.side === 'jarvis' ? 'Ask in the chat, and watch it work here.' : real ? 'Type an address above, or words to search for. You stay signed in on the sites you use. JARVIS works in tabs of his own and sees none of yours, unless you lend him one.' : 'Type an address above, or words to search for. You stay signed in on the sites you use. JARVIS works in tabs of its own and cannot see yours.' + (now.window ? ' Just now those are in the JARVIS window on the computer.' : '') }));
+    const why = { person: 'You took over here, so JARVIS stopped.', stop: 'You stopped JARVIS here.' }[now.paused]; // else a check for robots
+    const front = real ? now.front === x?.id : x?.side === 'jarvis';
+    if (now.paused && (front || why)) { notice.replaceChildren(el('span', { textContent: why ?? 'JARVIS stopped at a check for robots. Solve it here, then let him go on.' }), (() => { const b = el('button', { type: 'button', className: 'av-btn', textContent: 'Let him go on' }); b.addEventListener('click', () => act({ type: 'resume' }).then((r) => { if (r?.status === 'captcha') toast('The check is still showing.'); })); return b; })()); notice.hidden = false; } else if (now.paused) say('JARVIS needs you in his tab: a check for robots.'); else if (notice.hasAttribute('data-paused')) say('');
     notice.toggleAttribute('data-paused', !!now.paused);
     question();
   }
@@ -214,6 +264,7 @@ function create() {
     try { wanted = new URL(url).host.replace(/^www\./, ''); } catch { wanted = 'the page'; }
     if (!shownTab() || shownTab().url === 'about:blank') canvas.dataset.on = '';
     now.error = null; paint(); // the answer comes when the page does; that something is happening shows at once
+    if (real) { await act({ type: 'navigate', url }); return; }
     try { await open(typed, url); } finally { wanted = ''; paint(); }
   }
   async function open(typed, url) {
@@ -221,7 +272,7 @@ function create() {
     // an old site without https: tried the plain way once, when only a name was typed
     if (r?.status === 'error' && /CONNECTION|SSL|TUNNEL/.test(r.reason ?? '') && !/^https?:/i.test(typed.trim()) && url.startsWith('https://') && !url.startsWith('https://duckduckgo.com/?q=')) await act({ type: 'navigate', url: url.replace('https:', 'http:') });
   }
-  bar.addEventListener('submit', (e) => { e.preventDefault(); if (address.value.trim()) { go(address.value); canvas.focus(); } });
+  bar.addEventListener('submit', (e) => { e.preventDefault(); if (address.value.trim()) { go(address.value); if (real) address.blur(); else canvas.focus(); } });
   address.addEventListener('focus', () => address.select());
   address.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); bar.requestSubmit(); } if (e.key === 'Escape') { address.value = shownTab()?.url ?? ''; canvas.focus(); } });
 

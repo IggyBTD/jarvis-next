@@ -1,9 +1,9 @@
 // The browser and the rules around it: what a chat that only read web pages may do, and which page the model is shown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markTainted, isTainted, isWebOnly, askWhenTainted } from '../../server/core/taint.js';
+import { markTainted, isTainted, isWebOnly, askWhenTainted, taintOf } from '../../server/core/taint.js';
 import { onlyLastPages } from '../../server/core/orchestrator.js';
-import { render } from '../../server/core/browser-tools.js';
+import { render, registerBrowserTools } from '../../server/core/browser-tools.js';
 
 test('only web pages: known as such until anything else comes in, and never again after that', () => {
   const web = markTainted(null, 'browser_navigate result', 'now');
@@ -36,4 +36,16 @@ test('the request keeps the newest version of the last three pages; the chat kee
 test('a page is given as lines, everything else as JSON', () => {
   assert.equal(render({ status: 'ok', page: 'a\nb' }), '{"status":"ok"}\n\na\nb');
   assert.equal(render({ tabs: [] }), '{"tabs":[]}');
+});
+
+test('a tab the person lent: what is read there ends "only web pages", and a press there asks in every mode', async () => {
+  assert.equal(isWebOnly(markTainted(markTainted(null, 'browser_navigate result'), taintOf('browser_read', { ok: true, private: true }))), false);
+  assert.equal(isWebOnly(markTainted(null, taintOf('browser_read', { ok: false, private: true }))), false);
+  assert.equal(isWebOnly(markTainted(null, taintOf('browser_read', { ok: true }))), true);
+  const tools = new Map(); registerBrowserTools({ register: (d) => tools.set(d.name, d) });
+  const calls = [], asked = [];
+  const ctx = (yes) => ({ runsUnasked: () => true, caps: { browser: async (_m, p) => { calls.push(p); return { status: 200, json: p === '/confirm' ? { status: 'ok', url: 'u', yours: true } : { status: 'needs_approval', id: 'i', kind: 'yours', element: 'Press "Plain"', url: 'https://a.example/', reason: 'r', yours: true, screenshot: 'x' } }; } }, escalate: async (q) => { asked.push(q); return { approved: yes, decision: yes ? 'approve' : 'deny' }; } });
+  const no = await tools.get('browser_click').handler({ text: 'Plain' }, ctx(false)); assert.equal(no.yours, true); assert.match(no.error, /did not approve/); assert.deepEqual(calls, ['/click']);
+  const ok = await tools.get('browser_click').handler({ text: 'Plain' }, ctx(true)); assert.equal(ok.yours, true); assert.equal(calls.at(-1), '/confirm');
+  assert.deepEqual([asked[0].tier, asked[0].action, asked.length], ['T3', 'browser_yours', 2]); assert.match(asked[0].summary, /your own tab.*Press "Plain"/);
 });

@@ -2,6 +2,9 @@
 // sides, each with its own profile (cookies, storage, tabs): "model", JARVIS's, driven by the browser_* tools, and "view", the person's.
 // The panel shows either side live (view_stream) and passes the person's mouse and keys on (view_input), in JARVIS's tab too: that is how a
 // person signs in for JARVIS or solves a CAPTCHA. A site the person signs in to in a tab of their own is never driven by the model (F4-3).
+// While the JARVIS window is open on this computer the model's side is not that Chrome but the window's own tabs (window-link.js): real browser
+// views the person sees and shares. There the person can also lend one of their tabs. In a lent tab, where they may be signed in, everything but
+// looking asks, whatever the mode, no address is opened, and what is read counts as private (yours: true in every answer).
 // The rules are enforced here (guard.js). For both: every request and WebSocket is checked, private networks are blocked (the person may open
 // one by typing its address), DNS is pinned. For the model: password and payment fields are never typed into; what would submit, pay, send
 // or delete, a file going out and accepting a page's question need a single-use confirmation bound to the element and the address; typing
@@ -16,6 +19,7 @@ import { chromium } from 'playwright';
 import { checkUrl, isSubmitLike, isSensitiveField, botCheck, isCheckFrame } from './guard.js';
 import { createPinProxy } from './pin-proxy.js';
 import { createView } from './view.js';
+import { createWindowLink } from './window-link.js';
 import { outline } from './outline.js';
 import { createSiteIcons } from './site-icon.js';
 import { safeEqual, isMain } from '../../shared/util.js';
@@ -27,11 +31,13 @@ async function firstChannel(start) { let last; for (const channel of CHANNELS())
 
 // profiles: the folder that keeps both profiles between runs (logins last); without it (tests) both sides are private windows of one browser.
 // workspace: where the model's downloads go and the only place it may upload from. downloads: where the person's go.
-export function createBrowserService({ policy, headed = false, allowLoopback = false, resolve, profiles = null, workspace = null, downloads = path.join(os.homedir(), 'Downloads'), now = Date.now }) {
+// windowFile: where an open JARVIS window says how to reach its tabs.
+export function createBrowserService({ policy, headed = false, allowLoopback = false, resolve, profiles = null, workspace = null, downloads = path.join(os.homedir(), 'Downloads'), windowFile = null, now = Date.now }) {
   let browser = null;
-  const side = (name) => ({ name, context: null, starting: null, tabs: [], current: null, pin: null });
+  const side = (name) => ({ name, context: null, starting: null, tabs: [], current: null, pin: null, win: false });
   const sides = { model: side('model'), view: side('view') };
-  let paused = false; // the model's side only
+  let paused = false; // the model's side only: 'check' (for robots), 'person' (they took the tab in hand) or 'stop' (they said so). The last two only the person ends
+  let working = 0, seen = null; // seen: the tab whose outline the model has, the only one its refs mean anything in
   const checks = new Map(); // host -> { x, doc, at, n }: where a bot check stopped the model, so that it does not knock on that door again and again
   let nextTab = 1;
   const typedSites = new Set();
@@ -52,7 +58,37 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   const mine = (url, from) => personal.has(place(url)) && (personal.has(place(from)) || /^about:/.test(from ?? 'about:'));
   const topOf = (page) => { try { return page?.url() || 'about:blank'; } catch { return 'about:blank'; } };
 
+  // ---- the tabs of the JARVIS window. Its two proxies: the web, and addresses of the person's own network, which only the views that show those use
+  let pins = null;
+  const rules = { allowLoopback, sites: { allow: policy.allowDomains, deny: policy.denyDomains }, ...(resolve ? { resolve } : {}) };
+  const win = windowFile ? createWindowLink({
+    file: windowFile,
+    async proxies({ login, ...ports }) {
+      if (pins && pins.login !== login.password) { await Promise.all([pins.web.close(), pins.home.close()]); pins = null; } // another window
+      return (pins ??= { login: login.password, web: await createPinProxy({ ...rules, login, port: ports.web }), home: await createPinProxy({ ...rules, login, port: ports.home, allow: (host, port) => personal.has(`${host}:${port}`) }) });
+    },
+    // what the person typed in the address bar: as view_navigate has it (W-04)
+    async typed(url) { const v = await checkUrl(url, opts); if (v.ok) return { as: 'web' }; if (!/private|local/.test(v.reason)) return { as: 'no', reason: v.reason }; personal.add(place(url)); return { as: 'home' }; },
+    on(name, v) {
+      const s = sides.model, x = s.tabs.find((n) => n.tab === v?.tab);
+      if (name === 'page') { useWindow(); adopt(s, v.page, { tab: v.tab, lent: v.lent }); }
+      if (name === 'gone' && x) x.why = v.why;
+      if (name === 'person' && working && x) halt('person');
+      if (name === 'answered' && x) x.dialog = null; // the person answered the page's question in the view
+      if (name === 'download' && x) x.download = { name: v.name, from: String(v.from).slice(0, 300), save: async () => keep(v.name, (f) => fs.promises.copyFile(v.file, f).then(() => fs.promises.rm(v.file, { force: true }))) };
+      if (name === 'down' && s.win) { Object.assign(s, { context: null, tabs: [], current: null, pin: null, win: false }); if (paused !== 'stop') paused = false; for (const w of waiting) w(); } // a stop holds, whatever drives his tabs
+      tell();
+    },
+  }) : null;
+  const waiting = new Set(); // what ends a wait at once: the person said stop, or the window is gone
+  const tell = () => win?.say({ working: working > 0, paused: paused || null, front: sides.model.current?.tab ?? null });
+  function halt(why) { paused = why; win?.halt(why === 'person' || why === 'stop'); for (const w of waiting) w(); view.changed(); }
+  function goOn() { paused = false; win?.halt(false); view.changed(); }
+  // from the hidden Chrome to the window
+  function useWindow() { const s = sides.model; if (s.win) return; const old = { context: s.context, pin: s.pin }; Object.assign(s, { context: win.context, pin: pins.web, win: true, tabs: [], current: null }); (async () => { await old.context?.close().catch(() => {}); await old.pin?.close(); })(); }
+
   async function open(s) {
+    if (s.name === 'model' && await win?.up()) { useWindow(); return; }
     // DNS is pinned (F4-3): every context goes through a proxy of its own, so the browser never resolves a name; the proxy resolves it once,
     // refuses private answers and connects to the address it checked (pin-proxy.js)
     s.pin ??= await createPinProxy({ allowLoopback, sites: { allow: policy.allowDomains, deny: policy.denyDomains }, ...(resolve ? { resolve } : {}), ...(s.name === 'view' ? { allow: (host, port) => personal.has(`${host}:${port}`) } : {}) });
@@ -104,10 +140,11 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     await c.routeWebSocket(/.*/, async (ws) => { const u = ws.url().replace(/^ws/i, 'http'); if (await allowed(u) || (s.name === 'view' && personal.has(place(u)) && s.tabs.some((x) => personal.has(place(topOf(x.page)))))) ws.connectToServer(); else ws.close(); });
   }
   // A page of either side becomes a tab: opened by us, by a link, or by the page itself. One that a page opened comes to the front of its side.
-  function adopt(s, page) {
+  // here: the tab of the JARVIS window it is ({ tab, lent }), if it is one.
+  function adopt(s, page, here = {}) {
     const had = s.tabs.find((x) => x.page === page);
     if (had) return had;
-    const x = { id: `p${nextTab++}`, side: s.name, page, title: '', loading: false, going: false, dialog: null, download: null, error: null, waiters: new Set() };
+    const x = { id: `p${nextTab++}`, side: s.name, page, title: '', loading: false, going: false, dialog: null, download: null, error: null, waiters: new Set(), ...here };
     const at = s.tabs.indexOf(s.current);
     s.tabs.splice(at < 0 ? s.tabs.length : at + 1, 0, x);
     const from = s.current;
@@ -119,8 +156,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     if (s.name === 'model') page.on('response', (r) => { try { if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) { const h = r.headers(); x.doc = { status: r.status(), check: h['cf-mitigated'] === 'challenge' || ['challenge', 'captcha'].includes(h['x-amzn-waf-action']) }; } } catch { /* the page is closing */ } });
     page.on('load', () => { x.loading = false; title(); });
     page.on('dialog', (d) => question(x, d));
-    page.on('filechooser', (c) => { if (view.watches(x)) view.chooser(x, c); });
-    page.on('download', (d) => downloaded(x, d));
+    if (!x.tab) { page.on('filechooser', (c) => { if (view.watches(x)) view.chooser(x, c); }); page.on('download', (d) => downloaded(x, d)); } // the window does both itself
     view.opened(x, from);
     return x;
   }
@@ -136,28 +172,30 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   }
   const ensure = async (name = 'model') => (await tab(name)).page;
   const viewState = () => { const p = sides.view.current?.page; return { running: !!p && !p.isClosed(), url: p && !p.isClosed() ? p.url() : null }; };
-  async function closeSide(name) { const s = sides[name], c = s.context; s.context = null; s.tabs = []; s.current = null; await c?.close().catch(() => {}); await s.pin?.close(); s.pin = null; view.changed(); }
+  async function closeSide(name) { const s = sides[name], c = s.context; if (s.win) { for (const x of [...s.tabs]) await win.close(x.tab); return; } s.context = null; s.tabs = []; s.current = null; await c?.close().catch(() => {}); await s.pin?.close(); s.pin = null; view.changed(); }
 
   // A question the page asks (alert, confirm, prompt, leave page?). The person answers it in the panel when they are looking at that tab. For
   // the model an alert is just read; a confirm or prompt waits for browser_dialog, where saying yes needs the person's approval.
   function question(x, d) {
     const q = { type: d.type(), message: d.message().slice(0, 1000), value: d.defaultValue(), answer: async (yes, text) => { if (x.dialog !== q) return; x.dialog = null; view.changed(); await (yes ? d.accept(q.type === 'prompt' ? String(text ?? '') : undefined) : d.dismiss()).catch(() => {}); } };
     x.dialog = q;
+    if (x.tab && !working) return; // the person's own doing, in a tab of the window: they see it there and answer it there
     if (x.side === 'model' ? ['alert', 'beforeunload'].includes(q.type) : !view.watches(x)) { if (x.side === 'model') x.said = q.message; q.answer(x.side === 'model'); return; }
     view.changed();
     for (const w of x.waiters) w();
   }
   const freeName = (dir, name) => { const safe = path.basename(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '_').slice(0, 150) || 'download'; const e = path.extname(safe), b = safe.slice(0, safe.length - e.length); for (let i = 0; ; i++) { const f = path.join(dir, i ? `${b} (${i})${e}` : safe); if (!fs.existsSync(f)) return f; } };
+  const keep = async (name, put) => { const dir = path.join(workspace, 'downloads'); fs.mkdirSync(dir, { recursive: true }); const f = freeName(dir, name); await put(f); return f; };
   // The person's downloads go to their Downloads folder, as in any browser. The model's wait for browser_save_download, which asks.
   async function downloaded(x, d) {
     const name = d.suggestedFilename();
-    if (x.side === 'model') { x.download = { name, from: d.url().slice(0, 300), save: async () => { const dir = path.join(workspace, 'downloads'); fs.mkdirSync(dir, { recursive: true }); const f = freeName(dir, name); await d.saveAs(f); return f; } }; return; }
+    if (x.side === 'model') { x.download = { name, from: d.url().slice(0, 300), save: () => keep(name, (f) => d.saveAs(f)) }; return; }
     try { fs.mkdirSync(downloads, { recursive: true }); const f = freeName(downloads, name); view.say({ download: name, state: 'started' }); await d.saveAs(f); view.say({ download: path.basename(f), state: 'done' }); } catch { view.say({ download: name, state: 'failed' }); }
   }
 
-  const view = createView({ sides, tab, now });
+  const view = createView({ sides, tab, now, tell });
   const siteOf = createSiteIcons({ allowed, pin: () => sides.model.pin }); // JARVIS's side only: the person's sites are nobody's business
-  const shot = async (p) => (await p.screenshot({ type: 'jpeg', quality: 60, scale: 'css' })).toString('base64');
+  const shot = async (p) => { const x = sides.model.tabs.find((n) => n.page === p); return x?.tab ? win.shot(x.tab) : (await p.screenshot({ type: 'jpeg', quality: 60, scale: 'css' })).toString('base64'); };
 
   async function describe(loc) {
     return loc.first().evaluate((el) => { const form = (n) => { const f = n.closest('form'); return { get: !!f && f.method === 'get' && !f.querySelector('input[type=password], input[autocomplete^=cc-]') }; }; return {
@@ -169,6 +207,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   // ref: from the page's outline (outline.js); it means that element of that page and nothing after a new outline. A text is looked for as a
   // button, link or field by that name first, then anywhere.
   const locate = async (p, { ref, selector, text }) => {
+    if (ref && seen !== p) throw new Error('another tab is in front now: read it first, the marks are of the other page');
     if (ref) return p.locator(`aria-ref=${ref}`);
     if (selector) return p.locator(selector);
     for (const role of ['button', 'link', 'tab', 'menuitem', 'option', 'checkbox', 'radio']) { const l = p.getByRole(role, { name: String(text) }); if (await l.count()) return l; }
@@ -178,7 +217,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
 
   async function challenge(p, kind, element, reason, action, { picture = true } = {}) {
     const id = crypto.randomBytes(12).toString('hex');
-    const c = { id, kind, element, url: p.url(), expires: now() + 120_000, action };
+    const c = { id, kind, element, page: p, url: p.url(), expires: now() + 120_000, action };
     challenges.set(id, c);
     return { status: 'needs_approval', id, kind, element, url: c.url, reason, ...(picture ? { screenshot: await shot(p) } : {}) };
   }
@@ -198,11 +237,11 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     x.box = k === 'box';
     const host = place(p.url());
     if (!k || k === 'box' || (k === 'passing' && name === 'view')) { if (name === 'model') checks.delete(host); return null; }
-    if (name === 'model') { const had = checks.get(host); checks.set(host, { x, doc: x.doc, at: now(), n: had && now() - had.at < 600_000 ? had.n + (had.doc !== x.doc) : 1 }); paused = true; view.changed(); }
+    if (name === 'model') { const had = checks.get(host); checks.set(host, { x, doc: x.doc, at: now(), n: had && now() - had.at < 600_000 ? had.n + (had.doc !== x.doc) : 1 }); paused = 'check'; view.changed(); }
     return { status: 'captcha', message: STOP };
   };
   const settle = async (p) => { await p.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {}); await p.waitForLoadState('networkidle', { timeout: 1200 }).catch(() => {}); }; // a page that fills itself in gets a moment
-  const outlineOf = async (p, o) => outline(await p.ariaSnapshot({ mode: 'ai', timeout: 8000 }).catch(() => ''), o);
+  const outlineOf = async (p, o) => { seen = p; return outline(await p.ariaSnapshot({ mode: 'ai', timeout: 8000 }).catch(() => ''), o); };
   // What the model gets after anything it did: where it is, what happened, and the page as it is now
   async function done(p, name = 'model') {
     const stop = await captcha(p, name);
@@ -210,6 +249,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     const base = { status: 'ok', url: p.url(), title: await p.title().catch(() => '') };
     if (name !== 'model') return base;
     const x = sides.model.tabs.find((n) => n.page === p), extra = {};
+    if (x?.lent) extra.tab = 'This is a tab of the user, lent to you. You may be signed in as them: everything but looking asks them first.';
     if (x?.said) { extra.pageSaid = x.said; x.said = null; }
     if (x?.box) extra.check = 'This page has a bot check to tick. Only the user can do that, in the Browser tab.';
     if (x?.doc?.status >= 400) extra.answered = `${x.doc.status}: the site did not give the page. Do not try it again and again, use another source.`;
@@ -225,18 +265,26 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     const main = (q) => { try { return q.isNavigationRequest() && q.frame() === p.mainFrame(); } catch { return false; } };
     const started = (q) => { if (main(q)) going = true; }, ended = (q) => { if (main(q)) going = false; }, arrived = (f) => { if (f === p.mainFrame()) going = false; };
     p.on('request', started); p.on('requestfailed', ended); p.on('framenavigated', arrived);
-    let wake; const asked = new Promise((k) => { wake = k; x.waiters.add(k); });
+    let wake; const asked = new Promise((k) => { wake = k; x.waiters.add(k); waiting.add(k); });
     try {
       const work = (async () => { await fn(p); const until = now() + 10_000; do { await new Promise((k) => setTimeout(k, 120)); } while (going && now() < until); await settle(p); })();
       work.catch(() => {});
       await Promise.race([work, asked]);
+      if (paused === 'person' || paused === 'stop') return { status: 'stopped', message: HALT[paused] };
+      if (x.tab && !sides.model.win) return { status: 'error', reason: 'the JARVIS window was closed, and this tab with it. Open the page again if it is still needed' };
+      if (p.isClosed() && x.lent) return { status: 'error', reason: GONE[x.why] ?? GONE.taken };
       if (x.dialog) return { status: 'ok', question: x.dialog.message, kind: x.dialog.type, note: 'The page waits for an answer: browser_dialog.' };
       const now_ = sides.model.current ?? before; // a link that opened a new tab: go on there
       if (now_ !== x) await settle(now_.page);
       return await done(now_.page);
-    } finally { x.waiters.delete(wake); p.off('request', started); p.off('requestfailed', ended); p.off('framenavigated', arrived); }
+    } finally { x.waiters.delete(wake); waiting.delete(wake); p.off('request', started); p.off('requestfailed', ended); p.off('framenavigated', arrived); }
   }
-  const point = async (p, loc) => { const b = await loc.first().boundingBox().catch(() => null); if (b) view.mark(p, b.x + b.width / 2, b.y + b.height / 2); }; // shown to whoever is watching
+  const HALT = { person: 'The user has taken this tab in hand. Stop using the browser and say so in one sentence; they let you go on with the button in the Browser tab.', stop: 'The user stopped you in the browser. Do not go on there. Say so in one sentence; they let you go on with the button in the Browser tab.' };
+  const GONE = { left: 'the tab went to another site, so it is only the user\'s again. They have to lend it once more for that site', taken: 'the user took the tab back', back: 'the tab was given back to the user', closed: 'the tab was closed' };
+  const LENT = 'this is your own tab, where you may be signed in';
+  // Does it, or in a lent tab asks first: there everything but looking does, whatever the mode
+  const go = (x, what, act) => (x.lent ? challenge(x.page, 'yours', what, LENT, act) : act());
+  const point = async (p, loc) => { const at = sides.model.tabs.find((x) => x.page === p)?.tab; const b = await loc.first().boundingBox().catch(() => null); if (!b) return; const x = b.x + b.width / 2, y = b.y + b.height / 2; if (at) await win.mark(at, x, y); else view.mark(p, x, y); }; // shown to whoever is watching
   // Whether pressing this only looks something up: a form that puts its fields in the address (a search), with nothing on it that says otherwise
   const DOES = policy.submitPatterns.filter((w) => !['submit', 'enviar', 'envoyer', 'send'].includes(w));
   const lookup = (d) => d.get && !isSubmitLike({ tag: 'button', type: '', text: d.text, role: 'button', patterns: DOES });
@@ -251,12 +299,17 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       if (c && now() - c.at < 600_000) {
         const waits = !c.x.page.isClosed() && place(c.x.page.url()) === place(url);
         if (waits ? await look(c.x) : c.n > 1) return { status: 'captcha', message: STOP };
-        if (waits) { checks.delete(place(url)); paused = false; } // the person has solved it
+        if (waits) { checks.delete(place(url)); goOn(); } // the person has solved it
       }
-      const x = await tab('model', { fresh: paused }); // another source: the check stays open in its tab for the person
-      if (paused) { paused = false; view.changed(); }
-      const go = () => run(x, (p) => p.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' }));
-      return v.ask ? challenge(x.page, 'navigate', url.slice(0, 200), v.ask, go) : go();
+      const s = sides.model;
+      if (!paused && s.context && !s.win && await win?.up()) useWindow(); // the window was opened meanwhile
+      // never in a lent tab: a tab of his own, without the person's logins
+      const own = s.current?.lent && s.tabs.findLast((t) => !t.lent && !t.page.isClosed());
+      if (own && !paused) s.current = own;
+      const x = await tab('model', { fresh: !!paused || !!s.current?.lent }); // another source: the check stays open in its tab for the person
+      if (paused) goOn();
+      const open_ = () => run(x, (p) => p.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' }));
+      return v.ask ? challenge(x.page, 'navigate', url.slice(0, 200), v.ask, open_) : open_();
     },
     async click(args) {
       const x = await tab('model'), p = x.page;
@@ -266,7 +319,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       if (isCheckFrame(d.src) || isCheckFrame(d.frame)) return { status: 'refused', reason: 'a bot check is never clicked by JARVIS: ask the user to do it in the Browser tab' };
       const act = () => run(x, async () => { await loc.first().scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {}); await point(p, loc); await loc.first().click({ timeout: 10_000, button: args.button === 'right' ? 'right' : 'left', clickCount: args.double ? 2 : 1 }); });
       if (isSubmitLike({ ...d, patterns: policy.submitPatterns }) && !lookup(d)) return challenge(p, 'submit', label(d), 'this would submit, pay, send, delete or confirm', act);
-      return act();
+      return go(x, `Press ${label(d)}`, act);
     },
     async type({ ref, selector, text }) {
       const x = await tab('model'), p = x.page;
@@ -278,13 +331,14 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       if (!['input', 'textarea'].includes(d.tag) && !(await loc.first().evaluate((el) => el.isContentEditable))) return { status: 'refused', reason: 'that element does not take text' };
       const site = new URL(p.url()).host;
       const act = async () => { typedSites.add(site); const r = await run(x, async () => { await point(p, loc); await loc.first().fill(text, { timeout: 10_000 }); await loc.first().focus().catch(() => {}); }); return { ...r, typedInto: label(d) }; };
+      if (x.lent) return go(x, `Type "${text.slice(0, 200)}" into ${label(d)}`, act);
       return typedSites.has(site) ? act() : challenge(p, 'type', label(d), `first time typing on ${site}`, act);
     },
     async select({ ref, selector, option }) {
       const x = await tab('model'), p = x.page, loc = await locate(p, { ref, selector: ref ? null : selector });
       if (!(await loc.count())) return { status: 'error', reason: 'no such element' };
       if (await loc.first().evaluate((el) => el.tagName) !== 'SELECT') return { status: 'error', reason: 'that is not a list: click it, then click the choice' };
-      return run(x, async () => { await point(p, loc); await loc.first().selectOption({ label: String(option) }, { timeout: 3000 }).catch(() => loc.first().selectOption(String(option), { timeout: 3000 })); });
+      return go(x, `Choose "${String(option).slice(0, 100)}"`, () => run(x, async () => { await point(p, loc); await loc.first().selectOption({ label: String(option) }, { timeout: 3000 }).catch(() => loc.first().selectOption(String(option), { timeout: 3000 })); }));
     },
     async hover(args) { const x = await tab('model'), loc = await locate(x.page, args); if (!(await loc.count())) return { status: 'error', reason: 'no such element' }; return run(x, async (p) => { await point(p, loc); await loc.first().hover({ timeout: 10_000 }); }); },
     async scroll({ to, ref }) {
@@ -309,10 +363,10 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
           if (isCheckFrame(d.src)) return { status: 'refused', reason: 'a bot check is never answered by JARVIS: ask the user to do it in the Browser tab' };
           const field = ['input', 'textarea'].includes(d.tag) && !['submit', 'button', 'image', 'checkbox', 'radio', 'file'].includes(d.type);
           const box = key === 'Space' ? field : field && !isSensitiveField(d) && (d.get || d.type === 'search' || ['searchbox'].includes(d.role) || SEARCH.test(d.name));
-          if (!box) return challenge(p, 'submit', `${key} on ${label(d)}`, `${key} on a focused control may submit, send or confirm`, act);
+          if (!box || x.lent) return challenge(p, 'submit', `${key} on ${label(d)}`, `${key} on a focused control may submit, send or confirm`, act);
         }
       }
-      return act();
+      return /^Page/.test(key) ? act() : go(x, `Press the ${key} key`, act);
     },
     async read({ find, from } = {}) {
       const p = await ensure();
@@ -321,22 +375,22 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       return { status: 'ok', url: p.url(), title: await p.title().catch(() => ''), ...o };
     },
     async screenshot() { const p = await ensure(); return { status: 'ok', jpeg: await shot(p) }; },
-    async back() { return run(await tab('model'), (p) => p.goBack({ timeout: 10_000 }).catch(() => null)); },
-    async forward() { return run(await tab('model'), (p) => p.goForward({ timeout: 10_000 }).catch(() => null)); },
-    async reload() { return run(await tab('model'), (p) => p.reload({ timeout: 30_000 })); },
+    async back() { const x = await tab('model'); return go(x, 'Go back one page', () => run(x, (p) => p.goBack({ timeout: 10_000 }).catch(() => null))); },
+    async forward() { const x = await tab('model'); return go(x, 'Go forward one page', () => run(x, (p) => p.goForward({ timeout: 10_000 }).catch(() => null))); },
+    async reload() { const x = await tab('model'); return go(x, 'Load the page again', () => run(x, (p) => p.reload({ timeout: 30_000 }))); },
     async tabs({ do: what = 'list', tab: id }) {
       const s = sides.model, x = id && s.tabs.find((n) => n.id === id);
       if (id && !x) return { status: 'error', reason: 'no such tab' };
       if (what === 'new') await tab('model', { fresh: true });
       if (what === 'switch' && x) { s.current = x; view.changed(); }
-      if (what === 'close') await (x ?? s.current)?.page.close().catch(() => {});
-      return { status: 'ok', tabs: s.tabs.map((n) => ({ tab: n.id, title: n.title, url: n.page.url().slice(0, 200), ...(n === s.current ? { front: true } : {}) })) };
+      if (what === 'close') await (x ?? s.current)?.page.close().catch(() => {}); // a lent one only goes back to the person
+      return { status: 'ok', tabs: s.tabs.map((n) => ({ tab: n.id, title: n.title, url: n.page.url().slice(0, 200), ...(n.lent ? { lentByTheUser: true } : {}), ...(n === s.current ? { front: true } : {}) })) };
     },
     async dialog({ accept, text }) {
       const x = sides.model.current, q = x?.dialog;
       if (!q) return { status: 'error', reason: 'the page is not asking anything' };
-      const go = (yes) => run(x, () => q.answer(yes, text));
-      return accept ? challenge(x.page, 'submit', `Yes to: ${q.message.slice(0, 200)}`, 'the page asks for a yes', () => go(true), { picture: false }) : go(false);
+      const answer = (yes) => run(x, () => q.answer(yes, text));
+      return accept ? challenge(x.page, 'submit', `Yes to: ${q.message.slice(0, 200)}`, 'the page asks for a yes', () => answer(true), { picture: false }) : answer(false);
     },
     async upload({ ref, file }) {
       const x = await tab('model'), p = x.page;
@@ -383,7 +437,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       if (what === 'new') { const n = await tab('view', { fresh: true }); view.show(n); } else if (what === 'show' && x) view.show(x);
       else if (what === 'stop' && x) { await view.halt(x); x.loading = false; view.changed(); } else if (what === 'close' && x) await x.page.close().catch(() => {});
       // the person gives this page to JARVIS: its address opens on JARVIS's side, without the person's login
-      else if (what === 'hand' && x) { const url = x.page.url(); const v = await checkUrl(url, opts); if (!v.ok) return { status: 'refused', reason: v.reason }; const n = await tab('model', { fresh: sides.model.tabs.some((t) => t.page.url() !== 'about:blank') }); view.show(n); await n.page.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' }).catch(() => {}); } else return { status: 'error', reason: 'what should happen with the tab?' };
+      else if (what === 'hand' && x) { const url = x.page.url(); const v = await checkUrl(url, opts); if (!v.ok) return { status: 'refused', reason: v.reason }; const n = await tab('model', { fresh: sides.model.tabs.some((t) => t.page.url() !== 'about:blank') }); if (!n.tab) view.show(n); await n.page.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' }).catch(() => {}); } else return { status: 'error', reason: 'what should happen with the tab?' };
       return { status: 'ok' };
     },
     async view_dialog({ accept, text }) { await view.shown()?.dialog?.answer(accept === true, text); return { status: 'ok' }; },
@@ -391,35 +445,42 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     async view_copy({ cut: take } = {}) { return view.copy(take === true); },
     async view_upload({ files }) { return view.upload(files); },
     async view_input({ events }) { return view.input(events); },
-    async view_resume() { paused = false; const x = sides.model.current; const r = x ? await captcha(x.page) : null; view.changed(); return r ?? { status: 'ok' }; },
+    // the JARVIS window asks for its tabs to be made ready, and passes on that the person says stop
+    async view_window() { return { status: 'ok', window: !!await win?.up() }; },
+    async view_stop() { halt('stop'); return { status: 'ok' }; },
+    async view_resume() { goOn(); const x = sides.model.current; const r = x ? await captcha(x.page) : null; view.changed(); return r ?? { status: 'ok' }; },
     async view_state() { return { status: 'ok', ...viewState() }; },
     // the site JARVIS is on and its own icon, for the speech page (site-icon.js)
-    async view_site() { return { status: 'ok', ...siteOf(modelPage()) }; },
+    async view_site() { return { status: 'ok', ...siteOf(sides.model.current?.lent ? null : modelPage()) }; },
     async view_screenshot() { const s = viewState(); return s.running ? { status: 'ok', jpeg: await shot(sides.view.current.page) } : { status: 'error', reason: 'no page open' }; },
     async view_close() { await closeSide('view'); return { status: 'ok' }; },
-    async close() { if (profiles) { for (const x of [...sides.model.tabs].slice(1)) await x.page.close().catch(() => {}); await sides.model.tabs[0]?.page.goto('about:blank').catch(() => {}); } else await closeSide('model'); typedSites.clear(); challenges.clear(); paused = false; return { status: 'ok' }; },
-    async resume() { paused = false; const c = [...checks.values()].at(-1); if (c && !c.x.page.isClosed() && sides.model.tabs.includes(c.x)) sides.model.current = c.x; view.changed(); const p = await ensure(); return done(p); },
+    async close() { if (sides.model.win) await closeSide('model'); else if (profiles) { for (const x of [...sides.model.tabs].slice(1)) await x.page.close().catch(() => {}); await sides.model.tabs[0]?.page.goto('about:blank').catch(() => {}); } else await closeSide('model'); typedSites.clear(); challenges.clear(); goOn(); return { status: 'ok' }; },
+    async resume() { goOn(); const c = [...checks.values()].at(-1); if (c && !c.x.page.isClosed() && sides.model.tabs.includes(c.x)) sides.model.current = c.x; view.changed(); const p = await ensure(); return done(p); },
     // Runs a stored action once, only if it is the same element on the same page and has not expired.
     async confirm({ id }) {
       const c = challenges.get(id);
       challenges.delete(id);
       if (!c || c.expires < now()) return { status: 'refused', reason: 'unknown, used or expired confirmation' };
-      const p = await ensure();
-      if (!['navigate', 'download'].includes(c.kind) && p.url() !== c.url) return { status: 'refused', reason: 'the page changed since the confirmation was asked for' };
+      if (c.page.isClosed()) return { status: 'refused', reason: 'the tab is gone since the confirmation was asked for' };
+      if (!['navigate', 'download'].includes(c.kind) && c.page.url() !== c.url) return { status: 'refused', reason: 'the page changed since the confirmation was asked for' };
       return c.action();
     },
   };
 
   async function handle(name, args) {
+    if ((paused === 'person' || paused === 'stop') && !name.startsWith('view_')) return { status: 'stopped', message: HALT[paused] };
     if (paused && !name.startsWith('view_') && !['navigate', 'resume', 'close', 'read', 'screenshot'].includes(name)) return { status: 'captcha', message: STOP };
     if (!name.startsWith('view_') && !['dialog', 'confirm', 'screenshot'].includes(name) && sides.model.current?.dialog) return { status: 'error', reason: `The page is asking: ${sides.model.current.dialog.message.slice(0, 200)}. Answer it first with browser_dialog.` };
     if (name.startsWith('view_')) return actions[name](args ?? {});
-    view.busy(1);
-    try { return await actions[name](args ?? {}); } finally { view.busy(-1); }
+    const lent = () => sides.model.tabs.some((x) => x.lent);
+    const private_ = lent();
+    working++; view.busy(1);
+    // whatever is said while a lent tab is there may hold something of the person's: the chat is marked as having read private text
+    try { const r = await actions[name](args ?? {}); return private_ || lent() ? { ...r, yours: true } : r; } catch (e) { if (private_ || lent()) e.yours = true; throw e; } finally { working--; view.busy(-1); }
   }
   view.setPaused(() => paused);
   const modelPage = () => (sides.model.current && !sides.model.current.page.isClosed() ? sides.model.current.page : null);
-  return { handle, names: Object.keys(actions), stream: (res) => view.stream(res), state: () => ({ running: !!modelPage(), url: modelPage()?.url() ?? null, paused, view: viewState() }), async stop() { view.stop(); await closeSide('model'); await closeSide('view'); await browser?.close().catch(() => {}); browser = null; } };
+  return { handle, names: Object.keys(actions), stream: (res) => view.stream(res), state: () => ({ running: !!modelPage(), url: modelPage()?.url() ?? null, paused, view: viewState() }), async stop() { win?.stop(); view.stop(); if (!sides.model.win) await closeSide('model'); await pins?.web.close(); await pins?.home.close(); await closeSide('view'); await browser?.close().catch(() => {}); browser = null; } };
 }
 
 export function createBrowserServer({ token, service }) {
@@ -438,7 +499,7 @@ export function createBrowserServer({ token, service }) {
       if (!service.names.includes(name) || (req.method !== 'POST' && !['read', 'screenshot', 'view_state', 'view_site', 'view_screenshot'].includes(name))) return send(404, { error: 'not found' });
       let body = {};
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return send(400, { error: 'body must be JSON' }); }
-      try { send(200, await service.handle(name, body)); } catch (e) { send(200, { status: 'error', reason: String(e.message).slice(0, 300) }); }
+      try { send(200, await service.handle(name, body)); } catch (e) { send(200, { status: 'error', reason: String(e.message).slice(0, 300), ...(e.yours ? { yours: true } : {}) }); }
     });
   });
 }
@@ -449,7 +510,7 @@ if (isMain(import.meta.url)) {
   const policy = loadConfig({ only: ['policy.json'] }).policy.browser;
   const token = process.env.JARVIS_BROWSER_TOKEN;
   if (!token) { console.error('JARVIS_BROWSER_TOKEN is required'); process.exit(1); }
-  const service = createBrowserService({ policy, headed: process.argv.includes('--headed'), profiles: process.env.JARVIS_BROWSER_PROFILES || null, workspace: process.env.JARVIS_BROWSER_WORKSPACE || null });
+  const service = createBrowserService({ policy, headed: process.argv.includes('--headed'), profiles: process.env.JARVIS_BROWSER_PROFILES || null, workspace: process.env.JARVIS_BROWSER_WORKSPACE || null, windowFile: process.env.JARVIS_BROWSER_WINDOW || null });
   const server = createBrowserServer({ token, service });
   server.listen(Number(arg('--port') ?? 4001), '127.0.0.1');
   const stop = async () => { await service.stop(); process.exit(0); };

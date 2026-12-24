@@ -69,6 +69,7 @@ const onList = (host, list) => (Array.isArray(list) ? list : []).some((d) => typ
 export function taintOf(name, result) {
   const r = plain(result) ? result : {};
   if (r.refused === true || r.denied === true || r.queued === true) return null;
+  if (r.private === true) return 'a tab the person lent'; // a page where they may be signed in: no longer "web only"
   if (typeof name === 'string' && CLEAN.has(name)) return null;
   return `${safeName(name)} ${r.ok === false ? 'error' : 'result'}`;
 }

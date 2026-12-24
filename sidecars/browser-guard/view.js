@@ -9,7 +9,7 @@ const clamp = (n, lo, hi, or) => (Number.isFinite(Number(n)) ? Math.min(hi, Math
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
 const BUTTON = ['left', 'middle', 'right'];
 
-export function createView({ sides, tab }) {
+export function createView({ sides, tab, tell = () => {} }) { // tell: says to the JARVIS window what the model is doing
   const subs = new Set();
   let size = { width: 1000, height: 700 }, ratio = 1, near = true; // near: the reader is on this computer, so size does not matter
   let shown = null, cast = null, working = 0, isPaused = () => false;
@@ -29,17 +29,18 @@ export function createView({ sides, tab }) {
   const pack = (type, body) => { const h = Buffer.alloc(5); h[0] = type; h.writeUInt32BE(body.length, 1); return Buffer.concat([h, body]); };
   const write = (type, body) => { const b = pack(type, body); for (const r of subs) if (type !== FRAME || !r.writableNeedDrain) r.write(b); }; // a slow reader misses frames, never the still
   const say = (o) => write(JSON_, Buffer.from(JSON.stringify(o)));
-  const all = () => [...sides.view.tabs, ...sides.model.tabs];
+  const all = () => [...sides.view.tabs, ...sides.model.tabs.filter((x) => !x.tab)]; // tabs of the JARVIS window are seen there, not here: a picture of one would change its size
   const alive = (x) => !!x && !x.page.isClosed() && all().includes(x);
 
   // ---- what the panel knows: the tabs, the one shown, and what that page wants
   function state(extra = {}) {
     const x = shown, v = x?.page.viewportSize() ?? size;
-    return { type: 'state', shown: x?.id ?? null, width: v.width, height: v.height, working: working > 0, paused: isPaused(), error: x?.error ?? null, dialog: x?.dialog ? { type: x.dialog.type, message: x.dialog.message, value: x.dialog.value } : null,
+    return { type: 'state', shown: x?.id ?? null, width: v.width, height: v.height, working: working > 0, paused: isPaused(), window: sides.model.win, error: x?.error ?? null, dialog: x?.dialog ? { type: x.dialog.type, message: x.dialog.message, value: x.dialog.value } : null,
       tabs: all().map((t) => ({ id: t.id, side: t.side === 'view' ? 'you' : 'jarvis', title: t.title, url: t.page.url(), loading: t.loading, front: sides[t.side].current === t })), ...extra };
   }
   let queued = null;
   function changed() {
+    tell();
     if (!subs.size || queued) return;
     queued = setTimeout(async () => {
       queued = null;
@@ -208,7 +209,7 @@ export function createView({ sides, tab }) {
     find: (id) => all().find((x) => x.id === id) ?? null,
     async current(name) { if (subs.size && alive(shown)) return shown; const x = await tab(name); if (subs.size) await show(x); return x; },
     // A new tab is shown when the page in view opened it, or when nothing is in view. JARVIS starting to work never takes the person's page away.
-    opened(x, from) { if (subs.size && (!alive(shown) || shown === from)) show(x); else changed(); },
+    opened(x, from) { if (x.tab) { changed(); return; } if (subs.size && (!alive(shown) || shown === from)) show(x); else changed(); },
     gone(x, next) { if (shown !== x) { changed(); return; } show(next ?? all()[0] ?? null); if (subs.size && !shown) say(state()); },
     halt: async (x) => { await (await session(x)).send('Page.stopLoading').catch(() => {}); },
     busy(n) { working += n; changed(); if (shown?.side === 'model' && alive(shown)) { const x = shown; inTurn(() => rescale(x)).catch(() => {}); } }, // before JARVIS clicks, and after its screenshot put the scale back to 1
@@ -247,7 +248,7 @@ export function createView({ sides, tab }) {
       const beat = setInterval(() => res.write(pack(JSON_, Buffer.from('{"type":"ping"}'))), 15_000);
       const end = () => { clearInterval(beat); if (subs.delete(res) && !subs.size) stopCast(); };
       res.on('close', end); res.on('error', end);
-      await show(alive(shown) ? shown : sides.view.current ?? sides.model.current ?? null);
+      await show([shown, sides.view.current, sides.model.current].find(alive) ?? null);
     },
     stop() { clearTimeout(queued); stopCast(); for (const r of subs) r.end(); subs.clear(); },
   };

@@ -10,9 +10,9 @@ import { hostMatches, isPrivateAddress, lookup } from './guard.js';
 const HOP = ['proxy-authorization', 'proxy-connection', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade'];
 const digest = (s) => crypto.createHash('sha256').update(String(s ?? '')).digest();
 
-export async function createPinProxy({ resolve = lookup, allowLoopback = false, sites = {}, allow = () => false, log = () => {} } = {}) {
-  const username = crypto.randomBytes(8).toString('hex');
-  const password = crypto.randomBytes(16).toString('hex');
+export async function createPinProxy({ resolve = lookup, allowLoopback = false, sites = {}, allow = () => false, port = 0, login = null, log = () => {} } = {}) {
+  const username = login?.username ?? crypto.randomBytes(8).toString('hex');
+  const password = login?.password ?? crypto.randomBytes(16).toString('hex');
   const expected = digest(`Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`);
   const authed = (req) => crypto.timingSafeEqual(digest(req.headers['proxy-authorization']), expected);
   const loop = (a) => allowLoopback && (a.startsWith('127.') || a === '::1');
@@ -84,7 +84,8 @@ export async function createPinProxy({ resolve = lookup, allowLoopback = false, 
     up.once('error', () => client.destroy());
   });
 
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  // port, login: the ones it had before, for a browser that cannot be told new ones; when somebody took the port, any
+  await new Promise((ok, no) => { server.once('error', () => { server.once('error', no); server.listen(0, '127.0.0.1', ok); }); server.listen(port, '127.0.0.1', ok); });
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     username,

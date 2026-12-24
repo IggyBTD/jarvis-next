@@ -1,5 +1,6 @@
 // Spawns the guarded Playwright service on 127.0.0.1 with a random token, restarts it with backoff, and proxies the agent's
-// /browser/* routes to it. The two profiles (the person's and JARVIS's) are kept in data/browser. The token never leaves this process.
+// /browser/* routes to it. The two profiles (the person's and JARVIS's) are kept in data/browser; an open JARVIS window says in
+// data/window-link.json how its tabs are reached (window/src/link.rs). The token never leaves this process.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -22,7 +23,7 @@ export function createBrowserManager({ cfg, workspaceDir = null, port = 4001, en
 
   async function start() {
     stopping = false;
-    child = spawnFn(process.execPath, [script, '--port', String(port)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'], env: cleanEnv(env, { JARVIS_BROWSER_TOKEN: token, UV_THREADPOOL_SIZE: '32', ...(cfg.dataDir ? { JARVIS_BROWSER_PROFILES: path.join(cfg.dataDir, 'browser') } : {}), ...(workspaceDir ? { JARVIS_BROWSER_WORKSPACE: workspaceDir } : {}), ...(env.JARVIS_BROWSER_CHANNEL ? { JARVIS_BROWSER_CHANNEL: env.JARVIS_BROWSER_CHANNEL } : {}), ...extraEnv }, { allowSecret: [/^JARVIS_BROWSER_/] }) });
+    child = spawnFn(process.execPath, [script, '--port', String(port)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'], env: cleanEnv(env, { JARVIS_BROWSER_TOKEN: token, UV_THREADPOOL_SIZE: '32', ...(cfg.dataDir ? { JARVIS_BROWSER_PROFILES: path.join(cfg.dataDir, 'browser'), JARVIS_BROWSER_WINDOW: path.join(cfg.dataDir, 'window-link.json') } : {}), ...(workspaceDir ? { JARVIS_BROWSER_WORKSPACE: workspaceDir } : {}), ...(env.JARVIS_BROWSER_CHANNEL ? { JARVIS_BROWSER_CHANNEL: env.JARVIS_BROWSER_CHANNEL } : {}), ...extraEnv }, { allowSecret: [/^JARVIS_BROWSER_/] }) });
     const me = child;
     me.on('exit', () => {
       if (child !== me) return;
