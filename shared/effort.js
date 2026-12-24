@@ -5,9 +5,10 @@
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 export const DEFAULT_EFFORT = 'medium';
 export const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
+// Levels are the ones Bonsai's maker names: medium is its short one, and it does not support low (docs/overthinking-2026-12-24.md).
 export const THINK_BY_EFFORT = {
   low: { level: 'none', budget: 0 },
-  medium: { level: 'low', budget: 2500 },
+  medium: { level: 'medium', budget: 2500 },
   high: { level: 'medium', budget: 6000 },
   max: { level: 'high', budget: 12000 },
 };

@@ -33,6 +33,7 @@
       "thinkingMethod": "request_field",
       "thinking": { "chat": "effort", "tools": "effort", "digest": false, "agent": "none" },
       "sampling": { "temperature": 0.3, "top_p": 0.95, "top_k": 20, "min_p": 0, "presence_penalty": 0, "repeat_penalty": 1 },
+      "thinkSampling": { "temperature": 1, "top_p": 0.95, "top_k": 20, "min_p": 0, "presence_penalty": 0, "repeat_penalty": 1 },
       "contextLength": 98304,
       "contextChoices": [32768, 65536, 98304, 131072, 163840, 196608],
       "vision": { "textOnly": "ternary-bonsai-2.5-27b-text", "context": { "on": 98304, "off": 131072 } }

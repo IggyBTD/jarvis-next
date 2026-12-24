@@ -215,6 +215,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
       ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
       ...config.sampling, // temperature, top_p, top_k, min_p, presence_penalty, repeat_penalty from models.json; absent = LM Studio's preset
+      ...(plan && plan.level !== 'none' ? profileFor(config.modelId).thinkSampling : {}), // what the model's maker says for a reply it thinks about first
     }, use, plan);
     // What the wait before the first token is: LM Studio loading the model, or reading the prompt.
     await ensureLoaded({ signal, onLoading: (model) => onDelta?.({ phase: 'loading', model }) });
