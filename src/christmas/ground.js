@@ -66,6 +66,7 @@ export function snowGround(scene, host, under, still) {
     if (wide === w && tall === h) return;
     span = b.height * 0.2; // what lies across is measured by the page, so it stays where it is when the message box grows
     w = wide; h = tall; deep = h * 0.76; // the snow: at most two thirds of the room under the box
+    if (!w || !h) return; // nobody sees it (another page, a conversation, the panel over it): nothing to draw, and nothing is drawn
     box.width = Math.round(w * dpr); box.height = Math.round(h * dpr);
     g.scale(dpr, dpr);
     box.style.height = `${(100 * h) / (b.height || 1)}%`; // not px: the page may be zoomed

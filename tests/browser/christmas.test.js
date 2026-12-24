@@ -118,6 +118,9 @@ test('the chat page: it snows on a new chat and on in the conversation, and the 
   assert.notEqual(await beat(), one, 'the lights take turns with every key');
   await say(p, 'user', 'hello'); await say(p, 'assistant', 'Good evening, sir.');
   assert.equal(await p.isVisible('.xm-ground'), false);
+  await p.evaluate(() => document.getElementById('chat-output').replaceChildren());
+  assert.ok((await ground(p)).mean > 2, 'a new chat: the ground is there again');
+  await say(p, 'user', 'hello');
   assert.equal(await p.isVisible('.xm-hook'), false);
   await waitFor(async () => (await flakes(p))[0] === 'running');
   assert.equal(await p.locator('.xm-snow').count(), 1);
@@ -143,12 +146,12 @@ test('snow answers: it lies on the message box, the pointer sweeps it off, a cli
 
 // the ground: how deep the snow is, in px, in the middle and near both sides (it is the only thing there that hides what is behind it),
 // and how much room is left between the message box with its pills and the highest thing drawn, the snow or the canvas it is in
-const ground = (p) => p.evaluate(() => {
+const ground = async (p) => (await p.waitForFunction(() => document.querySelector('.xm-ground')?.getBoundingClientRect().height > 0), p.evaluate(() => {
   const c = document.querySelector('.xm-ground'), r = c.getBoundingClientRect(), k = c.width / r.width, g = c.getContext('2d');
   const deep = [0.06, 0.3, 0.5, 0.7, 0.94].map((u) => { const d = g.getImageData(Math.round(c.width * u), 0, 1, c.height).data; let y = c.height; while (y > 0 && d[(y - 1) * 4 + 3] > 250) y--; return (c.height - y) / k; });
   const box = Math.max(...[document.getElementById('composer-dock'), ...document.querySelectorAll('#chat-stack > .machine')].map((e) => e.getBoundingClientRect().bottom));
   return { deep, mean: deep.reduce((a, b) => a + b) / deep.length, open: r.bottom - Math.max(...deep) - box, room: r.bottom - box, over: r.top - box };
-});
+}));
 const minutes = async (p, n) => { await p.clock.fastForward(n * 60000); await p.waitForTimeout(1500); };
 
 test('the snow on the ground rises with time, has its ceiling and is remembered for the day', async () => {
@@ -165,7 +168,7 @@ test('the snow on the ground rises with time, has its ceiling and is remembered 
   await minutes(p, 12 * 60);
   for (const [width, height] of [[1280, 800], [1440, 900], [2560, 1440], [960, 640]]) {
     await p.setViewportSize({ width, height });
-    if (width < 1100) await p.click('#ws-toggle'); // too narrow for both: the panel makes room for the conversation
+    if (width < 1100) await p.evaluate(() => document.getElementById('ws-toggle').click()); // too narrow for both: the panel makes room for the conversation
     await p.waitForTimeout(900);
     const g = await ground(p);
     assert.ok(g.open >= g.room * 0.3 && g.over >= 0, `${width}x${height}: snow and mountains stay under the message box ${JSON.stringify(g)}`);
