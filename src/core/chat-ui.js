@@ -19,6 +19,7 @@ import { estimateTokens, shouldCompact, trimToolResults, findCut, summaryRequest
 import { workContext, setPlanMode, isPlanMode, getTasks, setTasks, formatTasks, taskSummary } from './work-state.js';
 import { projectInstructionsContext } from './project-instructions.js';
 import { loadSkills, skillsContext, findSkill, skillPrompt, getSkills } from './skills.js';
+import { nameDue, cleanName, isSmallTalk } from '../../shared/chat-name.js';
 import { newSessionId, sessionTitle, saveSession, slimHistory, listSessions, loadSession, deleteSession, patchSession, copySession, toMarkdown, exportSession, textOf as messageText } from './sessions.js';
 import { projectContext } from './projects.js';
 import { currentPage } from './whiteboard-mode.js';
@@ -1080,23 +1081,32 @@ const flushSave = () => { if (saveTimer) saveNow(); }; // before the open chat i
 const announceName = (animate) => document.dispatchEvent(new CustomEvent('jarvis:session-name', { detail: { id: session.id, name: session.name, animate } }));
 const startSession = (keep = {}) => { session = { id: newSessionId(), name: '', created: Date.now(), ...keep }; openDraft(null); announceName(false); };
 
-// The model names the chat itself: it is asked (in the turn's context) to start its reply with a <jarvis-title> tag
-// after the first exchange and again every 10 of the user's messages, only when the old name no longer fits.
-// llm-client.js cuts the tag out of the reply and announces it; nothing of it reaches the conversation.
+// The model names the chat itself (the rules are shared/chat-name.js). With the server it does that on its own
+// (server/core/chat-names.js) and announces the name. In local mode it is asked (in the turn's context) to start its reply with a
+// <jarvis-title> tag once there is a subject and again after the 3rd, 8th and every 10th message; llm-client.js cuts the tag out.
 const userCount = () => history.filter((m) => m.role === 'user' && !m.summary).length;
 function titleNote() {
   if (session.manual) return '';
   const users = userCount(); // this turn's message is already in the history
-  if (!session.named) return '<chat-title>This chat has no name yet. Start your reply with <jarvis-title>a name of 2 to 5 words</jarvis-title> on its own, before any other text. The app removes the tag and the user never sees it. Do not mention it.</chat-title>';
-  if (users - (session.namedAt ?? 0) >= 10) return `<chat-title>The chat is named "${session.name.replaceAll('"', "'")}". Judge whether that still fits what the conversation is about now. Only if it no longer fits, start your reply with <jarvis-title>a new name of 2 to 5 words</jarvis-title> before any other text; otherwise write no tag at all. The app removes the tag and the user never sees it. Do not mention it.</chat-title>`;
-  return '';
+  if (!session.named) return history.filter((m) => m.role === 'user').every((m) => isSmallTalk(messageText(m.content))) ? '' : `<chat-title>This chat has no name yet. Start your reply with <jarvis-title>a name</jarvis-title> on its own, before any other text. ${NAME_RULES}</chat-title>`;
+  if (!nameDue(session.namedAt ?? 0, users)) return '';
+  session.namedAt = users; // asked once, whether it changes the name or not
+  return `<chat-title>The chat is named "${session.name.replaceAll('"', "'")}". Judge whether that still fits what the conversation is about now. Only if it no longer fits, start your reply with <jarvis-title>a new name</jarvis-title> before any other text; otherwise write no tag at all. ${NAME_RULES}</chat-title>`;
 }
+const NAME_RULES = 'A name is 2 to 5 words in the language of the chat, saying what it is about, not what was said, in sentence case with no quotes, full stop or emoji; for mail or a private page only the plain subject. The app removes the tag and the user never sees it. Do not mention it.';
 onEvent((e) => {
-  if (e.type !== 'title' || session.manual || !e.title || e.title.length > 60) return;
+  const name = e.type === 'title' && !session.manual ? cleanName(e.title) : '';
+  if (!name) return;
   session.named = true;
   session.namedAt = userCount();
-  if (e.title !== session.name) { session.name = e.title; announceName(true); }
+  if (name !== session.name) { session.name = name; announceName(true); }
   saveSoon();
+});
+// the server named the open chat (the title of a first message, sent while the reply is drawn, carries no `named`)
+onLink((e) => {
+  if (e.type !== 'title' || !e.named || !serverMode()) return;
+  session.name = e.title;
+  announceName(true);
 });
 const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 let lastListing = [];
@@ -1439,6 +1449,7 @@ registerCommandHost({
     session.manual = true;
     announceName(true);
     saveSoon();
+    if (serverMode()) patchSession(session.id, { name: session.name }).then(changed, (e) => toast(`Could not rename: ${e.message ?? e}`)); // the server keeps it, and leaves a typed name alone
     return `Renamed to "${session.name}".`;
   },
   branch: async (name) => {

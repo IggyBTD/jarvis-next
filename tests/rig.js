@@ -16,7 +16,7 @@ import { createLlmClient } from '../server/core/llm-client.js';
 import { createQueue } from '../server/core/llm-queue.js';
 import { createOrchestrator } from '../server/core/orchestrator.js';
 
-export async function makeRig({ edit = () => {}, clients = 1, enableAll = false } = {}) {
+export async function makeRig({ edit = () => {}, clients = 1, enableAll = false, announce = false } = {}) { // announce: tell of saved chats as server/index.js does
   const pcToken = 'p'.repeat(64);
   const macToken = 'm'.repeat(64);
   const pc = await startFakeAgent({ token: pcToken, machine: 'pc' });
@@ -40,7 +40,7 @@ export async function makeRig({ edit = () => {}, clients = 1, enableAll = false 
   const policy = createPolicy(cfg.policy);
   const router = createToolRouter({ cfg, policy, gate, audit, tokens: (id) => ({ pc: pcToken, mac: macToken })[id] });
   const target = createTargetState({ dataDir: t.dataDir, machines: Object.keys(cfg.machines.machines), bus });
-  const conversations = createConversations({ dir: path.join(t.dataDir, 'conversations') });
+  const conversations = createConversations({ dir: path.join(t.dataDir, 'conversations'), ...(announce ? { onChange: (id) => bus.publish('conversations.changed', { id }) } : {}) });
   const prompts = createPromptBuilder({ prompts: cfg.prompts, machines: cfg.machines.machines, timezone: cfg.schedules.timezone, getInfo: (id) => router.info(id) });
   const llm = createLlmClient({ config: cfg.models, sleepFn: async () => {} });
   const queue = createQueue({ concurrency: 1 });

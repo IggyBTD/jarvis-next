@@ -1,7 +1,8 @@
 // One model, so default concurrency 1. Priority interactive > agent > digest, with aging so a low priority job is
 // not starved forever. run(priority, fn, { signal }) holds a slot for the whole of fn (a streamed reply included) and
 // releases it when fn settles, however it ends. Optionally an interactive job aborts a running lower-priority one.
-export const PRIORITY = { interactive: 0, agent: 1, digest: 2 };
+// `idle` (naming a chat) is different: it never ages, any other job aborts it, and it counts neither as active nor as waiting.
+export const PRIORITY = { interactive: 0, agent: 1, digest: 2, idle: 3 };
 
 export class PreemptedError extends Error { constructor() { super('preempted by an interactive request'); this.name = 'PreemptedError'; } }
 
@@ -9,7 +10,8 @@ export function createQueue({ concurrency = 1, agingMs = 60_000, preempt = false
   const waiting = [];
   const running = new Set();
 
-  const effective = (job) => PRIORITY[job.priority] - Math.floor((now() - job.queuedAt) / agingMs);
+  const effective = (job) => PRIORITY[job.priority] - (job.priority === 'idle' ? 0 : Math.floor((now() - job.queuedAt) / agingMs));
+  const wanted = (jobs) => [...jobs].filter((j) => j.priority !== 'idle').length;
   function next() {
     while (running.size < concurrency && waiting.length) {
       let best = 0;
@@ -51,11 +53,12 @@ export function createQueue({ concurrency = 1, agingMs = 60_000, preempt = false
           const victim = [...running].filter((j) => j.priority !== 'interactive').sort((a, b) => PRIORITY[b.priority] - PRIORITY[a.priority])[0];
           victim?.ctl.abort(new PreemptedError());
         }
+        if (priority !== 'idle') for (const j of running) if (j.priority === 'idle') j.ctl.abort(new PreemptedError());
         next();
       });
     },
-    depth: () => waiting.length,
-    active: () => running.size,
+    depth: () => wanted(waiting),
+    active: () => wanted(running),
     snapshot: () => ({ waiting: waiting.map((j) => j.priority), running: [...running].map((j) => j.priority) }),
   };
 }

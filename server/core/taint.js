@@ -69,7 +69,7 @@ const onList = (host, list) => (Array.isArray(list) ? list : []).some((d) => typ
 export function taintOf(name, result) {
   const r = plain(result) ? result : {};
   if (r.refused === true || r.denied === true || r.queued === true) return null;
-  if (r.private === true) return 'a tab the person lent'; // a page where they may be signed in: no longer "web only"
+  if (r.private === true) return `a tab the person lent${typeof r.lentSite === 'string' ? ` (${r.lentSite})` : ''}`; // a page where they may be signed in: no longer "web only"
   if (typeof name === 'string' && CLEAN.has(name)) return null;
   return `${safeName(name)} ${r.ok === false ? 'error' : 'result'}`;
 }
@@ -113,8 +113,19 @@ export const isTainted = (state) => !valid(state) || state.tainted;
 // web: true while every cause so far was a page of the model's own browser. Anything else that comes in ends that for good.
 const fromWeb = (reason) => typeof reason === 'string' && /^browser_[a-z_]+ (result|error)$/.test(reason);
 export const isWebOnly = (state) => valid(state) && state.tainted && state.web === true;
-export const markTainted = (state, reason, at) => (valid(state) && state.tainted ? (state.web && !fromWeb(reason) ? { ...state, web: false } : state)
-  : { tainted: true, reason: typeof reason === 'string' && reason ? reason.slice(0, 120) : 'unknown', at: typeof at === 'string' ? at : null, ...(fromWeb(reason) ? { web: true } : {}) });
+// lent: the site of the tab the person lent, while nothing private came in from anywhere else. What the chat holds is then that site's own, so words
+// of his may go back to it (a search) without a question. Anything else that comes in ends that for good, a tab lent on another site too.
+const lentSiteOf = (reason) => (typeof reason === 'string' ? /^a tab the person lent \((https?:\/\/[^\s()]+)\)$/.exec(reason)?.[1] ?? null : null);
+export const lentOnly = (state) => (valid(state) && state.tainted && typeof state.lent === 'string' ? state.lent : null);
+export function markTainted(state, reason, at) {
+  const web = fromWeb(reason), site = lentSiteOf(reason);
+  if (!valid(state) || !state.tainted) return { tainted: true, reason: typeof reason === 'string' && reason ? reason.slice(0, 120) : 'unknown', at: typeof at === 'string' ? at : null, ...(web ? { web } : {}), ...(site ? { lent: site } : {}) };
+  if (web || (site && state.lent === site)) return state;
+  if (site && state.web === true) return { ...state, web: false, lent: site };
+  if (state.web !== true && !state.lent) return state;
+  const { lent: _, ...rest } = state;
+  return state.web === true ? { ...rest, web: false } : rest;
+}
 
 // A clean state, for one thing only: the person pressing a control that says they trust this chat again. Never call it from a
 // tool, a turn, a timer or anything the model can reach. Without such a control, a new chat is the only reset.

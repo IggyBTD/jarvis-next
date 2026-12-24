@@ -213,7 +213,7 @@ test('a reply streams in and carries the PC tag', async () => {
   await waitFor(async () => (await page.textContent('#chat-output .chat-line.assistant:last-of-type')).includes('Hello from the server.'));
   assert.match(await page.textContent('#chat-output .chat-line.user .chat-meta'), /PC/);
   assert.match(await page.textContent('#chat-output .chat-line.assistant .chat-meta'), /PC/);
-  assert.match(rig.model.requests.at(-1).body.messages.at(-1).content, /^hello\n\n\[Local time \d\d:\d\d\]$/); // the time rides on the newest message only, so the start of the prompt never changes
+  assert.match(rig.model.requests.at(-1).body.messages.at(-1).content, /^hello\n\n\[It is (morning|afternoon|evening|night)\. [^:]+\]$/); // this note (the time, or for small talk the part of the day) rides on the newest message only, so the start of the prompt never changes
 });
 
 test('a safe tool runs without a dialog and shows as a line in the conversation', async () => {

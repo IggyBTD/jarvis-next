@@ -95,7 +95,7 @@ Every tool call goes `tool-router -> policy -> gate -> audit -> agent`. Nothing 
 | Scheduler | `server/core/scheduler.js` | Daily jobs DST-safe, catch-up window, job timeout keeps its slot, state write failures survive, failed daily jobs retry twice 10 min apart |
 | Reminders and timers | `reminders.js`, `time-tools.js` | Server side, persisted, missed ones queued for the next client |
 | Voice | `server/voice/*`, `app/src/voice/*`, `shared/voice-frames.js` | OpenAI-compatible STT/TTS clients, energy VAD, silence turn detector, state machine with epoch cancel, binary frames `0x01` mic and `0x02` TTS, push to talk default, EN/ES/FR target-switch matcher with spoken confirmation |
-| Tool exposure | `tool-select.js` | At most 15 registry tools chosen by category keywords (EN/ES/FR, plurals included), `list_action_categories` unlocks per conversation |
+| Tool exposure | `tool-select.js` | A base of at most 15 registry tools, then whole categories added by keywords (EN/ES/FR) and kept for the chat, at most 40 (decision L-08), `list_action_categories` unlocks per conversation |
 | User scripts | `config/scripts.json`, `script-tools.js`, `agent/registry/scripts.js` | One `run_user_script` tool, tier per entry, SHA-256 pinned |
 | Ops | `scripts/doctor.js`, `install.js` (+ `.ps1`/`.sh`), `backup-data.js`, `restore-data.js`, `shared/*` | Pure-data install plans (Task Scheduler XML, LaunchAgent plist), backup with verified audit copy and retention (always keeps the newest), restore only known names |
 

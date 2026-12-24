@@ -3,9 +3,11 @@
 // of any one tool, whatever its arguments (F5-1: an injected loop that varies its arguments stops there). The target is bound when the turn starts and
 // stays for the whole turn. The user can abort at any time; the conversation never keeps a tool call without a result.
 import { fit, estimateTokens, NO_VISION } from './conversations.js';
-import { effortNote, DEFAULT_EFFORT } from '../../shared/effort.js';
+import { effortNote, thinkFor, DEFAULT_EFFORT } from '../../shared/effort.js';
+import { thinkNeed, messageKind, languageOf } from '../../shared/think-need.js';
 import { summarizeResult } from '../../shared/steps.js';
-import { isTainted, markTainted, stateOf, taintOf, isWebOnly } from './taint.js';
+import { isTainted, markTainted, stateOf, taintOf, isWebOnly, lentOnly } from './taint.js';
+import { lentNote } from './browser-tools.js';
 
 // The same tool with the same arguments three times in one message is a loop, not progress.
 const key = (c) => `${c.name}\u0000${JSON.stringify(c.args)}`;
@@ -90,8 +92,14 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         if (first) emit('chat.title', { title: conv.title });
       }
 
-      const built = await prompts.build(target, { now: now() });
+      const [built, lent] = await Promise.all([prompts.build(target, { now: now() }), source === 'agent' ? null : lentNote(router, target)]);
+      if (lent) { conv.unlocked.add('browser'); conv.taint = markTainted(stateOf(conv), lent.why, now().toISOString()); } // a tab of the person's is his to use: he knows of it, has the tools, and has read its title
       const system = voiceMode ? `${built}\n\n${prompts.spoken}` : built;
+      // whether this message needs a think, from its own words (a finished background task is no message: a short one)
+      const asked = conv.messages.filter((m) => m.role === 'user').slice(-2);
+      const need = resume ? 'short' : thinkNeed(text, { attached: !!images?.length, previous: asked.length > 1 ? asked[0].content : '' });
+      const about = { kind: need === 'full' ? 'fact' : messageKind(text), lang: need === 'none' ? languageOf(text) : '' }; // for the note that goes with it (prompt-builder.js)
+      let failed = false; // a tool of the last step did not work
       let calls = 0;
       let turnChars = 0;
       let malformed = 0;
@@ -110,20 +118,20 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
 
       for (let iteration = 1; ; iteration++) {
         if (iteration > maxIterations) { finalText = `I stopped after ${maxIterations} steps without finishing. Tell me how to continue.`; break; }
-        const lastUser = [...conv.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
-        const recent = conv.messages.filter((m) => m.role === 'tool').slice(-8).map((m) => m.name);
-        const sel = wrapUp ? { tools: [] } : router.toolDefs(target, { text: `${lastUser}\n${conv.messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n')}`, recent, unlocked: conv.unlocked });
+        const users = conv.messages.filter((m) => m.role === 'user');
+        const recent = conv.messages.slice(conv.messages.indexOf(users.at(-3) ?? users[0])).filter((m) => m.role === 'tool').slice(-8).map((m) => m.name);
+        const sel = wrapUp ? { tools: [] } : router.toolDefs(target, { text: users.slice(-3).map((m) => m.content).join('\n'), recent, unlocked: conv.unlocked, kept: conv.tools ??= {}, turn: users.length, hold: lent ? ['browser'] : [] });
         const history = fit(onlyLastPages(conv.messages), budgetFor(system, sel.tools));
         const lastUserAt = history.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
-        if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now())}${effortNote(effort) ? `
-${effortNote(effort)}` : ''}` }; // request only, never stored
+        if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now(), about)}${effortNote(effort) ? `
+${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}` }; // request only, never stored
         const messages = [{ role: 'system', content: system }, ...history.map((m) => (m.images ? withImages(conv.id, m, sees) : m))];
         writing.text = '';
         if (!conversations.get(conv.id)) ctl.abort(); // the chat was deleted meanwhile
         ctl.signal.throwIfAborted();
         if (queue.active() >= (models.concurrency ?? 1)) emit('chat.phase', { phase: 'queued' });
         const res = await queue.run('interactive', (signal) => llm.chat({
-          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think, signal,
+          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think: thinkFor({ effort, think, need, step: iteration, failed, spoken: voiceMode }), signal,
           onDelta: (d) => { if (d.phase) emit('chat.phase', { phase: d.phase, model: d.model, tool: d.tool }); if (d.content) { writing.text += d.content; emit('chat.delta', { text: d.content }); onText?.(writing.text, false); if (Date.now() - keptAt > KEEP_MS) { keptAt = Date.now(); try { conversations.keep(conv); } catch { /* the end of the reply saves it */ } } } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 
@@ -149,9 +157,11 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
           tool_calls: res.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } })),
         });
         let capped = 0;
+        failed = false;
         for (const c of res.toolCalls) {
           ctl.signal.throwIfAborted(); // stopped: the rest of this batch does not run
           let content;
+          let worked = false;
           if (calls >= maxToolCalls) content = 'Skipped: the limit of tool calls for this message was reached.';
           else if ((perTool.get(c.name) ?? 0) >= maxCallsPerTool) { capped += 1; content = `Skipped: ${c.name} already ran ${maxCallsPerTool} times in this message, the most one tool may. Answer from what you have, and say what is left.`; }
           else if (c.args === null) { malformed += 1; content = `Your arguments for ${c.name} were not a valid JSON object (a long call can arrive cut off). Send it again with a JSON object that matches the tool's parameters${c.name === 'write_file' ? ', saving a long text in shorter parts: the first as it is, every next one with `append` true' : ''}.`; }
@@ -162,17 +172,19 @@ ${effortNote(effort)}` : ''}` }; // request only, never stored
             emit('tool.call', { name: c.name, args: c.args });
             // the chat's taint is read fresh for every call (a mail read earlier in this same batch counts), and set by any result that
             // carries someone else's text (server/core/taint.js); it is saved with the chat and lasts as long as the chat
-            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
+            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)), taintLent: lentOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
             const why = taintOf(c.name, r);
             if (why) conv.taint = markTainted(stateOf(conv), why, now().toISOString());
             const shown = r.ok ? summarizeResult(c.name, r.data, null) : summarizeResult(c.name, null, r.error ?? (r.queued ? 'waiting for your approval' : r.denied ? 'you did not approve this' : 'did not run')); // what the steps row shows; never sent to the model
             emit('tool.result', { name: c.name, ok: r.ok, queued: !!r.queued, denied: !!r.denied, ms: r.durationMs ?? null, summary: shown.summary, detail: shown.detail, taskId: c.name === 'agent_task' ? r.data?.taskId ?? null : null });
             content = r.content;
+            worked = r.ok || !!r.denied || !!r.queued;
             // All tool output of one message together stays under a budget, so a long loop cannot grow the prompt without limit.
             const page = isPage({ role: 'tool', name: c.name, content }); // pages take each other's place in the request (onlyLastPages), so they do not add up
             if (!page && turnChars + content.length > turnToolChars()) content = `[${c.name}] The result was left out: this message already brought in ${turnChars} characters of tool output. Use fewer items or a narrower query, or answer from what you have.`;
             if (!page) turnChars += content.length;
           }
+          if (!worked) failed = true;
           conversations.append(conv, { role: 'tool', tool_call_id: c.id, name: c.name, content, target });
         }
         if (malformed > 2) { const reason = 'The model kept sending malformed tool calls. Try rephrasing.'; conversations.finish(conv, reason); conversations.save(conv); emit('chat.error', { reason }); return { ok: false, error: 'malformed' }; }

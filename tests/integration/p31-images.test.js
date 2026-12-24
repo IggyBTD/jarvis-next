@@ -34,7 +34,7 @@ test('an attached image reaches the model as an image part, on later turns too; 
     await c.next((m) => m.type === 'chat.done' && m.text === 'a dot');
     const sent = t.r.model.requests.at(-1).body.messages.at(-1);
     assert.equal(sent.role, 'user');
-    assert.match(sent.content[0].text, /^what is this\?\n\n\[Local time/);
+    assert.match(sent.content[0].text, /^what is this\?\n\n\[Local time: /);
     assert.deepEqual(sent.content[1], part);
     const stored = t.r.conversations.get('pics').messages.find((m) => m.role === 'user');
     assert.deepEqual([stored.content, stored.images], ['what is this?', [id]]); // the name on disk, never the base64

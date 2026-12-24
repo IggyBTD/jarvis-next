@@ -3,8 +3,9 @@
 // The panel shows either side live (view_stream) and passes the person's mouse and keys on (view_input), in JARVIS's tab too: that is how a
 // person signs in for JARVIS or solves a CAPTCHA. A site the person signs in to in a tab of their own is never driven by the model (F4-3).
 // While the JARVIS window is open on this computer the model's side is not that Chrome but the window's own tabs (window-link.js): real browser
-// views the person sees and shares. There the person can also lend one of their tabs. In a lent tab, where they may be signed in, everything but
-// looking asks, whatever the mode, no address is opened, and what is read counts as private (yours: true in every answer).
+// views the person sees and shares. There the person can also lend one of their tabs, and that is then where he works on its site. They may be signed
+// in there, so only looking around needs no question (read, scroll, open a page or a link of that site, back, reload, a search; guard.js); all
+// else asks, whatever the mode. What is read there counts as private (yours: true in every answer, lentSite: the site, when it is only one).
 // The rules are enforced here (guard.js). For both: every request and WebSocket is checked, private networks are blocked (the person may open
 // one by typing its address), DNS is pinned. For the model: password and payment fields are never typed into; what would submit, pay, send
 // or delete, a file going out and accepting a page's question need a single-use confirmation bound to the element and the address; typing
@@ -16,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { checkUrl, isSubmitLike, isSensitiveField, botCheck, isCheckFrame } from './guard.js';
+import { checkUrl, isSubmitLike, isSensitiveField, botCheck, isCheckFrame, site, looksLikeDeed, deedAddress, searchAddress, searchText, plainSearch } from './guard.js';
 import { createPinProxy } from './pin-proxy.js';
 import { createView } from './view.js';
 import { createWindowLink } from './window-link.js';
@@ -139,12 +140,14 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     // route() does not see WebSockets: ws: and wss: are checked here as http: and https:, and a refused one is closed unopened
     await c.routeWebSocket(/.*/, async (ws) => { const u = ws.url().replace(/^ws/i, 'http'); if (await allowed(u) || (s.name === 'view' && personal.has(place(u)) && s.tabs.some((x) => personal.has(place(topOf(x.page)))))) ws.connectToServer(); else ws.close(); });
   }
+  let fronts = 0; // counts up, so that of several lent tabs the one that was in front last is known
+  const pathOf = (url) => { try { return new URL(url).pathname; } catch { return '/'; } };
   // A page of either side becomes a tab: opened by us, by a link, or by the page itself. One that a page opened comes to the front of its side.
   // here: the tab of the JARVIS window it is ({ tab, lent }), if it is one.
   function adopt(s, page, here = {}) {
     const had = s.tabs.find((x) => x.page === page);
     if (had) return had;
-    const x = { id: `p${nextTab++}`, side: s.name, page, title: '', loading: false, going: false, dialog: null, download: null, error: null, waiters: new Set(), ...here };
+    const x = { id: `p${nextTab++}`, side: s.name, page, title: '', loading: false, going: false, dialog: null, download: null, error: null, waiters: new Set(), ...here, ...(here.lent ? { began: pathOf(page.url()), fronted: ++fronts } : {}) };
     const at = s.tabs.indexOf(s.current);
     s.tabs.splice(at < 0 ? s.tabs.length : at + 1, 0, x);
     const from = s.current;
@@ -179,6 +182,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   function question(x, d) {
     const q = { type: d.type(), message: d.message().slice(0, 1000), value: d.defaultValue(), answer: async (yes, text) => { if (x.dialog !== q) return; x.dialog = null; view.changed(); await (yes ? d.accept(q.type === 'prompt' ? String(text ?? '') : undefined) : d.dismiss()).catch(() => {}); } };
     x.dialog = q;
+    if (x.quiet && q.type === 'beforeunload') { x.unsaved = true; q.answer(false); return; } // something of the person's is not saved there: they are asked first (quietly)
     if (x.tab && !working) return; // the person's own doing, in a tab of the window: they see it there and answer it there
     if (x.side === 'model' ? ['alert', 'beforeunload'].includes(q.type) : !view.watches(x)) { if (x.side === 'model') x.said = q.message; q.answer(x.side === 'model'); return; }
     view.changed();
@@ -198,10 +202,33 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   const shot = async (p) => { const x = sides.model.tabs.find((n) => n.page === p); return x?.tab ? win.shot(x.tab) : (await p.screenshot({ type: 'jpeg', quality: 60, scale: 'css' })).toString('base64'); };
 
   async function describe(loc) {
-    return loc.first().evaluate((el) => { const form = (n) => { const f = n.closest('form'); return { get: !!f && f.method === 'get' && !f.querySelector('input[type=password], input[autocomplete^=cc-]') }; }; return {
+    return loc.first().evaluate((el) => {
+      // the link this is, if pressing it would only open its address
+      const link = (n) => {
+        const a = n.closest('a[href], button, input, select, textarea, label, summary, [role=button], [contenteditable], [onclick]');
+        if (a?.tagName !== 'A' || typeof a.href !== 'string' || /^(button|menuitem|switch|checkbox|radio|option)/.test(a.getAttribute('role') ?? '') || ['download', 'data-method', 'data-confirm', 'data-turbo-method', 'data-turbo-confirm'].some((k) => a.hasAttribute(k))) return null;
+        return { href: a.href, says: [a.innerText, a.getAttribute('aria-label'), a.title, ...[...a.querySelectorAll('img[alt]')].map((i) => i.alt)].filter(Boolean).map((t) => String(t).slice(0, 300)) };
+      };
+      // a search box, or the button that sends one: a field that is the only one to write in, and where its words would go (address, without them)
+      const search = (n) => {
+        try {
+          const f = n.form ?? n.closest('form'), sender = (b) => ['submit', 'image'].includes(b.type), own = sender(n) ? n : null;
+          const texts = (f ? [...f.elements] : [n]).filter((e) => e.matches('textarea, input:not([type=hidden], [type=submit], [type=button], [type=image], [type=reset], [type=checkbox], [type=radio])'));
+          if (texts.length !== 1 || (!own && texts[0] !== n)) return null;
+          const e = texts[0], by = own ?? (f && [...f.elements].find(sender)), of = (k) => by?.getAttribute(`form${k}`) ?? f.getAttribute(k) ?? '';
+          let address = null;
+          if (f) {
+            if (!/^(get)?$/i.test(of('method'))) return null;
+            const u = new URL(of('action') || location.href, document.baseURI), data = new FormData(f); data.delete(e.name);
+            u.hash = ''; u.search = String(new URLSearchParams([...data].filter(([, v]) => typeof v === 'string'))); if (by?.name) u.searchParams.append(by.name, by.value); address = u.href;
+          }
+          return { type: e.tagName === 'TEXTAREA' ? '' : e.type, name: e.name, role: e.getAttribute('role') ?? '', hint: `${e.placeholder} ${e.getAttribute('aria-label') ?? ''} ${e.title}`, inSearch: !!e.closest('search, [role=search]'), form: !!f, address, sends: by ? by.innerText || by.value || by.getAttribute('aria-label') || '' : '', frame: location.href, value: e.value };
+        } catch { return null; } // a page can give its fields names that hide the form's own
+      };
+      const form = (n) => { const f = n.closest('form'); return { get: !!f && f.method === 'get' && !f.querySelector('input[type=password], input[autocomplete^=cc-]') }; }; return {
       tag: el.tagName.toLowerCase(), type: el.getAttribute('type') ?? '', role: el.getAttribute('role') ?? '', name: el.getAttribute('name') ?? '', id: el.id ?? '',
       autocomplete: el.getAttribute('autocomplete') ?? '', placeholder: el.getAttribute('placeholder') ?? '', ariaLabel: el.getAttribute('aria-label') ?? '',
-      text: (el.innerText || el.value || el.getAttribute('aria-label') || '').slice(0, 120), insideForm: !!el.closest('form'), src: el.tagName === 'IFRAME' ? el.src : '', frame: location.href, ...form(el),
+      does: el.type ?? '', text: (el.innerText || el.value || el.getAttribute('aria-label') || '').slice(0, 120), insideForm: !!el.closest('form'), src: el.tagName === 'IFRAME' ? el.src : '', frame: location.href, ...form(el), link: link(el), search: search(el),
     }; });
   }
   // ref: from the page's outline (outline.js); it means that element of that page and nothing after a new outline. A text is looked for as a
@@ -249,7 +276,8 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     const base = { status: 'ok', url: p.url(), title: await p.title().catch(() => '') };
     if (name !== 'model') return base;
     const x = sides.model.tabs.find((n) => n.page === p), extra = {};
-    if (x?.lent) extra.tab = 'This is a tab of the user, lent to you. You may be signed in as them: everything but looking asks them first.';
+    if (x?.lent) extra.tab = 'This is the tab the user lent you. Stay in it for this site. They may be signed in there: reading, links and searches just run, everything else asks them first.';
+    else { const l = lentFor(); if (l) extra.tab = `This is a tab of your own, without the user's logins. The tab they lent you (${site(l.page.url())}, ${l.id}) is still there. Tell them you opened another one.`; }
     if (x?.said) { extra.pageSaid = x.said; x.said = null; }
     if (x?.box) extra.check = 'This page has a bot check to tick. Only the user can do that, in the Browser tab.';
     if (x?.doc?.status >= 400) extra.answered = `${x.doc.status}: the site did not give the page. Do not try it again and again, use another source.`;
@@ -284,6 +312,32 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   const LENT = 'this is your own tab, where you may be signed in';
   // Does it, or in a lent tab asks first: there everything but looking does, whatever the mode
   const go = (x, what, act) => (x.lent ? challenge(x.page, 'yours', what, LENT, act) : act());
+  // The tab he is at. lent: this step was not asked about before, because it is one in the tab the person lent (server/core/tool-router.js), so
+  // there it has to happen or nowhere. words: whether his own words may go to that site unasked; not in a chat that holds a mail, a file or another account.
+  async function at(args) { const x = await tab('model'); if (args.lent && !(x.lent && x.id === args.lent)) throw new Error('the tab the user lent is not in front any more, or they took it back. Look at browser_tabs and go on from there'); return x; }
+  // What only looks around in a lent tab is done at once. When the page says something in it is not saved, leaving it is the person's to say.
+  async function quietly(x, what, act) {
+    x.quiet = true; x.unsaved = false;
+    try { const r = await act(); if (!x.unsaved) return r; } catch (e) { if (!x.unsaved) throw e; } finally { x.quiet = false; }
+    return challenge(x.page, 'yours', what, 'something on this page is not saved and would be lost', act);
+  }
+  // The address a link of a lent tab opens, when that is all it does. It is opened as an address, not pressed: no script of the page runs for it.
+  const opens = (d, p) => { const here = site(p.url()), to = d.link?.href, bare = (u) => u.split('#')[0]; return to && here && site(d.frame) === here && site(to) === here && bare(to) !== bare(p.url()) && !deedAddress(to) && !d.link.says.some((t) => looksLikeDeed(t)) ? to : null; };
+  const named = (d) => d.link.says.some((t) => /[\p{L}\p{N}]/u.test(t)); // an icon alone does not say what its link is for
+  const looksUp = (d, x) => plainSearch(d.search, { here: site(x.page.url()), began: x.began });
+  // Whether he may open this address of the site unasked: one the page itself links to, or one of his that carries nothing or only a search
+  async function plainAddress(url, x, words) {
+    if (deedAddress(url)) return false;
+    const all = await x.page.evaluateHandle((u) => [...document.links].filter((a) => a.href === u).slice(0, 10), url), n = await all.evaluate((l) => l.length);
+    let known = false; // a link there says in words where it goes
+    for (let i = 0; i < n; i++) { const el = (await all.evaluateHandle((l, k) => l[k], i)).asElement(), d = el && await describe({ first: () => el }); if (!d || !opens(d, x.page)) return false; known ||= named(d); }
+    const u = new URL(url);
+    return known || (!u.search && !u.hash && (words === true || u.pathname === '/')) || (words === true && searchAddress(url, x.began));
+  }
+  // Back and forward ask the site for that address again: not unasked when it does something, or is of another site
+  async function stepsFreely({ lent }, x, step) { if (!lent) return false; const to = await win.beside(x.tab, step); return to === null || (site(to) === site(x.page.url()) && !deedAddress(to)); }
+  const lentFor = (url) => { const all = sides.model.tabs.filter((x) => x.lent && !x.page.isClosed() && (url === undefined || (site(url) && site(x.page.url()) === site(url)))); return all.includes(sides.model.current) ? sides.model.current : all.sort((a, b) => b.fronted - a.fronted)[0] ?? null; };
+  const front = (x) => { sides.model.current = x; if (x.lent) x.fronted = ++fronts; view.changed(); };
   const point = async (p, loc) => { const at = sides.model.tabs.find((x) => x.page === p)?.tab; const b = await loc.first().boundingBox().catch(() => null); if (!b) return; const x = b.x + b.width / 2, y = b.y + b.height / 2; if (at) await win.mark(at, x, y); else view.mark(p, x, y); }; // shown to whoever is watching
   // Whether pressing this only looks something up: a form that puts its fields in the address (a search), with nothing on it that says otherwise
   const DOES = policy.submitPatterns.filter((w) => !['submit', 'enviar', 'envoyer', 'send'].includes(w));
@@ -291,7 +345,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
   const SEARCH = /^(q|query|search|s|search_query|searchterm|keywords?|buscar|recherche)$/i;
 
   const actions = {
-    async navigate({ url }) {
+    async navigate({ url, lent, words }) {
       const v = await checkUrl(String(url ?? ''), opts);
       if (!v.ok) return { status: 'refused', reason: v.reason };
       // A site that stopped the model at a check: still waiting in its tab, or tried twice already, it is not asked again (for ten minutes)
@@ -303,7 +357,14 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       }
       const s = sides.model;
       if (!paused && s.context && !s.win && await win?.up()) useWindow(); // the window was opened meanwhile
-      // never in a lent tab: a tab of his own, without the person's logins
+      // the site of a tab the person lent: there. Any other: a tab of his own, without the person's logins
+      const theirs = paused ? null : lentFor(url);
+      if (lent && theirs?.id !== lent) return { status: 'error', reason: 'the user took the tab back, or it went to another site. Try again' };
+      if (theirs) {
+        front(theirs);
+        const to = new URL(url).href, what = `Open ${to}`, act = () => run(theirs, (p) => p.goto(to, { timeout: 30_000, waitUntil: 'domcontentloaded' }));
+        return lent && !v.ask && await plainAddress(to, theirs, words) ? quietly(theirs, what, act) : challenge(theirs.page, 'yours', what, v.ask ?? LENT, act);
+      }
       const own = s.current?.lent && s.tabs.findLast((t) => !t.lent && !t.page.isClosed());
       if (own && !paused) s.current = own;
       const x = await tab('model', { fresh: !!paused || !!s.current?.lent }); // another source: the check stays open in its tab for the person
@@ -312,17 +373,23 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       return v.ask ? challenge(x.page, 'navigate', url.slice(0, 200), v.ask, open_) : open_();
     },
     async click(args) {
-      const x = await tab('model'), p = x.page;
+      const x = await at(args), p = x.page;
       const loc = await locate(p, args);
       if (!(await loc.count())) return { status: 'error', reason: args.ref ? 'that ref is not on the page any more: read it again' : 'no such element' };
       const d = await describe(loc);
       if (isCheckFrame(d.src) || isCheckFrame(d.frame)) return { status: 'refused', reason: 'a bot check is never clicked by JARVIS: ask the user to do it in the Browser tab' };
+      if (args.lent && !args.double && args.button !== 'right') {
+        const to = opens(d, p);
+        if (to && named(d)) return quietly(x, `Open ${to}`, () => run(x, async () => { await point(p, loc); await p.goto(to, { timeout: 30_000, waitUntil: 'domcontentloaded', referer: p.url() }); }));
+      }
       const act = () => run(x, async () => { await loc.first().scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {}); await point(p, loc); await loc.first().click({ timeout: 10_000, button: args.button === 'right' ? 'right' : 'left', clickCount: args.double ? 2 : 1 }); });
+      const sends = ['submit', 'image'].includes(d.does);
+      if (args.lent && args.words === true && sends && !args.double && args.button !== 'right' && looksUp(d, x) && searchText(d.search.value)) return quietly(x, `Search for "${d.search.value}"`, act);
       if (isSubmitLike({ ...d, patterns: policy.submitPatterns }) && !lookup(d)) return challenge(p, 'submit', label(d), 'this would submit, pay, send, delete or confirm', act);
       return go(x, `Press ${label(d)}`, act);
     },
-    async type({ ref, selector, text }) {
-      const x = await tab('model'), p = x.page;
+    async type({ ref, selector, text, lent, words }) {
+      const x = await at({ lent }), p = x.page;
       if (typeof text !== 'string' || text.length > 5000) return { status: 'refused', reason: 'text must be a string of at most 5000 characters' };
       const loc = await locate(p, { ref, selector: ref ? null : selector });
       if (!(await loc.count())) return { status: 'error', reason: ref ? 'that ref is not on the page any more: read it again' : 'no such element' };
@@ -331,6 +398,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       if (!['input', 'textarea'].includes(d.tag) && !(await loc.first().evaluate((el) => el.isContentEditable))) return { status: 'refused', reason: 'that element does not take text' };
       const site = new URL(p.url()).host;
       const act = async () => { typedSites.add(site); const r = await run(x, async () => { await point(p, loc); await loc.first().fill(text, { timeout: 10_000 }); await loc.first().focus().catch(() => {}); }); return { ...r, typedInto: label(d) }; };
+      if (lent && words === true && searchText(text) && looksUp(d, x)) return act();
       if (x.lent) return go(x, `Type "${text.slice(0, 200)}" into ${label(d)}`, act);
       return typedSites.has(site) ? act() : challenge(p, 'type', label(d), `first time typing on ${site}`, act);
     },
@@ -349,8 +417,8 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       const x = await tab('model');
       return run(x, async (p) => { if (text) await p.getByText(String(text)).first().waitFor({ timeout: 20_000 }); else await p.waitForTimeout(Math.min(20, Math.max(1, Number(seconds) || 2)) * 1000); });
     },
-    async press({ key }) {
-      const x = await tab('model'), p = x.page;
+    async press({ key, lent, words }) {
+      const x = await at({ lent }), p = x.page;
       if (!KEYS.has(key)) return { status: 'refused', reason: 'key not allowed' };
       const act = () => run(x, () => p.keyboard.press(key));
       // Enter or Space on any focused control may submit, send or confirm (a button, a link, a div acting as one, a field in a form),
@@ -363,6 +431,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
           if (isCheckFrame(d.src)) return { status: 'refused', reason: 'a bot check is never answered by JARVIS: ask the user to do it in the Browser tab' };
           const field = ['input', 'textarea'].includes(d.tag) && !['submit', 'button', 'image', 'checkbox', 'radio', 'file'].includes(d.type);
           const box = key === 'Space' ? field : field && !isSensitiveField(d) && (d.get || d.type === 'search' || ['searchbox'].includes(d.role) || SEARCH.test(d.name));
+          if (lent && words === true && key === 'Enter' && field && !isSensitiveField(d) && looksUp(d, x) && searchText(d.search.value)) return quietly(x, `Search for "${d.search.value}"`, () => run(x, () => h.press('Enter', { timeout: 5000 }))); // pressed in that very field, wherever the page put the cursor meanwhile
           if (!box || x.lent) return challenge(p, 'submit', `${key} on ${label(d)}`, `${key} on a focused control may submit, send or confirm`, act);
         }
       }
@@ -375,14 +444,15 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       return { status: 'ok', url: p.url(), title: await p.title().catch(() => ''), ...o };
     },
     async screenshot() { const p = await ensure(); return { status: 'ok', jpeg: await shot(p) }; },
-    async back() { const x = await tab('model'); return go(x, 'Go back one page', () => run(x, (p) => p.goBack({ timeout: 10_000 }).catch(() => null))); },
-    async forward() { const x = await tab('model'); return go(x, 'Go forward one page', () => run(x, (p) => p.goForward({ timeout: 10_000 }).catch(() => null))); },
-    async reload() { const x = await tab('model'); return go(x, 'Load the page again', () => run(x, (p) => p.reload({ timeout: 30_000 }))); },
+    async back(args) { const x = await at(args); return (await stepsFreely(args, x, -1) ? quietly : go)(x, 'Go back one page', () => run(x, (p) => p.goBack({ timeout: 10_000 }).catch(() => null))); },
+    async forward(args) { const x = await at(args); return (await stepsFreely(args, x, 1) ? quietly : go)(x, 'Go forward one page', () => run(x, (p) => p.goForward({ timeout: 10_000 }).catch(() => null))); },
+    // In a lent tab the address is opened anew: reloading a page that a form led to would send that form a second time
+    async reload(args) { const x = await at(args), url = x.page.url(); return args.lent && !deedAddress(url) ? quietly(x, 'Load the page again', () => run(x, (p) => p.goto(url, { timeout: 30_000, waitUntil: 'domcontentloaded' }))) : go(x, 'Load the page again', () => run(x, (p) => p.reload({ timeout: 30_000 }))); },
     async tabs({ do: what = 'list', tab: id }) {
       const s = sides.model, x = id && s.tabs.find((n) => n.id === id);
       if (id && !x) return { status: 'error', reason: 'no such tab' };
       if (what === 'new') await tab('model', { fresh: true });
-      if (what === 'switch' && x) { s.current = x; view.changed(); }
+      if (what === 'switch' && x) front(x);
       if (what === 'close') await (x ?? s.current)?.page.close().catch(() => {}); // a lent one only goes back to the person
       return { status: 'ok', tabs: s.tabs.map((n) => ({ tab: n.id, title: n.title, url: n.page.url().slice(0, 200), ...(n.lent ? { lentByTheUser: true } : {}), ...(n === s.current ? { front: true } : {}) })) };
     },
@@ -449,6 +519,14 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     async view_window() { return { status: 'ok', window: !!await win?.up() }; },
     async view_stop() { halt('stop'); return { status: 'ok' }; },
     async view_resume() { goOn(); const x = sides.model.current; const r = x ? await captcha(x.page) : null; view.changed(); return r ?? { status: 'ok' }; },
+    // the tab the person lent: for the server, which tells the model of it and asks whether a step will be in it (url: opening this address). show:
+    // the person looks at this tab of the window now, so of several lent ones it is the one that counts
+    async view_lent({ show, url } = {}) {
+      const s = sides.model, seen_ = Number.isInteger(show) && s.tabs.find((n) => n.tab === show && n.lent);
+      if (seen_ && !working) front(seen_);
+      const x = paused ? null : lentFor(url), at_ = x && site(x.page.url());
+      return { status: 'ok', lent: at_ ? { tab: x.id, site: at_, title: (x.title || await x.page.title().catch(() => '')).slice(0, 150), front: x === s.current } : null };
+    },
     async view_state() { return { status: 'ok', ...viewState() }; },
     // the site JARVIS is on and its own icon, for the speech page (site-icon.js)
     async view_site() { return { status: 'ok', ...siteOf(sides.model.current?.lent ? null : modelPage()) }; },
@@ -472,11 +550,12 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
     if (paused && !name.startsWith('view_') && !['navigate', 'resume', 'close', 'read', 'screenshot'].includes(name)) return { status: 'captcha', message: STOP };
     if (!name.startsWith('view_') && !['dialog', 'confirm', 'screenshot'].includes(name) && sides.model.current?.dialog) return { status: 'error', reason: `The page is asking: ${sides.model.current.dialog.message.slice(0, 200)}. Answer it first with browser_dialog.` };
     if (name.startsWith('view_')) return actions[name](args ?? {});
-    const lent = () => sides.model.tabs.some((x) => x.lent);
-    const private_ = lent();
+    const lent = () => sides.model.tabs.some((x) => x.lent), sites = () => sides.model.tabs.filter((x) => x.lent).map((x) => site(topOf(x.page)));
+    const private_ = lent(), of = sites();
+    const mark = (r) => { const all = [...new Set([...of, ...sites()])]; return { ...r, yours: true, ...(all.length === 1 && all[0] ? { lentSite: all[0] } : {}) }; };
     working++; view.busy(1);
     // whatever is said while a lent tab is there may hold something of the person's: the chat is marked as having read private text
-    try { const r = await actions[name](args ?? {}); return private_ || lent() ? { ...r, yours: true } : r; } catch (e) { if (private_ || lent()) e.yours = true; throw e; } finally { working--; view.busy(-1); }
+    try { const r = await actions[name](args ?? {}); return private_ || lent() ? mark(r) : r; } catch (e) { if (private_ || lent()) Object.assign(e, { more: mark({}) }); throw e; } finally { working--; view.busy(-1); }
   }
   view.setPaused(() => paused);
   const modelPage = () => (sides.model.current && !sides.model.current.page.isClosed() ? sides.model.current.page : null);
@@ -499,7 +578,7 @@ export function createBrowserServer({ token, service }) {
       if (!service.names.includes(name) || (req.method !== 'POST' && !['read', 'screenshot', 'view_state', 'view_site', 'view_screenshot'].includes(name))) return send(404, { error: 'not found' });
       let body = {};
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return send(400, { error: 'body must be JSON' }); }
-      try { send(200, await service.handle(name, body)); } catch (e) { send(200, { status: 'error', reason: String(e.message).slice(0, 300), ...(e.yours ? { yours: true } : {}) }); }
+      try { send(200, await service.handle(name, body)); } catch (e) { send(200, { status: 'error', reason: String(e.message).slice(0, 300), ...e.more }); }
     });
   });
 }

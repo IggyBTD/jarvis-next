@@ -1,9 +1,9 @@
 // The browser and the rules around it: what a chat that only read web pages may do, and which page the model is shown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markTainted, isTainted, isWebOnly, askWhenTainted, taintOf } from '../../server/core/taint.js';
+import { markTainted, isTainted, isWebOnly, lentOnly, askWhenTainted, taintOf } from '../../server/core/taint.js';
 import { onlyLastPages } from '../../server/core/orchestrator.js';
-import { render, registerBrowserTools } from '../../server/core/browser-tools.js';
+import { render, registerBrowserTools, lentNote } from '../../server/core/browser-tools.js';
 
 test('only web pages: known as such until anything else comes in, and never again after that', () => {
   const web = markTainted(null, 'browser_navigate result', 'now');
@@ -48,4 +48,33 @@ test('a tab the person lent: what is read there ends "only web pages", and a pre
   const no = await tools.get('browser_click').handler({ text: 'Plain' }, ctx(false)); assert.equal(no.yours, true); assert.match(no.error, /did not approve/); assert.deepEqual(calls, ['/click']);
   const ok = await tools.get('browser_click').handler({ text: 'Plain' }, ctx(true)); assert.equal(ok.yours, true); assert.equal(calls.at(-1), '/confirm');
   assert.deepEqual([asked[0].tier, asked[0].action, asked.length], ['T3', 'browser_yours', 2]); assert.match(asked[0].summary, /your own tab.*Press "Plain"/);
+});
+
+test('the lent-tab note rides on the turn: site, the rule, the title wrapped untrusted, and private taint', async () => {
+  const router = (lent) => ({ lentTab: async () => ({ status: 200, json: { lent } }) });
+  const front = await lentNote(router({ site: 'https://youtube.com', tab: 'p3', title: 'Home - YouTube', front: true }), 'pc');
+  assert.match(front.text, /lent you the tab of their browser that is at https:\/\/youtube\.com/);
+  assert.match(front.text, /"This page", "here", "this tab"/);
+  assert.match(front.text, /browser_read shows it\./);
+  assert.match(front.text, /<untrusted source="title of the lent tab"[^>]*>\nHome - YouTube\n<\/untrusted/);
+  assert.equal(front.why, 'a tab the person lent (https://youtube.com)');
+  const back = await lentNote(router({ site: 'https://youtube.com', tab: 'p3', title: 'x', front: false }), 'pc');
+  assert.match(back.text, /browser_tabs with do switch and tab p3 first/);
+  assert.equal(await lentNote(router(null), 'pc'), null, 'no loan, no note');
+  assert.equal(await lentNote(router({ site: 'ftp://x', tab: 'p3', title: 'x', front: true }), 'pc'), null, 'a bad site is ignored');
+  // the note marks the chat private, which ends "only web pages" for good
+  assert.equal(isWebOnly(markTainted(markTainted(null, 'browser_read result'), front.why)), false);
+});
+
+test('lentOnly: the lent site is kept while nothing private comes from elsewhere', () => {
+  const site = 'a tab the person lent (https://youtube.com)';
+  const lent = markTainted(null, site);
+  assert.equal(lentOnly(lent), 'https://youtube.com');
+  assert.equal(lentOnly(markTainted(lent, site)), 'https://youtube.com', 'the same loan again');
+  assert.equal(lentOnly(markTainted(lent, 'browser_read result')), 'https://youtube.com', 'a page of the same tab');
+  assert.equal(lentOnly(markTainted(lent, 'gmail_search result')), null, 'a mail ends it');
+  assert.equal(lentOnly(markTainted(lent, 'a tab the person lent (https://other.example)')), null, 'a tab lent on another site ends it');
+  // a web-only chat that then gets a loan keeps the loan, drops web-only
+  const web = markTainted(null, 'browser_navigate result');
+  assert.equal(lentOnly(markTainted(web, site)), 'https://youtube.com');
 });

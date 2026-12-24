@@ -1,5 +1,5 @@
 /* Shell, laid out like Claude's app: a sidebar you can hide, the conversation in the middle, a tabbed panel on the right.
-   Rows share a centre line; heights come from three tiers (28, 32, 40). */
+   Rows share a centre line; heights come from three tiers (28, 32, 40). The strip is 36 and what stands in it 28. */
 #app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; transition: grid-template-columns var(--dur) var(--ease-drawer); }
 body.side-off #app { grid-template-columns: 0 minmax(0, 1fr); }
 /* Hiding closes the column; the rail keeps its width and stays right-aligned in it, so it slides out to the left and nothing inside squeezes.
@@ -7,19 +7,19 @@ body.side-off #app { grid-template-columns: 0 minmax(0, 1fr); }
 #sidebar { width: var(--sidebar-w); justify-self: end; }
 body.side-off #sidebar { overflow: visible; /* the fixed show button lives inside it */ visibility: hidden; transition: visibility 0s linear var(--dur); }
 
-/* ---- window controls: three buttons of 40 by 40, glyph 16 -------------------------------------- */
+/* ---- window controls: three cells of 32 by the strip, lit box 24, glyph 12; quieter than the tools beside them ------------ */
 #titlebar { position: fixed; top: 0; right: 0; z-index: 60; display: none; user-select: none; }
 /* Our own window buttons exist only in a window without a frame: JARVIS's own on Windows (window/) and the Windows and Linux desktop app; everywhere else the window already has them (see window-controls.js). --wc-w is the room the strips leave for them. */
 :root { --wc-w: 0px; }
-html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) { --wc-w: 120px; }
+html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) { --wc-w: 96px; }
 html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) #titlebar { display: flex; }
 .window-controls-cluster { display: flex; height: var(--strip-h); }
-.win-control-btn { position: relative; width: var(--h-lg); height: var(--h-lg); display: grid; place-items: center; padding: 0; background: none; border: var(--s-1) solid transparent; border-radius: var(--r-md); background-clip: padding-box !important; /* the lit box is 32 with the corners of every icon button; the whole 40 takes the click, right into the corner */ color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.win-control-btn { position: relative; width: var(--h-md); height: var(--strip-h); display: grid; place-items: center; padding: 0; background: none; border: solid transparent; border-width: calc((var(--strip-h) - var(--s-5)) / 2) var(--s-1); border-radius: var(--r-md); background-clip: padding-box !important; /* the lit box is 24; the whole cell takes the click, right into the corner */ color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .win-control-btn:hover { background: var(--surface-3); color: var(--text); }
 .win-control-btn.close-btn:hover { background: var(--danger); color: var(--on-danger); }
 #titlebar .close-btn:hover .icon { color: var(--on-danger); }
-#titlebar .win-control-btn::after { content: ""; position: absolute; inset: calc(-1 * var(--s-1)); } /* the round corners take no click, this does: the corner of a full screen closes */
-.win-control-btn .icon { width: var(--icon-sm); height: var(--icon-sm); color: inherit; }
+#titlebar .win-control-btn::after { content: ""; position: absolute; inset: calc((var(--s-5) - var(--strip-h)) / 2) calc(-1 * var(--s-1)); } /* the round corners take no click, this does: the corner of a full screen closes */
+.win-control-btn .icon { width: var(--s-3); height: var(--s-3); color: inherit; }
 .win-control-btn .win-icon-restore, .win-control-btn.is-maximized .win-icon-max { display: none; }
 .win-control-btn.is-maximized .win-icon-restore { display: inline-flex; }
 /* our own window has no frame to pull at: its edges are these, 5 wide, 12 at the corners */
@@ -58,12 +58,12 @@ html.win-maximized .win-edge { display: none; }
 .mode-btn[aria-pressed="true"], .mode-btn[data-active] { background: transparent; color: var(--accent); }
 .mode-btn[aria-pressed="true"] .icon { color: var(--accent); }
 
-#side-toggle { width: var(--h-md); height: var(--h-md); flex: none; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+#side-toggle { width: var(--h-sm); height: var(--h-sm); flex: none; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 #side-toggle:hover { background: var(--surface-3); color: var(--text); }
 body.side-off #side-toggle { position: fixed; top: var(--s-1); left: var(--s-2); z-index: 70; visibility: visible; /* the sidebar around it is hidden, the way back is not */ }
-body.side-off .col-head, body.side-off .intel-strip { padding-left: 48px; /* optical: clears the 32 button at 8 */ }
+body.side-off .col-head, body.side-off .intel-strip { padding-left: 48px; /* optical: clears the 28 button at 8 */ }
 body.side-off .page-inner { padding-top: calc(var(--strip-h) + var(--s-5)); }
-@media (max-width: 1100px) { body.side-off:not(.ws-off) #ws-head { padding-left: 48px; /* optical: the panel fills the window here, clear of the 32 button at 8 */ } }
+@media (max-width: 1100px) { body.side-off:not(.ws-off) #ws-head { padding-left: 48px; /* optical: the panel fills the window here, clear of the 28 button at 8 */ } }
 
 /* nav, one even list: New chat, Search, then the places (Projects, Artifacts, Scheduled, System, Server) */
 .nav-group { display: flex; flex-direction: column; gap: 2px; /* optical: rows breathe without a gap token */ padding: 0 var(--s-2); }
@@ -198,7 +198,7 @@ body[data-page="intel"] #page-intel { display: flex; flex-direction: column; }
 body[data-page="chats"] #page-chats, body[data-page="projects"] #page-projects, body[data-page="artifacts"] #page-artifacts, body[data-page="settings"] #page-settings,
 body[data-page="scheduled"] #page-scheduled { display: block; overflow-y: auto; scrollbar-gutter: stable; }
 
-/* chat and code: conversation, a splitter, the panel. One 40 strip and one divider run across all three. */
+/* chat and code: conversation, a splitter, the panel. One strip and one divider run across all three. */
 #page-chat { grid-template-columns: minmax(0, 1fr) var(--s-2) clamp(400px, var(--ws-w), calc(100% - 400px)); }
 /* the Overview is a column of one width, with a hairline instead of the splitter (whiteboard.js sets data-ws); the conversation gets the rest */
 body[data-ws="info"] #page-chat { grid-template-columns: minmax(0, 1fr) 0 320px; }
@@ -211,12 +211,14 @@ body.ws-off #ws-split, body.ws-off #workspace { display: none; }
 #workspace { grid-column: 3; }
 .col-head { display: flex; align-items: center; gap: var(--s-2); height: var(--strip-h); padding: 0 var(--pane-gutter); flex: none; }
 body.ws-off .col-head { padding-right: var(--wc-w); }
-.col-title-btn { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 60%; height: var(--h-md); padding: 0 var(--s-2) 0 var(--s-3); margin-left: calc(-1 * var(--s-3)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); transition: background-color var(--dur-fast) var(--ease-out); }
+.col-title-btn { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 60%; height: var(--h-sm); padding: 0 var(--s-2) 0 var(--s-3); margin-left: calc(-1 * var(--s-3)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); transition: background-color var(--dur-fast) var(--ease-out); }
 .col-title-btn:hover { background: var(--surface-3); }
 .col-title-btn .icon { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
 .col-title { min-width: 0; font: 600 var(--fs-4)/var(--lh-md) var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-nav { display: flex; gap: var(--s-1); flex: none; margin-left: calc(-1 * var(--s-2)); }
 .col-nav + .col-title-btn { margin-left: 0; }
+/* everything in a title strip is 28: 4 of air over and under it */
+:is(.side-top, .col-head, #ws-head, .intel-strip, .panel-head) .icon-btn { width: var(--h-sm); height: var(--h-sm); }
 .col-head .icon-btn:disabled { opacity: .4; pointer-events: none; }
 .col-head .icon-btn[aria-pressed="true"] { color: var(--accent); }
 .col-grow { flex: 1; align-self: stretch; }

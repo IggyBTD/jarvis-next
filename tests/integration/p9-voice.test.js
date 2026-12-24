@@ -174,9 +174,9 @@ test('a client that disconnects mid-utterance is forgotten: nothing it said is t
 test('the open chat: a turn runs in the chat the window has open; cancel throws the words away; a busy chat and a service that is off are said', async () => {
   const r = rig();
   try {
-    r.voice.start(r.c, { convId: 'c-open', effort: 'low', think: false }); r.voice.onBinary(r.c, frame(MIC, loud(400))); r.voice.stop(r.c);
+    r.voice.start(r.c, { convId: 'c-open' }); r.voice.onBinary(r.c, frame(MIC, loud(400))); r.voice.stop(r.c);
     await waitFor(() => r.turns.length === 1 && r.voice.state(r.c) === 'idle');
-    assert.deepEqual([r.turns[0].convId, r.turns[0].source, r.turns[0].effort, r.turns[0].think], ['c-open', 'voice', 'low', false]);
+    assert.deepEqual([r.turns[0].convId, r.turns[0].source, r.turns[0].effort, r.turns[0].voiceMode], ['c-open', 'voice', 'medium', true]);
     assert.deepEqual(r.sent.find((m) => m.type === 'voice.turn'), { type: 'voice.turn', convId: 'c-open', text: 'hello there' });
     r.voice.start(r.c, {}); r.voice.onBinary(r.c, frame(MIC, loud(400))); r.voice.stop(r.c, { cancel: true });
     await new Promise((ok) => setTimeout(ok, 40));
@@ -200,7 +200,7 @@ test('the open chat: a turn runs in the chat the window has open; cancel throws 
 
 test('a reply is spoken while it is written: the first sentence sounds before the last is there, and stopping ends it', async () => {
   const sent = [], langs = []; let write, end;
-  const orchestrator = { isBusy: () => false, abort() {}, runTurn: ({ onText, effort, think }) => { assert.deepEqual([effort, think], ['low', false]); write = onText; return new Promise((ok) => { end = ok; }); } };
+  const orchestrator = { isBusy: () => false, abort() {}, runTurn: ({ onText, effort, think }) => { assert.deepEqual([effort, think], ['medium', undefined]); write = onText; return new Promise((ok) => { end = ok; }); } };
   const voice = createVoice({ voiceCfg: cfg, vad: createVad(cfg.vad), targetState: { get: () => 'pc' }, orchestrator, labelOf: String, stt: async () => ({ text: 'how are you', language: 'en' }), tts: async (t, l) => { langs.push(l); return Buffer.alloc(200, 1); }, send: (_c, o) => sent.push(o), sendBinary() {} });
   const c = { id: 'c9' }, spoken = () => sent.filter((m) => m.type === 'voice.speech').map((m) => m.text);
   const ask = async () => { write = null; voice.start(c, {}); voice.onBinary(c, frame(MIC, loud(400))); voice.stop(c); await waitFor(() => write); };

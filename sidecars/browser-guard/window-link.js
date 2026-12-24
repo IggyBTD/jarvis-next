@@ -139,6 +139,8 @@ export function createWindowLink({ file, proxies, typed, on }) {
     say: (o) => write({ say: o }),
     halt(on_) { halted = on_; },
     close: (tab) => ask({ close: tab }).catch(() => {}),
+    /** The address one step back (-1) or forward (1) in this tab, or null when there is none. */
+    async beside(tab, step) { const h = await cdp(tab, 'Page.getNavigationHistory'); return h.entries[h.currentIndex + step]?.url ?? null; },
     // A picture is taken of the page's next frame, and one at rest draws none for 1.5 s: an outline nobody can see changes for a moment
     async shot(tab) {
       cdp(tab, 'Runtime.evaluate', { expression: "void document.documentElement.animate([{ outline: '1px solid #00000001' }, { outline: '1px solid #00000003' }], 200)" }).catch(() => {});

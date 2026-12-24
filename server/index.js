@@ -23,6 +23,7 @@ import { createLlmClient } from './core/llm-client.js';
 import { createQueue } from './core/llm-queue.js';
 import { createLlmProxy } from './core/llm-proxy.js';
 import { createOrchestrator, reportBack } from './core/orchestrator.js';
+import { createNamer } from './core/chat-names.js';
 import { createAgentTasks, registerAgentTaskTool } from './core/agent-tasks.js';
 import { createOpencodeBridge } from './core/opencode-bridge.js';
 import { createPermissionMode } from './core/permission-mode.js';
@@ -100,6 +101,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   try { const c = JSON.parse(fs.readFileSync(choiceFile, 'utf8')); if (typeof c.model === 'string' && c.model) llm.applyProfile(c.model, { vision: typeof c.vision === 'boolean' ? c.vision : undefined }); } catch { /* no choice saved yet */ }
   const queue = createQueue({ concurrency: cfg.models.concurrency, preempt: !!cfg.models.preemptInteractive });
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models });
+  createNamer({ llm, queue, conversations, bus, log }); // names chats after their replies, only while nobody waits
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 
   const backend = createCodeBackend({ dataDir: cfg.dataDir, bus });
@@ -156,8 +158,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
   // The Intel page's browser view: the person's own page in the guarded browser of the active target (its own context, apart from the model's, F4-3). Reaches the
   // agent only through router.capabilities (allowlisted routes). Everything but looking is audited; typed text is never logged.
-  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', stop: 'view_stop', window: 'view_window', input: 'view_input' };
-  const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy', 'window']); // the mouse and the keys: what the person types is not written down
+  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', stop: 'view_stop', window: 'view_window', lent: 'view_lent', input: 'view_input' };
+  const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy', 'window', 'lent']); // the mouse and the keys: what the person types is not written down
   const browserView = {
     // the live picture of the active computer's browser (sidecars/browser-guard/view.js), for as long as the signal lasts
     async stream(signal) { const r = await router.capabilities(targetState.get()).browserStream({ signal }); if (r.status !== 200) throw Object.assign(new Error(r.status === 503 ? 'The browser is not running on this computer.' : 'The helper on this computer is older than this app. Restart it.'), { status: 409 }); return r.body; },

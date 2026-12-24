@@ -5,7 +5,7 @@
 import { validate } from '../../shared/schema.js';
 import { wrapUntrusted, clip } from '../../shared/util.js';
 import { createAgentClient, AgentUnreachable } from './agent-client.js';
-import { selectTools, allCategories, categoryScores } from './tool-select.js';
+import { selectTools, allCategories } from './tool-select.js';
 import { askWhenTainted } from './taint.js';
 import { describeCall } from '../../shared/steps.js';
 
@@ -62,17 +62,19 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     return h && !contract.has(name) ? { ...h, kind: 'internal', tier: h.tier ?? 'T1' } : null;
   }
 
-  // Tools for one model request. Registry tools are capped; the always-on extras sit on top of the cap.
-  function toolDefs(target, { text = '', recent = [], unlocked = new Set(), max = cfg.actions.maxToolsPerRequest } = {}) {
+  const browserDefs = () => [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.category === 'browser');
+
+  // Tools for one model request. kept: the chat's own list (tool-select.js), one per machine, changed in place. The two always-on tools stand
+  // first and do not count.
+  function toolDefs(target, { text = '', recent = [], unlocked = new Set(), max = cfg.actions.maxToolsPerRequest, kept = {}, turn = 0, hold = [] } = {}) {
     const os = osOf(target);
     const scripts = cfg.scripts.scripts.filter((s) => s.platform === os).map((s) => `${s.name} (${s.description ?? ''} Arguments: ${Object.keys(s.params.properties ?? {}).join(', ') || 'none'}.)`).join('; ');
     const regDefs = cfg.actions.actions.filter((a) => offerable(a, os))
       .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} Listed now: ${scripts}. args is a JSON object written as text.` } : { ...a }));
-    const { tools, categories } = selectTools({ defs: regDefs, text, recent, unlocked, max });
-    const wantBrowser = categoryScores(text).browser > 0 || unlocked.has('browser') || recent.some((n) => n.startsWith('browser_'));
-    const extras = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && (d.alwaysOn || (d.category === 'browser' && wantBrowser)));
-    const list = [...tools, ...extras, listCategoriesDef];
-    return { tools: list.map(toolFn), names: list.map((d) => d.name), registryCount: tools.length, categories };
+    const { tools, categories } = selectTools({ defs: [...regDefs, ...browserDefs()], text, recent, unlocked, max, kept: kept[target] ??= {}, turn, hold });
+    const always = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.alwaysOn);
+    const list = [...always, listCategoriesDef, ...tools];
+    return { tools: list.map(toolFn), names: list.map((d) => d.name), registryCount: tools.filter((d) => d.category !== 'browser').length, categories };
   }
 
   const listCategoriesDef = {
@@ -81,7 +83,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     params: { type: 'object', properties: { category: { type: 'string', maxLength: 40 } }, required: [], additionalProperties: false },
     handler(args, ctx) {
       const os = osOf(ctx.target);
-      const defs = cfg.actions.actions.filter((a) => offerable(a, os));
+      const defs = [...cfg.actions.actions.filter((a) => offerable(a, os)), ...browserDefs()];
       const cats = allCategories(defs);
       if (args.category) {
         if (!cats.includes(args.category)) return { error: `unknown category. Available: ${cats.join(', ')}` };
@@ -131,7 +133,12 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     tier = def.tierOf ? def.tierOf(args) : def.tier;
     // A chat that has read outside content (ctx.tainted, server/core/taint.js) asks before calls that can carry data out, and the card
     // then shows the arguments whole (brief() clips them, which would hide the data being sent).
-    const taintAsk = ctx.tainted ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx) }) : null;
+    // A step in the tab the person lent is left to the browser helper, which sees the page: it lets him look around and asks for all else, in every
+    // mode and with the picture (docs/security/taint-design.md). words: whether his own words may go to that site unasked, which is not so once
+    // the chat holds anything private from somewhere else.
+    const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: capabilities(target, ctx) }).catch(() => null) : null;
+    const lent = inLent ? { tab: inLent.tab, words: !ctx.tainted || ctx.taintWeb === true || ctx.taintLent === inLent.site } : null;
+    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx) }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
     // a tool with a preview says in words what it does; the arguments themselves are on the card in full either way
     const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : def.dryRun ? `${describeCall(call.name, args).doing}.` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;
@@ -156,7 +163,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     if (tier === 'T2' || tier === 'T3') {
       try { await audit.append({ ...base, action: call.name, args, tier, decision: how, outcome: 'started' }); } catch { return envelope(false, target, name, `[${tag(target)}] ${name} was not run: the audit log could not be written, and a ${tier} action never runs unrecorded.`, { refused: true }); }
     }
-    return execute({ def, name: call.name, args, tier, how, ctx, started, base });
+    return execute({ def, name: call.name, args, tier, how, ctx: { ...ctx, lent }, started, base });
   }
 
   async function execute({ def, name, args, tier, how, ctx, started, base }) {
@@ -164,7 +171,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     let data;
     let ok = true;
     let error = null;
-    let own = false;
+    let own = null;
     try {
       if (def.kind === 'agent') {
         const r = await agent.call(target, name, args, { signal: ctx.signal, timeoutMs: def.timeoutMs ?? 60_000 });
@@ -176,7 +183,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
         // runsUnasked: whether a T2 step inside a tool (the first typing on a site) runs in this mode, by the same rules as a T2 tool
         const runsUnasked = (step, t) => policy.decide({ name: step, tier: t, source: ctx.source ?? 'user', job: ctx.job, taintAsk: ctx.tainted ? { reason: 'the chat has read outside content' } : null }).mode === 'auto';
         data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
-        if (data && typeof data === 'object' && data.yours === true) { own = true; ({ yours: own, ...data } = data); } // from a tab the person lent: private text (taint.js)
+        if (data && typeof data === 'object' && data.yours === true) { const { yours, lentSite, ...rest } = data; own = { private: yours, ...(lentSite ? { lentSite } : {}) }; data = rest; } // from a tab the person lent: private text (taint.js)
         if (data && typeof data === 'object' && data.error && Object.keys(data).length === 1) { ok = false; error = data.error; }
       }
     } catch (e) {
@@ -188,7 +195,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     await audit.append({ ...base, action: name, args, tier, decision: how, outcome: ok ? 'ok' : `error: ${clip(error, 120)}`, durationMs }).catch(() => {}); // it already ran; the started line is on record
     const label = tag(target);
     const body = ok ? wrapUntrusted(`${name} result from ${label}`, def.render ? def.render(data ?? null) : JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
-    return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...(own ? { private: true } : {}) });
+    return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...own });
   }
 
   // Restricted handles for internal tools (OpenCode, browser). They reach the agent only through allowlisted proxy routes.
@@ -226,6 +233,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     capabilities: (target, ctx) => capabilities(target, ctx),
     // the person's own terminal (terminals.js), never a tool: the model cannot name it and nothing it writes reaches it
     terminal: { open: (target, size, o) => agent.terminal(target, size, o), send: (target, term, what, body) => agent.terminalSend(target, term, what, body) },
+    lentTab: (target) => agent.browser(target, 'POST', '/view_lent', {}, { timeoutMs: 1500 }), // which tab of theirs the person has lent JARVIS: a look, for the note a turn begins with (browser-tools.js)
     info: (target) => agent.info(target),
     health: (target) => agent.health(target),
     has: (name, target) => !!lookup(name, target),

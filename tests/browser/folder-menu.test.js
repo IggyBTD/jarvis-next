@@ -147,7 +147,7 @@ test('Change folder: a chooser in the app, up and into, clear errors, Cancel, Ch
   await pick('Change folder...');
   await page.waitForSelector('#folder-dialog[open] .fd-row');
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#folder-dialog').count(), 0, 'Escape closes it');
+  await waitFor(async () => await page.locator('#folder-dialog').count() === 0); // Escape closes it; the element goes with the close event, a moment later
   await pick('Change folder...');
   await page.click('.fd-row:has-text("third")');
   await waitFor(async () => (await page.inputValue('#folder-dialog .fd-path input')) === at('third'));

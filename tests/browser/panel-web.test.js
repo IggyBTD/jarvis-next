@@ -119,6 +119,33 @@ test('lending a tab, taking it back, stopping JARVIS and letting him go on', asy
   await page.close();
 });
 
+for (const file of ['classic.html', 'index.html']) test(`${file}: lending says in the chat where to talk about the tab, and the chip goes with the loan`, async () => {
+  const page = await open(file, { zoom: file === 'classic.html' ? '1.3' : '1' }), tube = { ...TAB, title: 'YouTube', url: 'https://www.youtube.com/', icon: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect y="2" width="16" height="12" rx="3" fill="red"/><path d="M6 5l5 3-5 3z" fill="white"/></svg>')}` }, lent = { ...tube, lent: true };
+  const chip = page.locator('#lent-chip'), box = page.locator('#hud-chat-input'), hint = () => box.getAttribute('placeholder'), toast = () => page.locator('#toast').textContent();
+  await state(page, [tube]); assert.equal(await chip.isVisible(), false); const usual = await hint();
+  await page.locator('#hud-chat-input').evaluate((e) => e.blur());
+  await state(page, [lent]);
+  await chip.waitFor(); assert.match(await chip.innerText(), /^youtube\.com, lent to JARVIS/); assert.equal(await hint(), 'Ask JARVIS about this tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'hud-chat-input'); assert.ok((await said(page, 'focus')).length, 'the keys come back from the web page');
+  if (process.env.SHOTS) for (const colorScheme of ['dark', 'light']) { await page.setViewportSize(file === 'classic.html' ? { width: 2560, height: 1440 } : { width: 1280, height: 800 }); await page.emulateMedia({ colorScheme }); await page.waitForTimeout(400); await page.screenshot({ path: path.join(process.env.SHOTS, `chip-${file.split('.')[0]}-${colorScheme}.png`) }); }
+  if (process.env.SHOTS) await page.setViewportSize({ width: 1600, height: 900 });
+  // going about in the tab changes nothing, and does not take the cursor again
+  await page.locator('.bw-url').focus(); await state(page, [{ ...lent, url: 'https://www.youtube.com/watch?v=1' }]); assert.equal(await page.evaluate(() => document.activeElement.className), 'bw-url');
+  // two lent tabs: the one in view, and the helper hears which
+  const two = [lent, { ...lent, id: 2, url: 'https://b.example/' }]; done.length = 0;
+  await state(page, two, { shown: 2 }); assert.match(await chip.innerText(), /^b\.example,/); await waitFor(() => done.includes('lent'));
+  await state(page, [lent]);
+  await page.click('#lent-chip button'); assert.deepEqual(await last(page, 'take'), { web: 'take', tab: 1 });
+  await state(page, [tube]); assert.equal(await chip.isVisible(), false); assert.equal(await hint(), usual); assert.match(await toast(), /youtube\.com tab is yours alone again/);
+  await state(page, [lent]); await state(page, [{ ...tube, url: 'https://other.example/' }]); assert.match(await toast(), /left youtube\.com/);
+  await state(page, [lent]); await state(page, []); assert.match(await toast(), /was closed/);
+  // from another page the chat opens; in a narrow window the panel makes room for it
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))); await waitFor(() => page.evaluate(() => document.body.dataset.page === 'settings'));
+  await state(page, [tube]); await state(page, [lent]); assert.equal(await page.evaluate(() => document.body.dataset.page), 'chat');
+  await state(page, [tube]); await page.setViewportSize({ width: 1000, height: 800 }); await state(page, [lent]); await box.waitFor(); assert.equal(await page.evaluate(() => document.activeElement.id), 'hud-chat-input');
+  assert.deepEqual(errors, []); await page.close();
+});
+
 test('the address bar, the strip and what a site calls itself', async () => {
   const page = await open('index.html'); await state(page, []);
   await page.fill('.bw-url', 'example.org'); await page.press('.bw-url', 'Enter'); await waitFor(async () => (await said(page, 'go')).length); assert.deepEqual(await last(page, 'go'), { web: 'go', url: 'https://example.org' });

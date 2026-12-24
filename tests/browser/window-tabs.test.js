@@ -20,6 +20,8 @@ const PAGES = {
   '/set': '<title>set</title><script>document.cookie="who=me;max-age=9999"</script>', '/get': '<script>document.title="c:"+document.cookie</script>',
   '/search': '<title>S</title><form action="/found"><input name=q><button>Search</button></form>', '/found': '<title>Found</title><h1>Results</h1>',
   '/buy': '<title>B</title><form action="/found"><input name=x><button>Pay now</button></form>',
+  '/links': '<title>Links</title><a href="/two">Go on</a> <a href="/logout">Log out</a>', '/logout': '<title>Out</title>bye',
+  '/item': '<title>Item</title><form action="/found"><input name=x aria-label=Amount><button>Pay now</button></form><button type=button aria-pressed=false onclick="document.title=1">Like</button><form method=post action="/two"><textarea name=body aria-label=Comment></textarea><button>Post</button></form><a id=icon href="/two"><svg width=20 height=20></svg></a>',
   '/all': '<title>All</title><select><option>Red</option><option>Blue</option></select><button onclick="document.title=confirm(\'Sure?\')">Ask</button><button onclick="alert(\'Hello\');document.title=\'told\'">Tell</button><input type=file onchange="document.title=files[0].name"><a href="/dl" download>Save</a><a href="/found" target=_blank>New window</a><div onmouseover="document.title=\'over\'">Menu</div><input type=password name=pw>',
   '/captcha': '<title>Check</title><h1>Checking</h1><p>Please verify you are human</p>',
   '/spot': `<title>Spot</title><button ${at}300px" onclick="document.title=['hit',event.offsetX,event.offsetY].map((n)=>Math.round(n)||n).join(' ')">Spot</button>`,
@@ -154,8 +156,8 @@ test('a tab the person lends: he reads it as theirs, asks before he does anythin
   r = await yes(r); assert.equal(r.title, 'pressed');
   for (const [name, args] of [['press', { key: 'Enter' }], ['back', {}], ['reload', {}]]) assert.equal((await svc.handle(name, args)).status, 'needs_approval', name);
   assert.equal((await svc.handle('scroll', { to: 'down' })).status, 'ok');
-  // an address opens in a tab of his own, never here
-  r = await svc.handle('navigate', { url: `${A}/get` }); assert.equal(r.title, 'c:'); assert.equal(shown().title, 'pressed');
+  // another site opens in a tab of his own, never here (same-site navigation is the W-23 test below)
+  r = await svc.handle('navigate', { url: `${B}/get` }); assert.equal(r.title, 'c:'); assert.equal(shown().title, 'pressed');
   await svc.handle('tabs', { do: 'close' });
   // asked while it was lent, approved after it was taken back: nothing happens
   r = await svc.handle('tabs', { do: 'list' }); await svc.handle('tabs', { do: 'switch', tab: r.tabs[0].tab });
@@ -169,6 +171,52 @@ test('a tab the person lends: he reads it as theirs, asks before he does anythin
   // and closing his tabs leaves a lent one open
   w.say({ web: 'lend', tab: id }); await w.until(() => shown().lent); await waitFor(async () => (await svc.handle('tabs', { do: 'list' })).tabs.length === 1, { timeout: 8000 });
   await svc.handle('close', {}); await w.until(() => !shown().lent); assert.equal(w.state().tabs.length, 1);
+});
+
+test('a lent tab, used as it was handed over: looking around and searching run; another site opens his own tab; deeds still ask (W-23)', async (t) => {
+  if (skip()) { t.skip(old); return; }
+  await svc.handle('close', {}).catch(() => {});
+  await go(`${A}/links`, 'Links'); const id = shown().id;
+  w.say({ web: 'lend', tab: id }); await w.until(() => shown().lent);
+  await waitFor(async () => (await svc.handle('read', {})).url?.endsWith('/links'), { timeout: 8000 });
+  // the router asks the service which step is in the lent tab: the same site is, another is not. The service names the tab with its own pN id.
+  const lid = (await svc.handle('view_lent', {})).lent?.tab; assert.ok(lid, 'the lent tab has an id');
+  assert.equal((await svc.handle('view_lent', { url: `${A}/two` })).lent?.tab, lid, 'same site: the lent tab');
+  assert.equal((await svc.handle('view_lent', { url: `${B}/two` })).lent, null, 'another site: a tab of his own');
+  // with lent set (what the router passes), looking around runs with no approval and stays in the lent tab
+  const in_ = { lent: lid, words: true };
+  assert.equal((await svc.handle('navigate', { url: `${A}/two`, ...in_ })).status, 'ok');
+  await w.until(() => shown().id === id && shown().title === 'Two');
+  assert.equal((await svc.handle('back', in_)).status, 'ok'); await w.until(() => shown().title === 'Links');
+  assert.equal((await svc.handle('reload', in_)).status, 'ok');
+  let r = await svc.handle('read', {});
+  assert.equal((await svc.handle('click', { text: 'Go on', ...in_ })).status, 'ok', 'a same-site link follows itself');
+  await w.until(() => shown().id === id && shown().title === 'Two');
+  // a search: type the words and submit, no approval
+  assert.equal((await svc.handle('navigate', { url: `${A}/search`, ...in_ })).status, 'ok'); await w.until(() => shown().title === 'S');
+  r = await svc.handle('read', {});
+  assert.equal((await svc.handle('type', { ref: ref(r, 'textbox'), text: 'fireplace', ...in_ })).status, 'ok', 'typing into a search box runs');
+  assert.equal((await svc.handle('click', { text: 'Search', ...in_ })).status, 'ok', 'sending a search runs');
+  await w.until(() => shown().title === 'Found' && shown().id === id);
+  // everything else still asks, with lent set too, and nothing of it has happened
+  const asks = async (name, args, what) => assert.equal((await svc.handle(name, { ...args, ...in_ })).status, 'needs_approval', what);
+  await svc.handle('navigate', { url: `${A}/links`, ...in_ }); await w.until(() => shown().title === 'Links');
+  await asks('click', { text: 'Log out' }, 'a logout link');
+  await asks('navigate', { url: `${A}/logout` }, 'the same as an address');
+  await svc.handle('navigate', { url: `${A}/item`, ...in_ }); await w.until(() => shown().title === 'Item');
+  r = await svc.handle('read', {});
+  for (const [name, args] of [['click', { text: 'Like' }], ['click', { text: 'Post' }], ['click', { text: 'Pay now' }], ['click', { selector: '#icon' }], ['type', { ref: ref(r, 'textbox "Comment"'), text: 'nice' }], ['type', { ref: ref(r, 'textbox "Amount"'), text: '5' }], ['press', { key: 'Space' }]]) await asks(name, args, JSON.stringify(args));
+  // his own words go to the site unasked only while the chat holds nothing private from elsewhere
+  await svc.handle('navigate', { url: `${A}/search`, ...in_ }); await w.until(() => shown().title === 'S'); r = await svc.handle('read', {});
+  assert.equal((await svc.handle('type', { ref: ref(r, 'textbox'), text: 'fireplace', lent: lid, words: false })).status, 'needs_approval');
+  assert.equal((await svc.handle('navigate', { url: `${A}/found?q=fireplace`, lent: lid, words: false })).status, 'needs_approval');
+  // back asks for that address again: the person was at the logout page before
+  w.say({ web: 'go', url: `${A}/logout`, tab: id }); await w.until(() => shown().title === 'Out'); w.say({ web: 'go', url: `${A}/two`, tab: id }); await w.until(() => shown().title === 'Two');
+  await waitFor(async () => (await svc.handle('read', {})).url?.endsWith('/two')); await asks('back', {}, 'back to a logout address');
+  assert.equal(hits.filter((h) => h.includes('/logout')).length, 1, 'only the person went there');
+  // another site: a tab of his own, and he is told
+  const his = await svc.handle('navigate', { url: `${B}/two` }); assert.match(his.tab, /tab of your own/); assert.equal(shown().id, id);
+  w.say({ web: 'take', tab: id }); await w.until(() => !shown().lent);
 });
 
 test('stop: what he had begun does not happen any more, and only the person lets him go on', async (t) => {

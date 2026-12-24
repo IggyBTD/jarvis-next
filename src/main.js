@@ -23,6 +23,7 @@ import './core/native-chrome.js';
 import './core/shortcuts.js';
 import './core/sysview.js';
 import './core/shell.js';
+import './core/lent-chip.js';
 import './core/jarvis-mode.js';
 import './core/usage.js';
 import './core/code-home.js';

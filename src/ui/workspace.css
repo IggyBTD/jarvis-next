@@ -8,9 +8,10 @@ body:not(.ws-off) #ws-head { margin-right: var(--wc-w); /* the strip ends where 
 #ws-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; /* optical: tabs of one strip */ height: 100%; overflow-x: auto; position: relative; }
 #ws-tabs::-webkit-scrollbar { height: 0; }
 #ws-add { flex: none; width: var(--h-sm); height: var(--h-sm); margin-right: auto; }
-.ws-tab { position: relative; display: flex; align-items: center; height: var(--h-md); flex: 0 1 auto; width: 160px; /* a real width: a size container has none of its own */ min-width: 40px; padding: 0 2px 0 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); container-type: inline-size; touch-action: pan-x; } /* optical: the close button sits 2 px inside */
+.ws-tab { position: relative; display: flex; align-items: center; height: var(--h-sm); flex: 0 1 auto; width: 160px; /* a real width: a size container has none of its own */ min-width: 40px; padding: 0 2px 0 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); container-type: inline-size; touch-action: pan-x; } /* optical: the close button sits 2 px inside */
 .ws-tab:hover { background: var(--surface-2); color: var(--text); }
 .ws-tab[aria-selected="true"] { background: var(--surface-3); color: var(--text); flex-shrink: 0.25; }
+.ws-tab[aria-selected="true"]:only-child { flex-shrink: 1; } /* alone, a shrink under 1 gives up only that share and the rest is cut off */
 .ws-tab .t-label { display: flex; align-items: center; gap: var(--s-2); height: 100%; padding: 0 var(--s-1) 0 var(--s-3); border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; min-width: 0; flex: 1; }
 .ws-tab .t-label:focus-visible { outline-offset: -2px; }
 .ws-tab .t-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

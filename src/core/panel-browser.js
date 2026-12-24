@@ -179,7 +179,7 @@ function create() {
     if (loading !== line.hasAttribute('data-on')) { line.toggleAttribute('data-on', loading); const name = loading ? 'Stop' : 'Reload'; reload.innerHTML = icon(loading ? 'close' : 'refresh', { size: 16 }); reload.title = name; reload.setAttribute('aria-label', name); }
     back.disabled = !x || now.back === false; forward.disabled = !x || now.forward === false; reload.disabled = !x;
     const his = real && x && now.front === x.id && Date.now() < busyUntil && !now.paused; // he is at work in this tab
-    const [does, words, more] = !real ? ['hand', 'Give to JARVIS', 'Opens this address in a tab of JARVIS, without your login'] : x?.lent ? ['take', 'Take back', 'JARVIS may use this tab. Take it back, and he stops at once'] : x?.side === 'jarvis' ? ['stop', 'Stop JARVIS', 'He stops here until you let him go on'] : ['lend', 'Lend to JARVIS', 'Lets JARVIS use this tab, with your login. He asks before he does anything in it, and only on this site'];
+    const [does, words, more] = !real ? ['hand', 'Give to JARVIS', 'Opens this address in a tab of JARVIS, without your login'] : x?.lent ? ['take', 'Take back', 'JARVIS may use this tab. Take it back, and he stops at once'] : x?.side === 'jarvis' ? ['stop', 'Stop JARVIS', 'He stops here until you let him go on'] : ['lend', 'Lend to JARVIS', 'JARVIS works in this tab, on this site only and with your login: he reads, searches and follows links by himself, and asks you before anything else'];
     if (hand.dataset.do !== does) { hand.dataset.do = does; hand.textContent = words; hand.title = more; }
     hand.hidden = !x || !/^https?:/.test(x.url) || x.home || (x.side !== 'you' && !(does === 'stop' && his));
     stage.dataset.side = x?.side ?? '';

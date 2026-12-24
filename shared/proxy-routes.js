@@ -10,7 +10,7 @@ export const PROXY_ROUTES = {
   claude: [['GET', /^\/status$/], ['POST', /^\/(run|abort)$/]],
   browser: [
     ['GET', /^\/(health|read|screenshot|state|view_state|view_site|view_screenshot|view_stream)$/], ['POST', /^\/(navigate|read|click|type|select|press|hover|scroll|wait|back|forward|reload|tabs|dialog|upload|save_download|close|resume|confirm)$/],
-    ['POST', /^\/view_(navigate|click|type|press|scroll|back|forward|reload|close|input|tab|dialog|pick|copy|upload|resume)$/],
+    ['POST', /^\/view_(navigate|click|type|press|scroll|back|forward|reload|close|input|tab|dialog|pick|copy|upload|resume|stop|window|lent)$/],
   ],
 };
 

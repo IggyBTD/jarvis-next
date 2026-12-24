@@ -90,6 +90,7 @@ test('a new chat shows the greeting and the input card together, in the middle; 
   rig.model.script({ content: 'Hello.' });
   await send('hello');
   await page.waitForSelector('#chat-output .chat-line.assistant');
+  await page.evaluate(() => Promise.all(document.getElementById('composer-dock').getAnimations().map((a) => a.finished))); // it glides there in a quarter of a second, and the reply can be quicker
   const after = await page.evaluate(() => document.getElementById('composer-dock').getBoundingClientRect().bottom);
   assert.ok(after > 800, `the card sits at the bottom (${after})`);
   // what the reply cost the local model is shown under it and counted in the panel

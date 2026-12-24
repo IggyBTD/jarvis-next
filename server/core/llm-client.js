@@ -108,10 +108,12 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
 
   // Thinking switch, by the method in models.json (see docs/decisions.md D-07).
   // plan: { level, budget } for a profile whose thinking is "effort": the level is always sent, so nothing is left to the model's default.
+  // think: false = the Thinking toggle is off, or nothing to think about; a number = the most thinking for this message, in tokens (thinkFor)
   const thinkPlan = (use, effort, force = null, think = true) => {
     if (flags(use).thinking !== 'effort') return null;
     const t = THINK_BY_EFFORT[effort] ?? THINK_BY_EFFORT[DEFAULT_EFFORT];
-    return force || think === false ? { level: force ?? 'none', budget: 0 } : t; // think false: the Thinking toggle is off
+    if (force || think === false) return { level: force ?? 'none', budget: 0 };
+    return typeof think === 'number' && t.budget ? { ...t, budget: Math.min(t.budget, think) } : t;
   };
   function applyThinking(body, use, plan = null) {
     const { thinking } = flags(use);
@@ -205,7 +207,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
-  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta }) {
+  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false }) { // quiet: not the last reply's numbers (the app shows those)
     const plan = thinkPlan(use, effort, forceLevel, think);
     // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
     maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
@@ -295,7 +297,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     } finally { done(); }
     // Over its thinking budget, or the output cap used up by thinking with no answer: ask again with thinking off, from the notes so far.
     if (plan && plan.level !== 'none' && !forceLevel && (overBudget || (finishReason === 'length' && !content.trim() && !acc.size))) {
-      const second = await chat({ messages, tools, signal, use, effort, forceLevel: 'none', maxTokens: Math.max(maxTokens - (plan.budget ?? 0), config.maxOutputTokens ?? 0), /* the same room for the answer as the first send */ notes: `<thinking-notes>\nYour reasoning so far (cut off because it ran too long):\n${reasoning.slice(-4000)}\n</thinking-notes>\nStop reasoning. Write the answer now, directly, from these notes. Decide once: do not revise it afterwards.`, onDelta });
+      const second = await chat({ messages, tools, signal, use, effort, forceLevel: 'none', maxTokens: Math.max(maxTokens - (plan.budget ?? 0), config.maxOutputTokens ?? 0), /* the same room for the answer as the first send */ notes: `<thinking-notes>\nYour reasoning so far (cut off because it ran too long):\n${reasoning.slice(-4000)}\n</thinking-notes>\nStop reasoning. Write the answer now, directly, from these notes, or make the tool call they settled on. Decide once: do not revise it afterwards.`, onDelta });
       return { ...second, reasoning: `${reasoning}\n\n[Thinking cut off at the budget.]` };
     }
     emit(splitter.flush());
@@ -312,7 +314,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const completionTokens = usage?.completion_tokens ?? Math.ceil((content.length + reasoning.length) / 4);
     const genSeconds = tFirst === null ? 0 : Math.max((end - tFirst) / 1000, 0.001);
     const stats = { ttftMs: tFirst === null ? null : Math.round(tFirst - t0), tokensPerSec: genSeconds && completionTokens > 1 ? Number((completionTokens / genSeconds).toFixed(2)) : null, completionTokens, promptTokens: usage?.prompt_tokens ?? null, malformedChunks: bad, droppedToolCalls: splitter.dropped + echoed };
-    if (stats.tokensPerSec) last = { ...stats, at: Date.now() };
+    if (stats.tokensPerSec && !quiet) last = { ...stats, at: Date.now() };
     return { content: content.trim(), reasoning, toolCalls, finishReason, truncated, usage, stats };
   }
 

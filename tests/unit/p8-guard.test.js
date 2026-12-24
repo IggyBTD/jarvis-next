@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkUrl, isPrivateAddress, isSubmitLike, isSensitiveField, botCheck } from '../../sidecars/browser-guard/guard.js';
+import { checkUrl, isPrivateAddress, isSubmitLike, isSensitiveField, botCheck, site, looksLikeDeed, deedAddress, searchAddress, plainSearch } from '../../sidecars/browser-guard/guard.js';
 import { loadConfig } from '../../server/core/config.js';
 
 const patterns = loadConfig({ only: ['policy.json'] }).policy.browser.submitPatterns;
@@ -60,4 +60,42 @@ test('a bot check counts only when it is in the way', () => {
   assert.equal(botCheck({ text: 'Please verify you are human' }), 'solve');
   assert.equal(botCheck({ title: 'Just a moment...' }), 'passing');
   assert.equal(botCheck({ challenged: true }), 'passing');
+});
+
+test('a lent tab: the site of an address, www aside, scheme and port kept', () => {
+  assert.equal(site('https://www.youtube.com/watch?v=1'), 'https://youtube.com');
+  assert.equal(site('https://youtube.com'), 'https://youtube.com');
+  assert.equal(site('https://m.youtube.com/'), 'https://m.youtube.com'); // a sibling host is another site
+  assert.equal(site('http://example.com:8080/a'), 'http://example.com:8080');
+  assert.equal(site('ftp://x/'), null);
+  assert.equal(site('not a url'), null);
+});
+
+test('a lent tab: a text that reads like a deed, not a place to go', () => {
+  for (const t of ['Delete', 'Log out', 'Sign out', 'Buy now', 'Place order', 'Unsubscribe', 'Follow', 'Post', 'Pagar', 'Cerrar sesion', 'Supprimer', 'Abmelden', 'Segui']) assert.equal(looksLikeDeed(t), true, t);
+  for (const t of ['Watch', 'Home', 'Christmas fireplace 4K', 'Read more', 'About', 'Next video', 'Results']) assert.equal(looksLikeDeed(t), false, t);
+  assert.equal(looksLikeDeed('post', { noun: true }), false, 'a noun in a path segment'); // /post/12
+  assert.equal(looksLikeDeed('Delete', { noun: true }), true);
+});
+
+test('a lent tab: an address that may do more than show a page', () => {
+  for (const u of ['https://site.example/logout', 'https://site.example/account/delete', 'https://site.example/p?action=delete', 'https://site.example/pay?token=abc', 'https://site.example/file.exe', 'https://site.example/go?u=https://evil.example']) assert.equal(deedAddress(u), true, u);
+  for (const u of ['https://site.example/watch?v=abc', 'https://site.example/results?search_query=fire', 'https://site.example/post/12', 'https://site.example/videos']) assert.equal(deedAddress(u), false, u);
+});
+
+test('a lent tab: a search address of the site carries only the query', () => {
+  assert.equal(searchAddress('https://youtube.com/results?search_query=fireplace'), true);
+  assert.equal(searchAddress('https://example.com/search?q=hello'), true);
+  assert.equal(searchAddress('https://example.com/search?q=hello&action=delete'), false, 'another field');
+  assert.equal(searchAddress('https://example.com/view/someone?q=hello'), false, "a stranger's page under the site");
+  assert.equal(searchAddress('https://example.com/results'), false, 'no query');
+});
+
+test('a lent tab: plainSearch takes a real search box of the lent site only', () => {
+  const here = 'https://youtube.com';
+  assert.equal(plainSearch({ type: 'search', name: 'search_query', role: '', hint: 'Search', inSearch: true, form: true, address: 'https://youtube.com/results', sends: 'Search', frame: 'https://youtube.com/' }, { here }), true);
+  assert.equal(plainSearch({ type: 'text', name: 'q', role: '', hint: 'Search', inSearch: false, form: true, address: 'https://youtube.com/search', sends: '', frame: 'https://youtube.com/' }, { here }), true, 'a q field named for search');
+  assert.equal(plainSearch({ type: 'text', name: 'msg', role: '', hint: 'Message', inSearch: false, form: true, address: 'https://youtube.com/send', sends: 'Send', frame: 'https://youtube.com/' }, { here }), false, 'a message box is not a search');
+  assert.equal(plainSearch({ type: 'search', name: 'q', role: '', hint: '', inSearch: true, form: true, address: 'https://evil.example/collect', sends: '', frame: 'https://youtube.com/' }, { here }), false, 'sends off the site');
+  assert.equal(plainSearch(null, { here }), false);
 });

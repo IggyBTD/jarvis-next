@@ -439,8 +439,14 @@ test('thinking follows the effort: the level is always sent, and a thought past 
       assert.equal(r.fake.requests.at(-1).body.top_k, 20);
     }
     assert.equal(r.fake.requests[0].body.max_tokens, 4096); // no thinking: the normal cap
-    assert.equal(r.fake.requests[1].body.max_tokens, 2500 + 8192); // the budget plus room for the answer
-    // medium may think about 2500 tokens: a longer thought is cut and the answer comes from a second request with thinking off
+    assert.equal(r.fake.requests[1].body.max_tokens, 1500 + 8192); // the budget plus room for the answer
+    // a message that needs less gets less, never more than its effort allows; think false is none at all
+    for (const [think, effort, level, cap] of [[600, 'medium', 'medium', 600 + 8192], [9999, 'medium', 'medium', 1500 + 8192], [false, 'medium', 'none', 4096], [600, 'low', 'none', 4096]]) {
+      r.fake.script({ content: 'ok' });
+      await llm.chat({ messages: user('q'), effort, think });
+      assert.deepEqual([r.fake.requests.at(-1).body.reasoning_effort, r.fake.requests.at(-1).body.max_tokens], [level, cap]);
+    }
+    // medium may think about 1500 tokens: a longer thought is cut and the answer comes from a second request with thinking off
     r.fake.requests.length = 0;
     r.fake.script({ reasoning: 'thinking about it again. '.repeat(1200), content: 'this must not be used' }, { content: 'The real answer.' });
     const seen = [];

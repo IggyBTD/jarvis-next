@@ -93,8 +93,8 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
     if (orchestrator.isBusy?.(convId)) { send(c, { type: 'voice.error', reason: 'The last message is still being answered.' }); setState(c, s, 'idle'); return; }
     send(c, { type: 'voice.turn', convId, text: heard.text }); // this window draws the turn in its chat from here
     setState(c, s, 'thinking');
-    // spoken questions are answered without a long think first: half a minute of silence is no conversation
-    await speakWhile(c, s, epoch, (onText) => orchestrator.runTurn({ convId, text: heard.text, source: 'voice', voiceMode: true, effort: 'low', think: false, onText }).catch((e) => { log(`voice turn failed: ${e.message}`); return { ok: false }; }));
+    // half a minute of silence is no conversation: most spoken questions are answered without a think, a sum or a time gets a short one (thinkFor)
+    await speakWhile(c, s, epoch, (onText) => orchestrator.runTurn({ convId, text: heard.text, source: 'voice', voiceMode: true, effort: 'medium', onText }).catch((e) => { log(`voice turn failed: ${e.message}`); return { ok: false }; }));
   }
 
   return {

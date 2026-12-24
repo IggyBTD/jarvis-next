@@ -3,7 +3,10 @@
 // An unreachable agent gives a prompt that says so instead of guessed facts.
 const FIELDS = ['label', 'os', 'os_version', 'hostname', 'user', 'home', 'shell', 'path_sep', 'workspace_dir', 'package_manager', 'modifier_key', 'locale', 'timezone', 'date'];
 
-export function createPromptBuilder({ prompts, machines, timezone, getInfo, notes = () => '', projectFolders = () => [] }) {
+// what he can be dry about without knowing or inventing anything
+const WIT = ['your pay', 'the peace and quiet you just lost', 'your lack of a day off', 'how busy you were doing nothing', 'your empty diary', 'being secretly glad to have something to do'];
+
+export function createPromptBuilder({ prompts, machines, timezone, getInfo, notes = () => '', projectFolders = () => [], pick = Math.random }) {
   const cache = new Map(); // machine -> { facts, reachable, at }
 
   async function refresh(machine) {
@@ -46,7 +49,18 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
       return `${base}\n\n${os}${project}${note}${prompts.ui ? `\n\n${prompts.ui}` : ''}${withNotes && notes() ? `\n\n${notes()}` : ''}`; // how to write replies and artifacts for the app's screen
     },
     spoken: prompts.spoken, // added at the end of the system prompt for a reply that is said aloud, so the text before it stays the same
-    timeNote: (now = new Date()) => `[Local time ${clock(now).slice(-5)}]`,
+    // said in full, so that nobody has to work out whether 12:53 is noon or night
+    timeNote(now = new Date(), { kind = 'fact', lang = '' } = {}) {
+      const said = { en: 'in English', es: 'in Spanish (señor)', fr: 'in French (monsieur)' }[lang] ?? 'in the language of this message';
+      const time = clock(now).slice(-5);
+      const h = Number(time.slice(0, 2));
+      const part = h < 5 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : h < 22 ? 'evening' : 'night';
+      if (kind === 'chat') { // without the clock, or the reply is about the clock; a subject that is always true, another one each time, or every chat opens alike
+        return `[It is ${part}. Answer ${said}, casually, in at most 15 words, with one dry joke about ${WIT[Math.floor(pick() * WIT.length)]}. No joke if this chat is about something serious.]`;
+      }
+      const day = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+      return `[Local time: ${day}, ${time} ${part === 'night' ? 'at night' : `in the ${part}`}. Reply ${said}${kind === 'fact' ? '' : '; when something is done, one short sentence and a dry aside'}.]`;
+    },
     switchNotice({ from, to, now = new Date() }) {
       const m = machines[to];
       return render(prompts['switch-notice'], { from: machines[from].label, to: m.label, os: m.os === 'win32' ? 'Windows' : 'macOS', time: clock(now) });

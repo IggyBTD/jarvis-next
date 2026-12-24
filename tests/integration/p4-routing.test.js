@@ -69,7 +69,12 @@ test('prompts: per-OS text, live facts, no hardcoded machine facts, switch notic
     assert.match(pc, /PowerShell/);
     assert.match(pc, /Today is \w+day \d{4}-\d{2}-\d{2}, timezone Europe\/Madrid/); // date only: the prompt must not change from minute to minute
     assert.equal(await r.prompts.build('pc', { now: new Date('2026-10-25T20:30:00Z') }), await r.prompts.build('pc', { now: new Date('2026-10-25T20:31:00Z') }));
-    assert.match(r.prompts.timeNote(new Date('2026-10-25T20:31:00Z')), /^\[Local time \d{2}:\d{2}\]$/);
+    // the time in full: with "12:53" alone he wondered at length whether that is noon or night
+    for (const [at, said] of [['2026-12-24T11:53:00Z', 'Thursday 24 December, 12:53 in the afternoon'], ['2026-12-23T23:05:00Z', 'Thursday 24 December, 00:05 at night'], ['2026-07-01T05:00:00Z', 'Wednesday 1 July, 07:00 in the morning'], ['2026-10-25T20:31:00Z', 'Sunday 25 October, 21:31 in the evening']]) assert.equal(r.prompts.timeNote(new Date(at)), `[Local time: ${said}. Reply in the language of this message.]`);
+    // small talk is told the part of the day only: given the clock, the reply was a joke about the clock
+    const chat = r.prompts.timeNote(new Date('2026-12-24T11:53:00Z'), { kind: 'chat', lang: 'es' });
+    assert.match(chat, /^\[It is afternoon\. Answer in Spanish .*dry joke/); assert.doesNotMatch(chat, /12|53|December|Thursday/);
+    assert.match(r.prompts.timeNote(new Date('2026-12-24T11:53:00Z'), { kind: '' }), /12:53 in the afternoon.*dry aside/);
     const mac = await r.prompts.build('mac');
     assert.match(mac, /Mac \(macOS macOS 15\.1, host mac-host/);
     assert.match(mac, /zsh/);
@@ -527,4 +532,20 @@ test('the prompt says there is one model, no subagents and no coding agent to ha
   assert.ok(createAgentTasks); // the tool description lives next to it
   const src = fs.readFileSync(new URL('../../server/core/agent-tasks.js', import.meta.url), 'utf8');
   assert.match(src, /not a subagent and not another model: never use it to write text, essays or answers/);
+});
+
+test('at Medium a message is thought about only when it needs it, and after a tool that failed', async () => {
+  const r = await makeRig({ edit: (f) => Object.assign(f['models.json'], { thinkingMethod: 'request_field', thinking: { chat: 'effort', tools: 'effort', digest: false, agent: 'none' }, profiles: {} }) });
+  const levels = async (o, ...script) => { r.model.requests.length = 0; r.model.script(...script, { content: 'ok' }); await r.orchestrator.runTurn({ convId: 'think', ...o }); return r.model.requests.map((q) => q.body.reasoning_effort); };
+  const call = { toolCalls: [{ name: 'set_volume', arguments: '{"level":20}' }] };
+  try {
+    assert.deepEqual(await levels({ text: 'hey jarvis' }), ['none']);
+    assert.deepEqual(await levels({ text: 'hey jarvis', effort: 'high' }), ['medium']);
+    assert.deepEqual(await levels({ text: 'What is 47 times 86?' }), ['medium']);
+    assert.deepEqual(await levels({ text: 'What is 47 times 86?', think: false }), ['none']);
+    assert.deepEqual(await levels({ text: 'What is 47 times 86?', voiceMode: true }), ['medium']);
+    assert.deepEqual(await levels({ text: 'turn the volume down to 20' }, call), ['none', 'none']);
+    r.pc.result('set_volume', () => ({ ok: false, error: 'no sound device' }));
+    assert.deepEqual(await levels({ text: 'turn the volume down to 20' }, call), ['none', 'medium']);
+  } finally { await r.close(); }
 });

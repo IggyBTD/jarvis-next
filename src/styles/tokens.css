@@ -68,14 +68,14 @@
   --tap: 44px;               /* the smallest thing a finger is asked to hit (the phone UI, docs/mobile.md) */
 
   /* structure */
-  --strip-h: 40px;           /* title strip across both panes */
+  --strip-h: 36px;           /* title strip across both panes; what stands in it is --h-sm */
   --sidebar-w: 288px;
   --measure: 768px;          /* chat column */
   --chat-gutter: 32px;       /* least space between the chat column and the pane edge */
   --pane-gutter: 24px;
   --sidebar-gutter: 16px;
   --card-pad: 16px;
-  --wc-w: 120px;             /* three window buttons of 40 */
+  --wc-w: 96px;              /* three window buttons of 32 */
   --ws-w: 44%;
 
   /* type scale: 11 12 13 14 16 20, each with one line height */

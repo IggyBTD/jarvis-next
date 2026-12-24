@@ -97,6 +97,18 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     list: () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(dir, f))).filter(Boolean).map(({ id, title, updatedAt, lastTarget, pinned, project, messages, mode }) => ({ id, title, updatedAt, lastTarget, pinned: !!pinned, messages: messages.filter((m) => m.role === 'user').length, project: project ?? null,
       // a coding session: started as one (mode 'code'), or the model has run the coding agent in it
       mode: mode === 'code' || messages.some((m) => m.tool_calls?.some((t) => t.function?.name === 'agent_task')) ? 'code' : 'chat' })).filter((c) => c.messages > 0).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    // The model's name for a chat (chat-names.js). at: the person's messages when it looked. An empty title keeps the old one. The chat
+    // keeps its place in the list (updatedAt stays). True when the name changed; false for a deleted chat or a name typed by hand.
+    rename(id, title, at) {
+      const c = get(id);
+      if (!c || c.manual) return false;
+      const changed = !!title && title !== c.title;
+      if (changed) c.title = title;
+      c.namedAt = at;
+      write(c);
+      if (changed) onChange(id);
+      return changed;
+    },
     // rename or pin from the sidebar; a name given by hand stops the automatic one
     patch(id, { title, pinned, project }) {
       const c = get(id);

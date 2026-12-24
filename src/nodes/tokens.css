@@ -64,14 +64,14 @@
   --h-lg: 40px;
   --tap: 44px;
 
-  --strip-h: 40px;
+  --strip-h: 36px;
   --sidebar-w: clamp(288px, 23vw, 336px); /* wider than before (272): 288 at 1100, about 330 at 1440 */
   --measure: 760px;
   --chat-gutter: 32px;
   --pane-gutter: 24px;
   --sidebar-gutter: 16px;
   --card-pad: 16px;
-  --wc-w: 120px;
+  --wc-w: 96px;
   --ws-w: 44%;
 
   /* type: nothing under 12 px */

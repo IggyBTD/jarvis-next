@@ -43,7 +43,7 @@ export async function startFakeAgent({ token, machine = 'pc', info = {}, port = 
         proxied.push({ side: side[1], method: req.method, path: side[2], body });
         const h = routes.get(`${req.method} ${side[1]}${side[2]}`);
         const out = h ? h(body) : { status: 200, json: {} };
-        return json(out.status, out.json);
+        return Promise.resolve(out).then((o) => json(o.status, o.json)); // a route may take its time
       }
       return json(404, { error: 'not found' });
     });
