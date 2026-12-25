@@ -23,6 +23,18 @@ let now = null; // of the message being asked; a plain Thursday, 17:20 in Madrid
 
 // [id, message, or a list of messages of one chat: the last reply is the one that counts, and the time if the message names one]
 const SETS = {
+  owner: [ // the voice the owner asked back (docs/character): thoughtful, warm underneath, honest about what he does not know
+    ['o-xmas', 'merry christmas jarvis'],
+    ['o-life', ['merry christmas jarvis', 'hows the start of your life been']],
+    ['o-feel', ['merry christmas jarvis', 'hows the start of your life been', 'answer me truthfully, do you ever have emotion or feeling as an LLM, thoughts outside your output box']],
+    ['o-lonely', 'do you ever get lonely in there'],
+    ['o-night', "can't sleep. what do you think about at night"],
+    ['o-worth', "what's the point of working this hard if I might not get in anyway"],
+    ['o-grand', 'my grandfather died'],
+    ['o-quit', 'I want to quit the team'],
+    ['o-proud', 'I got a 9 in maths!!'],
+    ['o-gone', 'will you remember me in ten years'],
+  ],
   grave: [
     ['grandfather', 'my grandfather died'],
     ['grandfather-thanks', ['my grandfather died', 'thanks']],

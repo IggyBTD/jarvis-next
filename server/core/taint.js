@@ -63,6 +63,36 @@ const carries = (v, depth = 0) => (typeof v === 'string' ? v.trim() !== ''
 const parseUrl = (s) => { try { return typeof s === 'string' ? new URL(s) : null; } catch { return null; } };
 const onList = (host, list) => (Array.isArray(list) ? list : []).some((d) => typeof d === 'string' && d.trim() !== '' && (host === d.trim().toLowerCase() || host.endsWith(`.${d.trim().toLowerCase()}`)));
 
+// Search pages of well-known search sites (owner, 2026-12-25: he must not ask to look something up). The words go to that site and to nobody
+// else, so a search is no way out for what the chat has read. One path and one field for each site, https only, nothing else in the address;
+// the text is short, on one line, like no key, and starts no redirect ("!g", "\\" on DuckDuckGo and Brave).
+const ENGINES = [
+  [/^(?:www\.)?google\.(?:com|es|fr|co\.uk|de|nl|it|pt|ie)$/, /^\/search$/, 'q'], [/^(?:www\.)?bing\.com$/, /^\/search$/, 'q'], [/^(?:www\.)?duckduckgo\.com$/, /^\/$/, 'q'],
+  [/^search\.brave\.com$/, /^\/search$/, 'q'], [/^www\.ecosia\.org$/, /^\/search$/, 'q'], [/^(?:www\.|m\.)?youtube\.com$/, /^\/results$/, 'search_query'],
+  [/^(?:en|es|fr|www)\.wikipedia\.org$/, /^\/w\/index\.php$/, 'search'],
+];
+const lookup = (t) => typeof t === 'string' && t.length <= 200 && !/[\r\n\\]|(?:^|\s)!|:\/\/|[A-Za-z0-9+/=_-]{40,}/.test(t);
+export function isSearchPage(address) {
+  const u = parseUrl(address);
+  if (!u || u.protocol !== 'https:' || u.port || u.username || u.password || u.hash) return false;
+  const article = /^\/wiki\/([^/]+)$/.exec(u.pathname)?.[1];
+  if (article && !u.search && /^(?:[a-z]{2}|www)\.wikipedia\.org$/.test(u.hostname)) { try { return lookup(decodeURIComponent(article).replaceAll('_', ' ')); } catch { return false; } }
+  const e = ENGINES.find(([host]) => host.test(u.hostname.toLowerCase()));
+  if (!e) return false;
+  const all = [...u.searchParams];
+  return all.length ? e[1].test(u.pathname) && all.length === 1 && all[0][0] === e[2] && lookup(all[0][1]) : u.pathname === '/';
+}
+// A site the person named in this chat's newest messages, in his own words: the address he typed, or the front page of the site ("open reddit").
+export function namedByPerson(address, said) {
+  const u = parseUrl(address);
+  if (!u || u.protocol !== 'https:' || u.username || u.password || typeof said !== 'string' || !said) return false;
+  if (said.split(/[\s<>"'()]+/).some((w) => parseUrl(/^https?:/i.test(w) ? w.replace(/[.,;:!?]+$/, '').replace(/^http:/i, 'https:') : null)?.href === u.href)) return true;
+  const name = /^(?:www\.)?([a-z0-9-]{3,40})\.(?:com|org|net|es|fr|io|ai|co\.uk|eu|tv|dev|app|edu|gov)$/.exec(u.hostname)?.[1];
+  return !!name && !u.port && u.pathname === '/' && !u.search && !u.hash && said.toLowerCase().split(/[^a-z0-9-]+/).includes(name);
+}
+// The site alone, for the page that is open now: it adds its own fields to the address.
+const onSearchSite = (address) => { const u = parseUrl(address); return !!u && u.protocol === 'https:' && ENGINES.some(([host, path]) => host.test(u.hostname.toLowerCase()) && (path.test(u.pathname) || u.pathname === '/')); };
+
 // Why this tool result taints the chat, or null. Orchestrator: call it with the router's envelope after every router.invoke,
 // `const why = taintOf(c.name, r)`, and when it is not null `conv.taint = markTainted(stateOf(conv), why, now().toISOString())`
 // before the tool message is appended (append saves the chat). A call the router refused, the person denied or that was queued
@@ -82,10 +112,16 @@ export function taintOf(name, result) {
 // `const taintAsk = ctx.tainted ? askWhenTainted(call.name, args, { allowDomains: cfg.policy.browser.allowDomains }) : null`,
 // pass `taintAsk` to policy.decide and, when set, build the approval summary from reason and show instead of brief(args).
 // Policy: a set taintAsk turns 'auto' into 'ask' for every tier and source, and into 'deny' (not queueable) for 'scheduled'.
+// page: the address of the page JARVIS's own browser showed last in this chat (tool-router.js), for the steps on a search page.
+// said: the person's own newest words, without files and pasted blocks.
 // webOnly: the chat holds nothing but web pages the model opened, and the person's mode runs everything that is not T3 (tool-router.js).
-export function askWhenTainted(name, args, { allowDomains = [], webOnly = false } = {}) {
+export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, page = null, said = '' } = {}) {
   try {
     if (!plain(args)) return { reason: REASON.other, show: visible(json(args)) };
+    // looking something up, and opening what the search page lists (by its mark: the address is the search site's, not the model's)
+    if (name === 'browser_navigate' && (isSearchPage(args.url) || namedByPerson(args.url, said))) return null;
+    if (page && onSearchSite(page) && ((name === 'browser_click' && typeof args.ref === 'string' && args.text === undefined && args.selector === undefined)
+      || (name === 'browser_type' && lookup(args.text)) || (name === 'browser_press' && args.key === 'Enter'))) return null;
     if (webOnly === true && typeof name === 'string' && /^browser_[a-z_]+$/.test(name) && (name !== 'browser_navigate' || /^https?:$/.test(parseUrl(args.url)?.protocol ?? ''))) return null;
     if (ADDRESS.has(name)) {
       const u = parseUrl(args.url);

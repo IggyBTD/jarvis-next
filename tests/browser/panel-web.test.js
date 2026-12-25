@@ -139,6 +139,17 @@ for (const file of ['classic.html', 'index.html']) test(`${file}: lending says i
   await state(page, [tube]); assert.equal(await chip.isVisible(), false); assert.equal(await hint(), usual); assert.match(await toast(), /youtube\.com tab is yours alone again/);
   await state(page, [lent]); await state(page, [{ ...tube, url: 'https://other.example/' }]); assert.match(await toast(), /left youtube\.com/);
   await state(page, [lent]); await state(page, []); assert.match(await toast(), /was closed/);
+  // taken back in a chat with messages, the message box is exactly as before, and the notice does not lie over it
+  await page.evaluate(() => document.getElementById('chat-output').insertAdjacentHTML('beforeend', '<div class="chat-line user">hello</div>'));
+  await state(page, [tube]); await box.fill('one\ntwo');
+  const composer = () => page.evaluate(() => { const i = document.getElementById('hud-chat-input'); i.blur(); return [i.placeholder, i.style.height, i.value, ...['#composer-card', '#composer', '#hud-chat-input', '.composer-bar'].map((s) => JSON.stringify(document.querySelector(s).getBoundingClientRect()))]; });
+  const before = await composer();
+  await state(page, [lent]); await page.click('#lent-chip button'); await state(page, [tube]);
+  assert.deepEqual(await composer(), before);
+  await page.waitForSelector('#toast.on'); await page.waitForTimeout(300);
+  const [note, dock] = [await page.locator('#toast').boundingBox(), await page.locator('#composer-dock').boundingBox()];
+  assert.ok(note.y + note.height <= dock.y || note.y >= dock.y + dock.height, 'the notice lies over the message box');
+  await box.fill('');
   // from another page the chat opens; in a narrow window the panel makes room for it
   await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))); await waitFor(() => page.evaluate(() => document.body.dataset.page === 'settings'));
   await state(page, [tube]); await state(page, [lent]); assert.equal(await page.evaluate(() => document.body.dataset.page), 'chat');

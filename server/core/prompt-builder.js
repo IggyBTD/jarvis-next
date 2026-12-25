@@ -1,7 +1,7 @@
 // System prompt = base.md + target-<os>.md, rendered with live facts from the target agent's GET /info (refreshed at
 // session start and on every switch), plus a per-turn local clock in the schedule timezone. No machine fact is hardcoded.
 // An unreachable agent gives a prompt that says so instead of guessed facts.
-import { toneNote } from './tone.js';
+import { dangerNote } from './tone.js';
 
 const FIELDS = ['label', 'os', 'os_version', 'hostname', 'user', 'home', 'shell', 'path_sep', 'workspace_dir', 'package_manager', 'modifier_key', 'locale', 'timezone', 'date'];
 
@@ -52,17 +52,18 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
     },
     spoken: prompts.spoken, // added at the end of the system prompt for a reply that is said aloud, so the text before it stays the same
     // said in full, so that nobody has to work out whether 12:53 is noon or night
-    timeNote(now = new Date(), { kind = 'fact', lang = '', news = '', again = false } = {}) {
+    timeNote(now = new Date(), { kind = 'fact', lang = '', news = '' } = {}) {
       const said = { en: 'in English', es: 'in Spanish (señor)', fr: 'in French (monsieur)' }[lang] ?? 'in the language of this message';
-      if (['serious', 'danger', 'counsel'].includes(kind)) return toneNote({ kind, lang, news, again, timezone, now, pick }); // without wit (tone.js)
+      if (kind === 'danger') return dangerNote({ lang, news, timezone }); // where to call (tone.js)
       const time = clock(now).slice(-5);
       const h = Number(time.slice(0, 2));
       const part = h < 5 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : h < 22 ? 'evening' : 'night';
       if (kind === 'chat') { // without the clock, or the reply is about the clock; a subject that is always true, another one each time, or every chat opens alike
         return `[It is ${part}. Answer ${said}, casually, in at most 15 words, with one dry joke about ${WIT[Math.floor(pick() * WIT.length)]}. No joke if this chat is about something serious.]`;
       }
+      if (kind === 'serious') return `[This is serious for them: no joke. Reply ${said}.]`;
       const day = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'long', day: 'numeric', month: 'long' }).format(now);
-      return `[Local time: ${day}, ${time} ${part === 'night' ? 'at night' : `in the ${part}`}. Reply ${said}${kind === 'fact' ? '' : '; when something is done, one short sentence and a dry aside'}.]`;
+      return `[Local time: ${day}, ${time} ${part === 'night' ? 'at night' : `in the ${part}`}. Reply ${said}${kind === 'fact' ? '' : kind === 'counsel' ? '; they are weighing something: a few sentences of your own honest view and why, as a wise old butler who knows them, not an offer of tasks' : '; when something is done, one short sentence and a dry aside'}.]`;
     },
     switchNotice({ from, to, now = new Date() }) {
       const m = machines[to];

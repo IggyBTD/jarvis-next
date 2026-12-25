@@ -207,7 +207,7 @@ impl Tabs {
                 a.KeyEventKind(&mut kind)?; a.VirtualKey(&mut key)?;
                 let down = |k: i32| GetAsyncKeyState(k) < 0;
                 if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || !down(0x11) || down(0x12) { return Ok(()); }
-                let what = match (key, down(0x10)) { (0x4C, false) => "address", (0x54, false) => "new", (0x57, false) => "close", (0x1B, true) => "leave", _ => return Ok(()) };
+                let what = match (key, down(0x10)) { (0x4C, false) => "address", (0x54, false) => "new", (0x57, false) => "close", (0x48, false) => "history", (0x1B, true) => "leave", _ => return Ok(()) };
                 a.SetHandled(true)?;
                 e(Ev::Key(what));
                 Ok(())

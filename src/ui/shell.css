@@ -271,6 +271,7 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
 /* a short message that fades in over the corner of the window (a chat exported, a chat copied) */
 #toast { position: fixed; left: 50%; bottom: var(--s-6); translate: -50% 0; z-index: 420; max-width: min(480px, 90vw); padding: var(--s-2) var(--s-4); background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); font-size: var(--fs-3); line-height: var(--lh-sm); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
 #toast.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+body:is([data-page="chat"], [data-page="code"]) #toast { bottom: auto; top: calc(var(--s-8) + var(--s-4)); } /* at the bottom it lay over the message box */
 #attach-wrap { position: relative; display: inline-flex; }
 #attach-menu { right: auto; left: 0; width: 240px; }
 

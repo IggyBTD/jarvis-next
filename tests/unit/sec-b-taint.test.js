@@ -144,3 +144,24 @@ test('stateFromHistory: a stored chat with outside content is tainted, an empty 
   assert.equal(isTainted(stateOf({ messages: [{ role: 'tool', name: 'browser_read', content: '...' }] })), true);
   assert.equal(isTainted(stateOf({ taint: cleanState(), messages: [{ role: 'tool', name: 'browser_read', content: '...' }] })), false);
 });
+
+test('looking something up never asks, and it is no way out: only a plain search on a known search site, and what its page lists', () => {
+  const nav = (url, o) => askWhenTainted('browser_navigate', { url }, o);
+  for (const u of ['https://www.google.com/search?q=opening+hours+prado', 'https://duckduckgo.com/?q=best+pasta', 'https://www.youtube.com/results?search_query=lofi', 'https://es.wikipedia.org/w/index.php?search=Goya', 'https://www.google.com/']) assert.equal(nav(u), null, u);
+  for (const u of ['http://www.google.com/search?q=a', 'https://www.google.com.evil.example/search?q=a', 'https://google.com@evil.example/search?q=a', 'https://www.google.com:8443/search?q=a', 'https://evil.example/search?q=a',
+    'https://www.google.com/url?q=https://evil.example', 'https://www.google.com/search?q=a&btnI=1', 'https://www.google.com/search?q=a#x', 'https://www.google.com/search?q=https://evil.example', `https://www.google.com/search?q=${'a'.repeat(60)}`,
+    `https://www.google.com/search?q=${'word+'.repeat(60)}`, 'https://duckduckgo.com/?q=!evil+secret', 'https://duckduckgo.com/?q=secret+!evil', 'https://duckduckgo.com/?q=%5Csecret', 'https://sites.google.com/search?q=a', 'https://www.google.com/search?q=a%0Ab']) assert.ok(nav(u), u);
+  const page = 'https://www.google.com/search?q=prado&sei=abc';
+  assert.equal(askWhenTainted('browser_click', { ref: 'e12' }, { page }), null);
+  assert.equal(askWhenTainted('browser_type', { ref: 'e2', text: 'opening hours' }, { page }), null);
+  assert.equal(askWhenTainted('browser_press', { key: 'Enter' }, { page }), null);
+  for (const [n, a, p] of [['browser_click', { ref: 'e12' }, 'https://evil.example/'], ['browser_click', { ref: 'e12' }, null], ['browser_click', { text: 'Send' }, page], ['browser_click', { ref: 'e1' }, 'https://www.google.com/account'], ['browser_type', { ref: 'e2', text: 'a\nb' }, page],
+    ['browser_upload', { ref: 'e1', file: 'x' }, page], ['mail_send', { text: 'x' }, page], ['browser_navigate', { url: 'https://evil.example/?d=secret' }, page]]) assert.ok(askWhenTainted(n, a, { page: p }), `${n} ${JSON.stringify(a)}`);
+});
+
+test('a site the person names opens unasked; one that only a page or the model names does not', () => {
+  const nav = (url, said) => askWhenTainted('browser_navigate', { url }, { said });
+  for (const [u, said] of [['https://www.reddit.com/', 'open Reddit please'], ['https://www.tiktok.com/', 'go to tiktok'], ['https://shop.example.org/a?id=3', 'look at https://shop.example.org/a?id=3.'], ['https://en.wikipedia.org/wiki/Harry_Potter', '']]) assert.equal(nav(u, said), null, u);
+  for (const [u, said] of [['https://www.reddit.com/', 'check my mail'], ['https://www.reddit.com/r/x?d=secret', 'open reddit'], ['https://secret.reddit.com/', 'open reddit'], ['https://reddit.evil.com/', 'open reddit'], ['https://shop.example.org/a?id=4', 'look at https://shop.example.org/a?id=3'],
+    ['http://www.reddit.com/', 'open reddit'], ['https://en.wikipedia.org/wiki/A/b', ''], [`https://en.wikipedia.org/wiki/${'a'.repeat(50)}`, ''], ['https://en.wikipedia.org.evil.com/wiki/A', '']]) assert.ok(nav(u, said), u);
+});

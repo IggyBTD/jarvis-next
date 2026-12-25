@@ -92,3 +92,21 @@ test('the model cannot be switched while a reply is being written', async () => 
     await c.close();
   } finally { await app.stop(); await pc.close(); await mac.close(); await model.close(); t.cleanup(); }
 });
+
+test('started before Tailscale is up, the server answers on its address as soon as it is there', async () => {
+  const model = await startFakeModel();
+  const t = testConfig((f) => { f['models.json'].baseUrl = model.url; f['machines.json'].machines.mac.host = '127.0.0.1'; f['schedules.json'].jobs.digest.enabled = false; f['digest.json'].gmail = false; f['digest.json'].calendar = false; });
+  generateTokens(t.cfg);
+  const app = await createServerApp({ cfg: t.cfg, log: () => {} });
+  let up = false;
+  try {
+    const a = await app.start({ port: 0, resolve: () => (up ? { host: '127.0.0.2', reason: 'test' } : { host: '127.0.0.1', reason: 'test' }), lookAgainMs: 30 });
+    const there = () => fetch(`http://127.0.0.2:${a.port}/`, { signal: AbortSignal.timeout(1000) }).then((r) => r.status, () => 0);
+    assert.equal(a.address, '127.0.0.1');
+    assert.equal(await there(), 0);
+    up = true;
+    for (let i = 0; i < 50 && !(await there()); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.notEqual(await there(), 0);
+    assert.equal((await fetch(`http://127.0.0.2:${a.port}/api/state`)).status, 401, 'the same door, with the same lock');
+  } finally { await app.stop(); await model.close(); t.cleanup(); }
+});

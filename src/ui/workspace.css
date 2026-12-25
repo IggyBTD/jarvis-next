@@ -241,10 +241,10 @@ details:not([open]) > summary > .p-chev { transform: rotate(-90deg); }
 .bw-tab .t-x { flex: none; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); opacity: 0; }
 .bw-tab:is(:hover, [aria-selected="true"]) .t-x, .bw-tab .t-x:focus-visible { opacity: 1; }
 .bw-tab .t-x:hover { background: var(--surface-4); color: var(--text); }
-.bw-bar { display: flex; align-items: center; gap: var(--s-1); flex: none; padding: 0 var(--s-2) var(--s-2); }
+.bw-bar { position: relative; display: flex; align-items: center; gap: var(--s-1); flex: none; padding: 0 var(--s-2) var(--s-2); }
 .bw-bar .icon-btn { flex: none; } .bw-bar .icon-btn:disabled { opacity: 0.4; }
-.bw-url { flex: 1; min-width: 0; height: var(--h-md); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
-.bw-url:focus { outline: none; border-color: var(--accent); }
+.bw-url, .bw-h-search { flex: 1; min-width: 0; height: var(--h-md); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
+.bw-url:focus, .bw-h-search:focus { outline: none; border-color: var(--accent); }
 .bw-hand { flex: none; height: var(--h-md); margin-left: var(--s-1); white-space: nowrap; }
 .bw-empty[data-cover] { position: absolute; inset: 0; max-width: none; display: grid; place-content: center; background: var(--surface-1); }
 /* a page that loads: the line creeps to nine tenths and stays there, so nothing keeps moving; it leaves when the page is in */
@@ -270,3 +270,30 @@ details:not([open]) > summary > .p-chev { transform: rotate(-90deg); }
 .bw-ask p { margin: 0; color: var(--text); font-size: var(--fs-3); line-height: var(--lh-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
 .bw-ask-row { display: flex; justify-content: flex-end; gap: var(--s-2); }
 .bw-paste { position: absolute; bottom: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
+/* history: the list lies where the page is, the suggestions hang under the address field (browser-history.js, history-view.js) */
+.bw-history { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--surface-1); color: var(--text); text-align: left; }
+.bw-history[hidden] { display: none; }
+.bw-h-head { display: flex; align-items: center; gap: var(--s-2); flex: none; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); }
+.bw-h-head h3 { flex: 1; min-width: 0; margin: 0; font: 600 var(--fs-5)/var(--lh-md) var(--sans); }
+.bw-history .bw-h-search { flex: none; height: var(--h-md); margin: 0 var(--s-2) var(--s-2); }
+.bw-h-rows { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--s-2) var(--s-2); }
+.bw-h-date { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-3) 0 var(--s-1) var(--s-2); }
+.bw-h-date h4 { margin: 0; color: var(--text-2); font: 600 var(--fs-2)/var(--lh-xs) var(--sans); }
+.bw-h-day, .bw-h-more { flex: none; height: var(--h-sm); white-space: nowrap; }
+.bw-h-more { display: block; margin: var(--s-3) auto; }
+.bw-h-row { display: flex; align-items: center; gap: var(--s-1); border-radius: var(--r-sm); }
+.bw-h-row:is(:hover, :focus-within) { background: var(--surface-3); }
+.bw-h-row .icon-btn { flex: none; width: var(--h-sm); height: var(--h-sm); opacity: 0; }
+.bw-h-row:is(:hover, :focus-within) .icon-btn { opacity: 1; }
+.bw-h-open { display: flex; align-items: center; gap: var(--s-3); flex: 1; min-width: 0; padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; }
+.bw-h-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } /* optical: a focus ring */
+.bw-h-open time { flex: none; color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); }
+.bw-h-words { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.bw-h-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-h-title { font-size: var(--fs-3); line-height: var(--lh-sm); }
+.bw-h-site { color: var(--text-3); font-size: var(--fs-2); line-height: var(--lh-xs); }
+.bw-h-none { margin: var(--s-5) auto; max-width: 320px; color: var(--text-2); text-align: center; font-size: var(--fs-3); line-height: var(--lh-md); }
+.bw-suggest { position: absolute; z-index: 5; top: calc(100% - var(--s-1)); left: var(--s-2); right: var(--s-2); margin: 0; padding: var(--s-1); list-style: none; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm); box-shadow: var(--shadow); }
+.bw-suggest[hidden] { display: none; }
+.bw-suggest li { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-1) var(--s-2); border-radius: var(--r-sm); color: var(--text); cursor: pointer; }
+.bw-suggest li:is(:hover, [aria-selected="true"]) { background: var(--surface-4); }

@@ -9,6 +9,8 @@ import { icon } from '../icons/index.js';
 import { serverFetch, serverMode, state as link, onLink, isOnline } from './server-link.js';
 import { el } from './panel-ui.js';
 import { hasTabs, tell, follow } from './panel-web.js';
+import { record as remember } from './browser-history.js';
+import { historyList, suggestions } from './history-view.js';
 
 const post = async (body) => { const r = await serverFetch('/browser/do', { method: 'POST', body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? 'The browser did not answer.'); return j; };
 const toast = (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } }));
@@ -40,13 +42,21 @@ function create() {
   const back = btn('chevron-left', 'Back', () => act({ type: 'back' })), forward = btn('chevron-right', 'Forward', () => act({ type: 'forward' })), reload = btn('refresh', 'Reload', () => act(shownTab()?.loading ? { type: 'tab', do: 'stop', tab: now.shown } : { type: 'reload' }));
   const hand = el('button', { type: 'button', className: 'av-btn bw-hand', textContent: 'Give to JARVIS', title: 'Opens this address in a tab of JARVIS, without your login' });
   hand.addEventListener('click', () => act({ type: hand.dataset.do === 'stop' ? 'stop' : 'tab', do: hand.dataset.do, tab: now.shown }));
-  const bar = el('form', { className: 'bw-bar' }, back, forward, reload, address, hand);
+  // the history of the window's own tabs: the list takes the place of the page, so the view steps aside as it does for the empty page
+  const past = historyList({
+    changed: (open) => { pastBtn.setAttribute('aria-expanded', String(open)); if (open) tell('focus'); view?.look(); },
+    open: (url, fresh) => { past.close(); if (fresh) { say(''); into = true; tell('go', { url }); } else go(url); },
+  });
+  const pastBtn = btn('clock', 'History', () => past.toggle());
+  pastBtn.classList.add('bw-past'); pastBtn.title = 'History (Ctrl+H)'; pastBtn.setAttribute('aria-expanded', 'false'); pastBtn.hidden = true;
+  const hints = suggestions(address, () => real, (url) => { go(url); address.blur(); });
+  const bar = el('form', { className: 'bw-bar' }, back, forward, reload, address, hand, pastBtn, hints.list);
   const notice = el('div', { className: 'bw-notice', role: 'status', hidden: true });
   const canvas = el('canvas', { className: 'bw-canvas', tabIndex: 0 });
   canvas.setAttribute('role', 'application'); canvas.setAttribute('aria-label', 'Web page. The mouse and the keys go to the page. Press Control and Shift with Escape to leave it.');
   const over = el('div', { className: 'bw-over' }); // lists, menus and the ring that shows where JARVIS clicks
   const empty = el('div', { className: 'bw-empty' });
-  const stage = el('div', { className: 'bw-stage' }, canvas, over, empty);
+  const stage = el('div', { className: 'bw-stage' }, canvas, over, empty, past.box);
   const pick = el('input', { type: 'file', hidden: true });
   const paste = el('textarea', { className: 'bw-paste', tabIndex: -1, ariaHidden: 'true' }); // composed letters (accents) and pasting arrive here
   const line = el('i', { className: 'bw-load', ariaHidden: 'true' }); // how far a page is: it creeps on while the page loads and ends with it
@@ -63,7 +73,7 @@ function create() {
   async function start(p) {
     pane = p;
     if (box.parentNode !== p) p.append(box);
-    if (real !== hasTabs()) { stop(); real = hasTabs(); now = { tabs: [], shown: null, width: 1000, height: 700 }; canvas.dataset.on = ''; box.toggleAttribute('data-real', real); }
+    if (real !== hasTabs()) { stop(); real = hasTabs(); now = { tabs: [], shown: null, width: 1000, height: 700 }; canvas.dataset.on = ''; box.toggleAttribute('data-real', real); past.close(); pastBtn.hidden = !real; }
     if (real) { startReal(); return; }
     if (on) { size(); canvas.focus({ preventScroll: true }); return; }
     if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
@@ -108,7 +118,7 @@ function create() {
   const page = () => { const x = shownTab(); return !!x && x.url !== 'about:blank' && !x.fresh; };
   async function startReal() {
     if (!view) {
-      view = follow({ stage, canvas, wants: () => real && on && page() });
+      view = follow({ stage, canvas, wants: () => real && on && page() && !past.isOpen() });
       window.addEventListener('jarvis:web', ({ detail: m }) => { if (real) fromWindow(m); });
     }
     if (!on) { on = true; tell('hello'); view.start(); } else view.look();
@@ -119,7 +129,8 @@ function create() {
   }
   function fromWindow(m) {
     if (m.type === 'state') {
-      if (now.shown !== m.shown) canvas.dataset.on = '';
+      if (now.shown !== m.shown) { canvas.dataset.on = ''; past.close(); }
+      remember(m.tabs); // the person's own pages, once loaded
       now = { ...now, ...m, error: null }; if (page()) wanted = '';
       paint();
       if (into && page()) { into = false; tell('in'); }
@@ -128,7 +139,7 @@ function create() {
     if (m.type === 'refused') { wanted = ''; paint(); say(m.reason ? `This address was not opened: ${m.reason}.`.replace(/\.\.$/, '.') : 'This address was not opened.'); }
     if (m.type === 'note') { if (m.download) toast({ started: `Downloading ${m.download}`, done: `${m.download} is in Downloads`, failed: `${m.download} could not be downloaded` }[m.state]); else say(m.text); }
     if (m.type === 'focus') stage.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // a press in the page closes an open menu, as a press beside it does
-    if (m.type === 'key') { if (m.key === 'close') act({ type: 'tab', do: 'close', tab: now.shown }); else { tell('focus'); if (m.key === 'new') act({ type: 'tab', do: 'new' }); address.focus(); } }
+    if (m.type === 'key') { if (m.key === 'history') { tell('focus'); past.toggle(); } else if (m.key === 'close') act({ type: 'tab', do: 'close', tab: now.shown }); else { tell('focus'); if (m.key === 'new') act({ type: 'tab', do: 'new' }); address.focus(); } }
   }
   // What the picture's side asks the helper for, asked of the window
   async function inWindow(b) {
@@ -259,7 +270,7 @@ function create() {
 
   // ---- the address bar ----------------------------------------------------------------------------------------------------------------------
   async function go(typed) {
-    say('');
+    say(''); past.close(); hints.close();
     const url = addressOf(typed);
     try { wanted = new URL(url).host.replace(/^www\./, ''); } catch { wanted = 'the page'; }
     if (!shownTab() || shownTab().url === 'about:blank') canvas.dataset.on = '';
@@ -274,7 +285,13 @@ function create() {
   }
   bar.addEventListener('submit', (e) => { e.preventDefault(); if (address.value.trim()) { go(address.value); if (real) address.blur(); else canvas.focus(); } });
   address.addEventListener('focus', () => address.select());
-  address.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); bar.requestSubmit(); } if (e.key === 'Escape') { address.value = shownTab()?.url ?? ''; canvas.focus(); } });
+  address.addEventListener('keydown', (e) => { e.stopPropagation(); if (hints.key(e)) return; if (e.key === 'Enter') { e.preventDefault(); bar.requestSubmit(); } if (e.key === 'Escape') { address.value = shownTab()?.url ?? ''; canvas.focus(); } });
+
+  // before the app's and the address field's own keys
+  document.addEventListener('keydown', (e) => {
+    if (!real || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'h' || !box.checkVisibility() || document.querySelector('dialog:modal')) return;
+    e.preventDefault(); e.stopPropagation(); hints.close(); past.toggle();
+  }, true);
 
   // ---- the mouse and the keys: collected, sent together, one request at a time so they arrive in order ----------------------------------------
   let queue = [], sending = false;

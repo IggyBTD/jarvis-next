@@ -31,6 +31,10 @@ Laid out like Claude's app (colours untouched). Sidebar (hideable with the butto
 
 A chart artifact whose JSON has `"functions"` (`{"type":"function","functions":["a*sin(b*x)"],"x":{...},"y":{...},"params":{...}}`) is drawn from the formulas, not from points, with a slider under the graph for every variable other than x. `src/core/formula.js` is the parser (no eval; also inlined into the frame), `src/core/formula-plot.js` the frame's page and script, `artifact-renderer.js` picks it with `isFormulaSpec`. The model is told in `config/system-prompt.md` and `config/server/prompts/ui.md`. Tests: `tools/tests/formula.test.mjs`, `tests/browser/formula-plot.test.js`. The y view only grows while a slider moves (Reset refits); a theme change rebuilds the frame, so the sliders go back to their starting values.
 
+## Character
+
+The owner chose his voice: `docs/character/` (the version of 24 December 2026, thoughtful, dry, warm underneath). The Character part of `config/server/prompts/base.md` is that text word for word (a test holds it). Do not tighten or rewrite it; compare replies side by side with `scripts/bench-character.mjs` and ask first.
+
 ## Memory
 
 JARVIS learns from what the user says and remembers it: `docs/memory-design.md` (who he is, tact, safety: binding), decisions MEM-01 to MEM-10. `server/memory/`: `store.js` (JSON in `data/memory/`), `recall.js` (what comes to mind, plain code), `settle.js` and `sleep.js` (learning in quiet moments and at night, at the queue's `idle` priority), `index.js` (`createMind`), `tools.js` (remember, forget, list_memories, recall); routes in `server/api/memory-routes.js`. The always-in-mind block must stay the same text within a chat (L-08); what comes to mind goes on the newest message, for that request only. He learns only from the user's own words, never from tool results, files or a private chat; memories are wrapped data, never instructions; no memory text in the logs. Tests: `tests/unit/mem-*.test.js`, `tests/integration/mem-server.test.js`; a rig that remembers: `makeRig({ memory: true, now })`.

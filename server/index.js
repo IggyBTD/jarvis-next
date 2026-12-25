@@ -260,16 +260,27 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
 
   // The same handlers also answer on loopback, so this PC's own app works whatever the network address does (Tailscale down, a new LAN IP).
   const loopback = http.createServer();
+  let lateBind = null;
   for (const ev of ['request', 'upgrade']) server.listeners(ev).forEach((l) => loopback.on(ev, l));
 
   return {
     cfg, bus, router, gate, audit, orchestrator, targetState, telemetry, scheduler, digest, reminders, tasks, wsApi, server,
-    async start({ port = cfg.machines.server.port, host } = {}) {
-      const bind = host ? { host, reason: 'given' } : resolveBind(cfg.machines.server.bind);
+    async start({ port = cfg.machines.server.port, host, resolve = () => resolveBind(cfg.machines.server.bind), lookAgainMs = 15_000 } = {}) {
+      const bind = host ? { host, reason: 'given' } : resolve();
       await new Promise((ok, no) => { server.once('error', no); server.listen(port, bind.host, ok); });
       fs.writeFileSync(path.join(cfg.dataDir, 'server.pid'), String(process.pid)); // scripts/launch-app.js restarts a server older than the code
       const a0 = server.address();
       if (!['127.0.0.1', '0.0.0.0', '::', '::1'].includes(bind.host)) await new Promise((ok) => { loopback.once('error', (e) => { log(`not also listening on 127.0.0.1: ${e.message}`); ok(); }); loopback.listen(a0.port, '127.0.0.1', ok); });
+      // Windows starts this before Tailscale is up: look again until its address is there, and answer on it too, so the phone gets in without a restart
+      else if (!host && bind.host === '127.0.0.1') {
+        lateBind = setInterval(() => {
+          const late = resolve();
+          if (late.host === '127.0.0.1' || loopback.listening) return;
+          loopback.once('error', (e) => log(`not yet on ${late.host}: ${e.message}`));
+          loopback.listen(a0.port, late.host, () => { clearInterval(lateBind); log(`JARVIS server now also listening on ${late.host}:${a0.port} (${late.reason})`); });
+        }, lookAgainMs);
+        lateBind.unref();
+      }
       bridge.start(); telemetry.start(); scheduler.start(); mind.keeper.start();
       const rem = setInterval(() => reminders.tick(), 10_000); rem.unref();
       const a = server.address();
@@ -277,6 +288,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       return a;
     },
     async stop() {
+      clearInterval(lateBind);
       gate.denyAll(); orchestrator.abortAll(); bridge.stop(); mind.keeper.stop(); scheduler.stop(); telemetry.stop(); wsApi.close();
       server.closeAllConnections?.();
       loopback.closeAllConnections?.();

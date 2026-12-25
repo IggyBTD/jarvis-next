@@ -7,6 +7,7 @@ import { wrapUntrusted, clip } from '../../shared/util.js';
 import { createAgentClient, AgentUnreachable } from './agent-client.js';
 import { selectTools, allCategories } from './tool-select.js';
 import { askWhenTainted } from './taint.js';
+import { noBlocks } from '../memory/text.js';
 import { describeCall } from '../../shared/steps.js';
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,48}$/;
@@ -100,6 +101,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
   // A chat whose only outside content is web pages the model opened itself, in a mode the person chose to have everything but T3 run: there the
   // browser may be used without asking at every click (the browser itself still asks before anything is sent, paid or deleted). Once mail,
   // files or anything else of the person's was read, or in the other modes, every step on a page asks (docs/security/taint-design.md).
+  const pages = new WeakMap(); // conversation -> the page his own browser showed it last
   const webOnly = (ctx) => ctx.taintWeb === true && (ctx.source ?? 'user') === 'user' && policy.wide?.() === true;
 
   // ---- the call ---------------------------------------------------------------------------------------------------------
@@ -138,7 +140,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     // the chat holds anything private from somewhere else.
     const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: capabilities(target, ctx) }).catch(() => null) : null;
     const lent = inLent ? { tab: inLent.tab, words: !ctx.tainted || ctx.taintWeb === true || ctx.taintLent === inLent.site } : null;
-    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx) }) : null;
+    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
     // a tool with a preview says in words what it does; the arguments themselves are on the card in full either way
     const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : def.dryRun ? `${describeCall(call.name, args).doing}.` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;
@@ -185,6 +187,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
         data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
         if (data && typeof data === 'object' && data.yours === true) { const { yours, lentSite, ...rest } = data; own = { private: yours, ...(lentSite ? { lentSite } : {}) }; data = rest; } // from a tab the person lent: private text (taint.js)
         if (data && typeof data === 'object' && data.error && Object.keys(data).length === 1) { ok = false; error = data.error; }
+        if (ctx.conversation && name.startsWith('browser_')) pages.set(ctx.conversation, ok && typeof data?.url === 'string' ? data.url : null);
       }
     } catch (e) {
       ok = false;
