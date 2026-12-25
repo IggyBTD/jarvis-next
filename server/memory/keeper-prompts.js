@@ -57,6 +57,17 @@ For each note:
 One note for each thing, never two for the same.`,
 };
 
+// ---- what a later chat makes untrue -----------------------------------------------------------------------------------------------
+export const UPDATES = {
+  max: 400,
+  format: obj({ updates: list(obj({ note: { type: 'integer' }, message: { type: 'integer' }, quote: str, text: str }), 4) }),
+  system: `You keep a butler's notes about one person true. You get NOTES written earlier, numbered, and a later chat between USER and JARVIS. ${DATA}
+List the notes that are no longer true as written because of what USER says in this chat: something got fixed, finished, sold, lost, moved, stopped or cancelled, a day was changed, or he changed his mind.
+- note: its number. message: the number of USER's message. quote: the exact words copied from it that show the change, at most 20 words, never translated.
+- text: the note as it now stands, one short English sentence in the same style, without a subject, saying only what is true now: "Owns a kayak; the leak is repaired."
+A note that is only mentioned, asked about or given more detail has not changed. A question, a wish, a joke or an "if" changes nothing. When unsure, leave it out. Usually the list is empty.`,
+};
+
 // ---- a thread with a day gets the one sentence JARVIS may say once the day has come -----------------------------------------------------------
 export const FOLLOW_UP = {
   max: 80,

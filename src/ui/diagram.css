@@ -32,10 +32,39 @@
 .diagram text.c-coral { fill: var(--diagram-coral); }
 
 /* while the closing fence has not arrived, and when the SVG could not be drawn */
-/* the skeleton shown while a diagram streams: the frame of the finished one, the boxes and links of a typical flow, a caption; nothing moves */
+/* the skeleton shown while a diagram streams: the frame of the finished one, the boxes and links of a typical flow, a caption; a highlight rolls over it */
 .diagram-pending { position: relative; display: grid; place-items: center; min-height: 192px; margin: 0 0 var(--s-4); padding: var(--s-5) var(--s-4) var(--s-6); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
 .dp-row { display: flex; align-items: center; width: 100%; max-width: 420px; }
 .dp-box { flex: none; width: 24%; height: 56px; border-radius: var(--r-sm); background: var(--surface-3); }
 .dp-link { flex: 1; height: 2px; /* optical: a hairline link, like a diagram line */ background: var(--border-strong); }
 .dp-cap { position: absolute; left: var(--s-4); bottom: var(--s-3); font-size: var(--fs-2); line-height: var(--lh-xs); }
 .diagram-note { margin: calc(-1 * var(--s-3)) 0 var(--s-4); color: var(--text-3); font: 400 var(--fs-2)/var(--lh-xs) var(--sans); }
+
+/* an artifact being written (skeleton.js): the shape of what is coming. The rolling highlight is the one loop the owner asked for: it says that
+   work is going on, moves only a transform, and leaves with the last word of the artifact */
+.art-skel { position: relative; overflow: hidden; margin: 0 0 var(--s-4); padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.art-skel::after, .diagram-pending::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 8%, transparent), transparent); transform: translateX(-100%); animation: skel-roll 1.6s linear infinite; pointer-events: none; }
+.diagram-pending { overflow: hidden; }
+@keyframes skel-roll { to { transform: translateX(350%); } }
+@media (prefers-reduced-motion: reduce) { .art-skel::after, .diagram-pending::after { display: none; } }
+.as-body { display: grid; gap: var(--s-3); height: 192px; }
+.as-body i { display: block; border-radius: var(--r-sm); background: var(--surface-3); }
+[data-kind="page"] .as-body { grid-template-columns: repeat(3, 1fr); grid-template-rows: var(--s-5) 1fr var(--s-3) var(--s-3); }
+[data-kind="page"] i:first-child, [data-kind="page"] i:nth-child(2) { grid-column: 1 / -1; }
+[data-kind="chart"] .as-body { grid-auto-flow: column; align-items: end; border-bottom: 1px solid var(--border-strong); }
+[data-kind="chart"] i { height: 45%; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+[data-kind="chart"] i:nth-child(2n) { height: 70%; }
+[data-kind="chart"] i:nth-child(3n) { height: 90%; }
+[data-kind="table"] .as-body { grid-template-columns: repeat(3, 1fr); }
+[data-kind="table"] i:nth-child(-n + 3) { background: var(--border-strong); }
+[data-kind="doc"] .as-body, [data-kind="code"] .as-body { align-content: start; grid-auto-rows: var(--s-3); gap: var(--s-4); }
+[data-kind="doc"] i:first-child { width: 40%; height: var(--s-4); }
+[data-kind="doc"] i:nth-child(3n) { width: 85%; }
+[data-kind="doc"] i:last-child { width: 55%; }
+[data-kind="code"] .as-body { gap: var(--s-3); }
+[data-kind="code"] i { width: 60%; }
+[data-kind="code"] i:nth-child(2n) { width: 45%; margin-left: var(--s-5); }
+[data-kind="code"] i:nth-child(3n) { width: 75%; margin-left: var(--s-5); }
+[data-kind="diagram"] .as-body { grid-auto-flow: column; grid-template-columns: 1fr var(--s-6) 1fr var(--s-6) 1fr; align-items: center; gap: 0; }
+[data-kind="diagram"] i { height: 56px; }
+[data-kind="diagram"] i:nth-child(2n) { height: 2px; /* optical: a hairline link */ background: var(--border-strong); }

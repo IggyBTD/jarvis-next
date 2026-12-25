@@ -142,7 +142,7 @@ test('Change folder: a chooser in the app, up and into, clear errors, Cancel, Ch
   await page.keyboard.press('Enter');
   await waitFor(async () => /protected/.test(await page.textContent('.fd-say')));
   await page.click('#folder-dialog button:text-is("Cancel")');
-  assert.equal(await page.locator('#folder-dialog').count(), 0);
+  await waitFor(async () => await page.locator('#folder-dialog').count() === 0);
   assert.equal(await focused(), 'bar-folder');
   await pick('Change folder...');
   await page.waitForSelector('#folder-dialog[open] .fd-row');

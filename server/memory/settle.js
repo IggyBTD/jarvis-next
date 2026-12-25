@@ -9,7 +9,7 @@ import { isLoaded } from '../core/chat-names.js';
 import { PreemptedError } from '../core/llm-queue.js';
 import { localParts } from '../core/scheduler.js';
 import { isTainted, stateOf } from '../core/taint.js';
-import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP } from './keeper-prompts.js';
+import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, UPDATES } from './keeper-prompts.js';
 import { createSleep, wordsOf } from './sleep.js';
 import { isDelicate, isKin, langOf, ownWords, stems } from './text.js';
 
@@ -300,6 +300,22 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
         }
         if (good) { d.checked = true; d.kept = notes.filter((_, i) => good[1 + said.length + i]); d.title = good[0] ? line(d.diary.title, 80) : ''; d.text = said.filter((s, i) => good[1 + i] && !(i && !good[i] && BACK.test(s))).join(' '); d.open = open.filter((_, i) => good[1 + said.length + notes.length + i]); }
       }
+      // Earlier notes this piece makes untrue ("the engine turns at last"): no new note says that, so they are asked about by themselves.
+      const old = d.updates || !d.checked ? [] : outdatable(p);
+      if (old.length) {
+        const a = await ask(UPDATES, `NOTES:\n${wrapUntrusted('notes', old.map((it, i) => `${i + 1}. ${it.text}`).join('\n'))}\n\n${data}`);
+        const said = (Array.isArray(a?.updates) ? a.updates : []).map((x) => {
+          const it = old[x?.note - 1];
+          const from = typeof x?.quote === 'string' ? [...p.mine].sort((u, v) => (v.n === x.message) - (u.n === x.message)).find((m) => holds(m.text, x.quote)) : null;
+          const text = line(x?.text, 300).replace(/^./, (c) => c.toUpperCase());
+          return it && from && !HYPO.test(sentenceOf(from.text, x.quote)) && flat(text).split(' ').length > 1 && flat(text) !== flat(it.text) ? { id: it.id, was: it.text, text, from, quote: x.quote } : null;
+        }).filter(Boolean);
+        if (said.length) {
+          // the check reads what was true before, or "owns a kayak" has no proof in a chat that only says it was repaired
+          const b = await ask(CHECK, `Checked before, and true then:\n${wrapUntrusted('entry', said.map((u) => u.was).join(' '))}\n\n${data}\n\nLINES:\n${wrapUntrusted('lines', said.map((u, i) => `${i + 1}. About USER: ${u.text}`).join('\n'))}`);
+          if (Array.isArray(b?.lines)) d.updates = said.filter((_, i) => { const v = b.lines.find((x) => x?.number === i + 1); return v?.verdict !== 'opposite' && v?.verdict === 'supported'; });
+        }
+      }
       for (const it of d.kept ?? []) {
         if (!it.at || it.sensitive || it.ask !== undefined) continue;
         const said = await ask(FOLLOW_UP, `NOTE:\n${wrapUntrusted('note', it.text)}\nHIS WORDS:\n${wrapUntrusted('chat', `${it.context ? `${it.context}\n` : ''}${it.sources[0].quote}`)}\n\nWrite the sentence in ${LANGUAGE[langOf(it.context || it.sources[0].quote)] ?? 'English'}.`);
@@ -321,9 +337,23 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
     }
   }
 
+  // Notes of his own life, learned before this piece, that share a word with what he says in it. Notes he wrote or pinned stay his.
+  function outdatable(p) {
+    const told = wordsOf({ text: p.mine.map((m) => m.text).join(' '), cues: [], people: [] });
+    const since = p.mine[0]?.ts ?? '';
+    return store.items({ state: 'live' })
+      .filter((it) => ['fact', 'person', 'thread', 'habit'].includes(it.kind) && it.by !== 'user' && !it.pinned && it.sources.every((s) => s.ts < since))
+      .map((it) => ({ it, n: [...wordsOf(it)].filter((w) => told.has(w)).length }))
+      .filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 8).map((x) => x.it);
+  }
+
   // kept, title, text: what stood the check; nothing of it when the check could not be read
-  function keep(conv, p, { kept = [], title = '', text: checked = '', open = [], diary }, goesOn) {
+  function keep(conv, p, { kept = [], title = '', text: checked = '', open = [], diary, updates = [] }, goesOn) {
     const convId = conv.id;
+    for (const u of updates) {
+      const it = store.item(u.id); // the old words go to was[]
+      if (it) store.change(u.id, { text: u.text, sources: [...it.sources, { convId, ts: u.from.ts, quote: line(u.quote, 160) }] }, { by: 'jarvis' });
+    }
     const today = localDate(clock(), timezone);
     for (const it of kept) if (!(it.until && it.until < today) /* an old chat, read late */ && !store.forgottenHas({ text: it.text, sources: it.sources })) store.put(it);
     const name = title || goesOn?.title || (conv.manual ? line(conv.title, 80) : line(p.mine.find((m) => !m.cut)?.text ?? 'Work on a text', 60)); // never the chat's own title: it can be the start of a pasted text

@@ -1,5 +1,6 @@
 // Artifacts on the phone: a card where JARVIS made one inside a reply, a full-height viewer (the same sandboxed frame the desktop uses),
 // and the list for the Artifacts tab, found by reading the artifact tags out of your recent chats on the server.
+import { skeletonHtml } from '../core/skeleton.js';
 import { parseReply } from '../core/tool-router.js';
 import { upsertArtifact, getArtifact, listArtifacts } from '../core/artifacts.js';
 import { buildSrcdoc } from '../core/artifact-renderer.js';
@@ -14,9 +15,12 @@ const origin = new Map(); // artifact id -> { chat, at } for the list
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // the card shown in the conversation where a reply made an artifact
-export function cardHtml(p, done = false) { // done: nothing more is coming, so an artifact without its end stays that way
+function card(p, done) {
   if (p.opening || !p.id) return `<div class="m-art-card working"><span class="m-art-ic">${icon('artifacts', { size: 20 })}</span><span class="m-art-text"><span class="m-art-title">${done ? 'Artifact, not finished' : 'Making an artifact...'}</span></span></div>`;
   return `<button type="button" class="m-art-card" data-art="${escapeHtml(p.id)}"><span class="m-art-ic">${icon('artifacts', { size: 20 })}</span><span class="m-art-text"><span class="m-art-title">${escapeHtml(p.title)}</span><span class="m-art-sub">${p.complete ? `${KIND[p.type] ?? 'Artifact'} · tap to open` : done ? 'Not finished' : 'Writing...'}</span></span></button>`;
+}
+export function cardHtml(p, done = false) { // done: nothing more is coming, so an artifact without its end stays that way
+  return card(p, done) + (p.complete || done ? '' : skeletonHtml(p.opening ? '' : p.type));
 }
 export const register = (p, chat, saved = false) => { if (p.id && p.content && p.complete) { upsertArtifact({ ...p, saved }); if (!origin.has(p.id)) origin.set(p.id, { chat: chat ?? '', at: Date.now() }); } };
 

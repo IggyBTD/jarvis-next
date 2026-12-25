@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createKeeper, ownWords, resolveDay, readJson, checkItem } from '../../server/memory/settle.js';
-import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, COMPARE, THREADS, PATTERNS } from '../../server/memory/keeper-prompts.js';
+import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, COMPARE, THREADS, PATTERNS, UPDATES } from '../../server/memory/keeper-prompts.js';
 import { createStore } from '../../server/memory/store.js';
 import { createConversations } from '../../server/core/conversations.js';
 import { createBus } from '../../server/core/event-bus.js';
@@ -14,7 +14,7 @@ import { markTainted } from '../../server/core/taint.js';
 
 const TZ = 'Europe/Madrid';
 const MIN = 60_000;
-const NAMES = new Map([[ITEMS.system, 'items'], [DIARY.system, 'diary'], [DIARY_OWN.system, 'diary'], [FOLLOW_UP.system, 'ask'], [CHECK.system, 'check'], [COMPARE.system, 'compare'], [THREADS.system, 'threads'], [PATTERNS.system, 'patterns']]);
+const NAMES = new Map([[ITEMS.system, 'items'], [DIARY.system, 'diary'], [DIARY_OWN.system, 'diary'], [FOLLOW_UP.system, 'ask'], [CHECK.system, 'check'], [COMPARE.system, 'compare'], [THREADS.system, 'threads'], [PATTERNS.system, 'patterns'], [UPDATES.system, 'updates']]);
 const ENTRY = { title: 'A chat', text: 'He asked for something.', mood: '', mood_quote: '', open: [], people: [], cues_en: [], cues_es: [], cues_fr: [], sensitive: false, counsel: [], jokes: [] };
 const note = (o) => ({ message: 1, said_as: 'fact', about: 'USER', true_for: 'years', kind: 'fact', when: '', subject: 'subject', people: [], cues_en: [], cues_es: [], cues_fr: [], sensitive: false, ...o });
 
@@ -505,4 +505,22 @@ test('a line of the story without its notes, or with a number of its own, is dro
   await keeper.sleep();
   assert.deepEqual(store.story().lines.map((l) => l.text), ['Wants to be called Alex.', 'Studies chemistry in Graz.']);
   assert.ok(!c.asked.find((a) => a.what === 'story').data.includes('Alex')); // his own note is never given to the model to reword
+});
+
+test('a later chat that makes a note untrue rewrites it, with his words as proof; what he wrote himself stays', async (t) => {
+  const { chat, learns, keeper, store, c } = setup(t);
+  chat('c-1', 'My old kayak has a leak in it');
+  learns({ quote: 'My old kayak has a leak', text: 'Has a kayak with a leak.', true_for: 'months' });
+  await keeper.settle('c-1');
+  store.put({ kind: 'fact', text: 'Keeps the kayak in the shed.', by: 'user' });
+  c.at += 86_400_000;
+  chat('c-2', 'I finally repaired the kayak leak last night');
+  learns();
+  const id = store.items().find((i) => i.text === 'Has a kayak with a leak.').id;
+  c.answers.updates = { updates: [{ note: 1, message: 1, quote: 'I finally repaired the kayak leak', text: 'Has a kayak; the leak is repaired.' }, { note: 2, message: 1, quote: 'I sold the boat', text: 'Has no kayak.' }] };
+  await keeper.settle('c-2');
+  assert.equal(store.item(id).text, 'Has a kayak; the leak is repaired.');
+  assert.equal(store.item(id).was.at(-1).text, 'Has a kayak with a leak.');
+  assert.ok(texts(store).includes('Keeps the kayak in the shed.'));
+  assert.ok(!c.asked.filter((a) => a.what === 'updates').at(-1).data.includes('shed'), 'his own note is not offered for rewriting');
 });

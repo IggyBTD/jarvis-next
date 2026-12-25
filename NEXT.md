@@ -20,3 +20,15 @@ It takes about 15.6 GB, while the model itself is about 7 GB. Find out where the
 ## 3. Find any more optimizations
 
 Look for anything else that makes JARVIS faster or lighter: speed, memory, video memory, start-up time.
+
+## 4. Try another voice (searched 2026-12-25)
+
+JARVIS speaks with Kokoro (`bm_george`). No official "JARVIS TTS" and no successor to Kokoro has been announced. What was found, mostly third-party roundups, not checked against the makers' own pages:
+
+- NeuTTS Mini 1: reported released 2026-12-22, nine languages, streaming. The first one to try.
+- VoXtream3: reported December 2026, speaks word by word as text arrives, over 80 languages. Licence CC BY-NC 4.0 (no commercial use).
+- Community "JARVIS" voices: https://huggingface.co/jgkawell/jarvis (Piper) and https://huggingface.co/FuturePresentLabs/tts-jarvis (VoxCPM2). They imitate a film character's voice: personal use at most.
+
+First step: hear NeuTTS beside the current voice, and check that it runs well on this PC (video memory is shared with the model).
+
+Sources: https://www.bitdoze.com/best-open-source-tts/ , https://getstream.io/blog/best-on-device-tts-models/ , https://github.com/wildminder/awesome-ai-voice

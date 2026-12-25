@@ -39,6 +39,7 @@ import { statsLine } from './reply-stats.js';
 import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
 import { opening, keepPrivate } from './private-chat.js';
+import { skeletonHtml } from './skeleton.js';
 
 const input = document.getElementById('hud-chat-input');
 const output = document.getElementById('chat-output');
@@ -331,6 +332,8 @@ function renderAssistant(el, content, { done, quiet = false }) {
       continue;
     }
     parts.push({ kind: 'html', html: artifactCard(p, done) });
+    // a part of its own: the card counts characters and is made again on every paint, the skeleton must not be
+    if (!p.complete && !done) parts.push({ kind: 'html', html: skeletonHtml(p.opening ? '' : p.type) });
     if (p.id && p.content && (p.complete || done)) {
       const { changed } = upsertArtifact({ ...p, partial: !p.complete, saved: quiet });
       // A source file has nothing to preview: it is already written out in the session, so it
