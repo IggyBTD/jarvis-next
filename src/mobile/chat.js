@@ -2,7 +2,8 @@
 // mesh as its loading icon, and the same mesh resting under the newest reply (it glides down to the next one when you send).
 import { renderBlocks } from '../core/markdown.js';
 import { phaseText } from '../../shared/steps.js';
-import { parseReply } from '../core/tool-router.js';
+import { parseReply, splitEnding, quietEnding } from '../core/tool-router.js';
+import { sentParts } from '../core/attachments.js';
 import { cardHtml, register, openArtifact } from './artifacts.js';
 import { meshIcon, feedMesh, resetMeshFeed, restMesh } from '../core/node-mesh.js';
 import { createWork, agentEvent } from '../core/run-row.js';
@@ -93,15 +94,16 @@ function moveLogo(host, { rest = false } = {}) {
   const near = Math.abs(dy) < innerHeight * 1.5; // from far above: fade in at the new place instead of a long flight
   logo.animate(near ? [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-in-out' });
 }
-function settleLogo() {
-  const last = [...log.querySelectorAll('.m-msg.assistant')].at(-1);
+function settleLogo() { // words that a step came after are no reply
+  const last = [...log.querySelectorAll('.m-msg.assistant:not(:has(+ .steps))')].at(-1);
   if (last) moveLogo(last, { rest: true }); else logo?.remove();
 }
 
 // ---- messages ---------------------------------------------------------------------------------------------------------------------
-export function addUser(text, { animate = true } = {}) {
+export function addUser(text, { animate = true, files = [] } = {}) {
   const m = el('div', 'm-msg user');
-  m.append(el('div', 'm-bubble', text));
+  m.append(...files.map((f) => el('div', 'm-file', f.name))); // sent from the desktop: the names are enough here
+  if (text) m.append(el('div', 'm-bubble', text));
   if (animate && !calm.matches) { m.classList.add('enter'); m.addEventListener('animationend', () => m.classList.remove('enter'), { once: true }); }
   log.append(m);
   syncEmpty();
@@ -117,12 +119,12 @@ function newAssistant() {
   m.blocks = [];
   return m;
 }
-function paintProse(m, text) {
+function paintProse(m, text, done = false) {
   // artifact tags become a card that opens the viewer; the rest is markdown as before
   const next = [];
   for (const p of parseReply(text)) {
-    if (p.kind === 'text') next.push(...renderBlocks(p.text));
-    else if (p.kind === 'artifact') { register(p, state.conv.title); next.push(cardHtml(p)); }
+    if (p.kind === 'text') next.push(...renderBlocks(p.text, { done }));
+    else if (p.kind === 'artifact') { register(p, state.conv.title, done); next.push(cardHtml(p, done)); }
   }
   let i = 0;
   while (i < next.length && i < m.blocks.length && next[i] === m.blocks[i]) i++;
@@ -136,8 +138,8 @@ function paintProse(m, text) {
 }
 function addAssistant(text) {
   const m = newAssistant();
-  log.append(m);
-  paintProse(m, text);
+  paintProse(m, text, true);
+  if (m.blocks.length) log.append(m); // half a tag or only spaces: nothing to show
   syncEmpty();
   return m;
 }
@@ -237,7 +239,7 @@ export function onResume(text) { // coming back to a reply that was still being 
 export function onToolCall(e) {
   if (!turn) beginTurn();
   settleThought();
-  if (turn.live) { cancelAnimationFrame(turn.frame); paint(); turn.live = null; turn.text = ''; }
+  if (turn.live) { cancelAnimationFrame(turn.frame); paint(); if (!turn.live.blocks.length) turn.live.remove(); turn.live = null; turn.text = ''; }
   turn.work.step(e.name, machineLabel(e.target), 'running', e.args);
   turn.thinking?.remove();
   turn.thinking = null;
@@ -262,21 +264,30 @@ function endTurn() {
   delete app.dataset.busy;
   onBusy(false);
 }
+// Why nothing more came, as on the desktop.
+const endNote = (ended) => log.append(el('div', quietEnding(ended) ? 'm-note' : 'm-note bad', ended));
+function addReply(content) {
+  const { text, ended } = splitEnding(content);
+  if (text) addAssistant(text);
+  if (ended) endNote(ended);
+}
 export function onDone(e) {
-  if (!turn) { if (e.text) addAssistant(e.text); settleLogo(); return; }
+  if (!turn) { if (e.text) addReply(e.text); settleLogo(); return; }
   if (e.text) { // the server's text is the whole reply: show exactly that
     if (!turn.live) { turn.thinking?.remove(); turn.thinking = null; turn.live = newAssistant(); log.append(turn.live); }
-    turn.text = e.text;
-    paintProse(turn.live, e.text);
+    const { text, ended } = splitEnding(e.text);
+    turn.text = text;
+    paintProse(turn.live, text, true);
+    if (!turn.live.blocks.length) turn.live.remove();
+    if (ended) endNote(ended);
   } else if (turn.live && !turn.text) turn.live.remove();
   endTurn();
   follow();
 }
 export function onError(e) {
   const stopped = e.reason === 'aborted';
-  if (turn?.live && turn.text) { paintProse(turn.live, turn.text); }
-  const note = el('div', stopped ? 'm-note' : 'm-note bad', stopped ? 'Stopped' : (e.reason || 'Something went wrong.'));
-  log.append(note);
+  if (turn?.live && turn.text) { paintProse(turn.live, turn.text, true); if (!turn.live.blocks.length) turn.live.remove(); }
+  endNote(stopped ? 'Stopped' : (e.reason || 'Something went wrong.'));
   endTurn();
   follow();
 }
@@ -310,12 +321,12 @@ export function renderConversation() {
   let work = null;
   const rowOf = new Map(); // tool_call_id -> its row
   for (const m of state.conv.messages ?? []) {
-    if (m.role === 'user') { work?.end(); work = null; if (m.content) addUser(m.content, { animate: false }); }
+    if (m.role === 'user') { work?.end(); work = null; const { text, files } = sentParts(m); if (text.trim() || files.length) addUser(text, { animate: false, files }); }
     else if (m.role === 'assistant') {
-      if (m.content) addAssistant(m.content);
+      if (m.content) addReply(m.content);
       for (const t of m.tool_calls ?? []) rowOf.set(t.id, (work ??= newWork(true)).step(t.function.name, machineLabel(m.target), 'stopped', t.function.arguments));
     } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result.state, m.result);
-    if (m.ended) { work?.end(); work = null; log.append(el('div', m.ended === 'Stopped' ? 'm-note' : 'm-note bad', m.ended)); } // why nothing more came
+    if (m.ended) { work?.end(); work = null; endNote(m.ended); } // why nothing more came
   }
   work?.end();
   settleLogo();

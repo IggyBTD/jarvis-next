@@ -1,8 +1,10 @@
 // The three pages behind the tab bar besides Chat. Projects: the server's project list and the chats in each. Code: the computers JARVIS
 // can work on (tap one to make it the target) and the coding agent's sessions. Artifacts: opened on the PC for now, the page says so.
 import { hydrateIcons, icon } from '../icons/index.js';
-import { state, onLink, listChats, listProjects, saveProjects, patchChat, setTarget } from './link.js';
+import { state, onLink, isOnline, request, listChats, listProjects, saveProjects, patchChat, setTarget } from './link.js';
 import { openSheet } from './sheets.js';
+import { mountMemory } from '../core/memory-book.js';
+import { ask } from '../core/ask.js';
 import { scan, list as artifactList, openArtifact, kindOf } from './artifacts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -156,6 +158,21 @@ async function paintArtifacts() {
   draw(await scan(), false);
 }
 
+// ---- memory -----------------------------------------------------------------------------------------------------------------------------
+let book = null;
+function paintMemory() {
+  book ??= mountMemory($('m-memory'), {
+    api: request,
+    ask,
+    blocked: () => (isOnline() ? null : { title: 'Not connected', text: 'What JARVIS remembers is kept on your PC. It shows here once the PC can be reached.' }),
+    chats: async () => (await listChats()).map((c) => ({ id: c.id, name: c.title || 'New chat' })),
+    openChat: handlers.openChat,
+    say: handlers.toast,
+  });
+  book.load();
+}
+export const leaveMemory = () => book?.leave();
+
 // ---- the page API ----------------------------------------------------------------------------------------------------------------------
 export async function showPage(page) {
   if (page === 'projects') {
@@ -164,6 +181,7 @@ export async function showPage(page) {
     paintProjects();
   } else if (page === 'code') { paintCode(); try { chats = await listChats(); } catch { /* keep what is shown */ } paintCode(); }
   else if (page === 'artifacts') paintArtifacts();
+  else if (page === 'memory') paintMemory();
 }
 export function searchPage(page) {
   const input = $(`m-q-${page}`);
@@ -177,8 +195,10 @@ export function initPages(h) {
   for (const page of ['projects', 'code']) $(`m-q-${page}`).addEventListener('input', () => { queries[page] = $(`m-q-${page}`).value; if (page === 'projects') paintProjects(); else paintCode(); });
   $('m-fab-project').addEventListener('click', newProject);
   $('m-fab-session').addEventListener('click', () => h.newSession());
+  let soon = 0;
   onLink((e) => {
     const page = $('m-app').dataset.page;
+    if (page === 'memory' && ['status', 'memory.changed', 'memory.added', 'memory.removed'].includes(e.type)) { clearTimeout(soon); soon = setTimeout(() => { if ($('m-app').dataset.page === 'memory') paintMemory(); }, 300); }
     if (page === 'code' && ['state', 'target', 'health', 'agent.status'].includes(e.type)) paintCode();
     if (page === 'projects' && (e.type === 'projects.changed' || e.type === 'conversations.changed')) showPage('projects');
   });

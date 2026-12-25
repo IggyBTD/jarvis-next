@@ -9,15 +9,12 @@ import { chromium } from 'playwright';
 import { makeRig, startApi } from '../rig.js';
 import { waitFor } from '../helpers.js';
 import { ROOT } from '../../server/core/config.js';
-import { createMemory, registerMemoryTools } from '../../server/core/memory.js';
 
 const VITE_PORT = 5196;
-let rig; let api; let vite; let browser; let memory;
+let rig; let api; let vite; let browser;
 
 before(async () => {
-  rig = await makeRig({ edit: (f) => { f['machines.json'].server.origins.push(`http://localhost:${VITE_PORT}`); } });
-  memory = createMemory({ dataDir: rig.cfg.dataDir });
-  registerMemoryTools(rig.router, { memory, bus: rig.bus });
+  rig = await makeRig({ memory: true, edit: (f) => { f['machines.json'].server.origins.push(`http://localhost:${VITE_PORT}`); } });
   api = await startApi(rig);
   vite = await createServer({ configFile: path.join(ROOT, 'vite.config.js'), server: { port: VITE_PORT, strictPort: true, proxy: { '/ws': { target: api.url, ws: true }, '/api': { target: api.url } } }, logLevel: 'error' });
   await vite.listen();
@@ -37,7 +34,7 @@ test('F2-5: desktop shows a new note with Undo, and Undo removes it', async () =
   await row.waitFor({ timeout: 5000 });
   assert.match(await row.textContent(), /always use metric units/);
   await row.getByRole('button', { name: 'Undo' }).click();
-  await waitFor(() => !memory.list().some((n) => n.text.startsWith('Desktop note')), { timeout: 5000 });
+  await waitFor(() => !rig.mind.store.items().some((n) => n.text.startsWith('Desktop note')), { timeout: 5000 });
   await waitFor(async () => /Note removed/.test(await row.textContent()), { timeout: 5000 });
   await page.close();
 });
@@ -51,7 +48,7 @@ test('F2-5: the phone shows a new note with Undo, and Undo removes it', async ()
   await row.waitFor({ timeout: 5000 });
   assert.match(await row.textContent(), /call the dentist on Monday/);
   await row.getByRole('button', { name: 'Undo' }).click();
-  await waitFor(() => !memory.list().some((n) => n.text.startsWith('Phone note')), { timeout: 5000 });
+  await waitFor(() => !rig.mind.store.items().some((n) => n.text.startsWith('Phone note')), { timeout: 5000 });
   await waitFor(async () => /Note removed/.test(await row.textContent()), { timeout: 5000 });
   await page.close();
 });

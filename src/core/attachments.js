@@ -108,11 +108,10 @@ export const attachmentNames = () => queue.items.map((i) => i.name);
 // What a preview card draws for a file: a picture (src) or the start of its text.
 export const previewOf = (i) => (i.kind === 'image' ? { name: i.name, src: i.content } : { name: i.name, src: i.thumb, text: i.content.slice(0, 400) });
 
-export function fileCard({ name, src, text = '' }, tag = 'div') {
+export function fileCard({ name, src, text = '', type = name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE' }, tag = 'div') {
   const make = (t, className, textContent = '') => Object.assign(document.createElement(t), { className, textContent });
   const card = make(tag, 'file-card');
   card.title = name;
-  const type = name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE';
   card.append(src ? Object.assign(make('img', 'file-pic'), { src, alt: name }) : make('span', 'file-peek', text), make('span', 'file-type', type));
   if (!src) card.append(make('span', 'file-name', name));
   return card;
@@ -127,6 +126,14 @@ export function splitAttached(message) {
     return '';
   });
   return { text, files };
+}
+// The same for a whole saved message, its pictures too: they are not kept with a local chat, and the server tells their names only.
+const isPicture = (p) => p.type !== 'text' || p.text === '[image]';
+export function sentParts(m) {
+  const list = Array.isArray(m.content) ? m.content : [{ type: 'text', text: m.content ?? '' }];
+  const { text, files } = splitAttached(list.filter((p) => !isPicture(p)).map((p) => p.text).join('\n'));
+  const pictures = (m.images ?? list.filter(isPicture)).map(() => ({ name: 'Picture', type: 'IMAGE' }));
+  return { text: m.shown ?? text, files: [...pictures, ...files] };
 }
 
 // Builds the message content for the pending text and clears the queue. images are the picture files themselves (the server

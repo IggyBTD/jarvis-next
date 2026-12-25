@@ -7,6 +7,7 @@
 #ask-dialog form { display: flex; flex-direction: column; gap: var(--s-3); }
 #ask-dialog h2 { margin: 0; font-size: var(--fs-5); }
 #ask-dialog p { margin: 0; color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+#ask-dialog #ask-note { color: var(--text-3); }
 #ask-dialog .av-input { width: 100%; box-sizing: border-box; }
 .ask-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
 .ask-foot .av-btn { height: var(--h-md); padding: 0 var(--s-5); font-weight: 600; }

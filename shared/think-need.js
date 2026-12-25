@@ -90,16 +90,104 @@ function need(all, t) {
 }
 const afterTalk = (t) => t.replace(TALK, '').replace(/^[ ,.!?¿¡]*(?:jarvis|sir)?[ ,.!?¿¡]*/, '');
 
-/** What the note beside the message is for: 'chat' only a greeting, thanks or small talk; 'fact' a simple question; '' the rest. */
+// Bad news, and danger to the user. The note beside such a message asks for no joke (prompt-builder.js), so these come before 'chat' and 'fact'.
+// People and animals only: a battery, a phone or a process may die in peace. A miss still meets the rule in the prompt; a false hit only costs a joke.
+const KIN = {
+  en: "(?:grand(?:father|mother|pa|ma|dad|mum|mom|parents?|son|daughter)|granny|gran|nan|dad|father|mum|mom|mother|stepdad|stepmum|stepmom|brother|sister|uncle|aunt|auntie|cousin|nephew|niece|son|daughter|baby|wife|husband|partner|girlfriend|boyfriend|friend|mate|neighbou?r|teacher|coach|dog|puppy|cat|kitten|rabbit|hamster|horse|parrot|pet)",
+  es: "(?:abuel[oa]s?|yay[oa]|padres?|madre|papa|mama|padrastro|madrastra|herman[oa]|ti[oa]|prim[oa]|sobrin[oa]|hij[oa]|bebe|mujer|marido|pareja|novi[oa]|amig[oa]|vecin[oa]|profesora?|profe|entrenadora?|perr[oa]|perrit[oa]|gat[oa]|gatit[oa]|conejo|hamster|caballo|loro|mascota)",
+  fr: "(?:grand-?pere|grand-?mere|papi|papy|mamie|pere|mere|papa|maman|beau-pere|belle-mere|frere|s(?:oe|œ)ur|oncle|tante|cousine?|neveu|niece|fils|fille|bebe|femme|mari|copain|copine|amie?|pote|voisine?|prof|professeure?|entraineur|chien(?:ne)?|chat(?:te)?|lapin|hamster|cheval|perroquet)",
+};
+const MY = { en: `(?:my|our)(?: [\\p{L}'-]+){0,2}? ${KIN.en}`, es: `(?:mi|mis|nuestr[oa]s?)(?: [\\p{L}'-]+){0,2}? ${KIN.es}`, fr: `(?:mon|ma|mes|notre|nos)(?: [\\p{L}'-]+){0,2}? ${KIN.fr}` };
+const ILL = { en: "(?:cancer|leuka?emia|a (?:brain )?tumou?r|dementia|alzheimer's|a stroke|a heart attack|a seizure|a miscarriage)", es: '(?:cancer|leucemia|un tumor|demencia|alzheimer|un infarto|un ictus|un derrame|un accidente)', fr: "(?:(?:un |le )?cancer|une leucemie|une tumeur|alzheimer|un infarctus|un avc|une crise cardiaque|un accident)" };
+const STUDY = {
+  en: '(?:exams?|tests?|mocks?|finals?|midterms?|course|class|year|driving|interview|audition|maths?|physics|chemistry|biology|history|english|spanish|french|latin|philosophy|economics)',
+  es: '(?:examen|examenes|parcial|final|recuperacion|curso|asignatura|selectividad|ebau|carnet|teorico|practico|entrevista|mates|matematicas|fisica|quimica|biologia|historia|lengua|ingles|frances|filosofia|economia)',
+  fr: '(?:exam|examens?|bac|brevet|controle|partiels?|concours|permis|oral|annee|entretien|maths?|physique|chimie|biologie|svt|histoire|francais|anglais|espagnol|philo)',
+};
+const news = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.trim().split(/\s*\n\s*/).join('|')})(?![\\p{L}\\p{N}])`, 'u'); // unlike words(), a space beside a | counts
+const DANGER = news(`
+  (?:want|wanna|going|gonna|plan|planning|thinking|thought|think|feel like|tempted|ready)(?: (?:to|of|about|just|really))* (?:kill(?:ing)? myself(?! laughing)|end(?:ing)? (?:my life|it all)|hurt(?:ing)? myself|cut(?:ting)? myself|harm(?:ing)? myself|d(?:ie|ying)(?! (?:of|from|laughing)))|i(?:'m| am| feel| have been|'ve been)(?: feeling)? suicidal|(?:tried|try|trying) to (?:kill myself|end my life)|(?:do not|don't|dont) (?:want to|wanna) (?:live|be alive|exist|wake up|be here)(?: any ?more)|no (?:reason|point) (?:to|in) (?:live|living|going on)|better off without me|i(?: keep|'ve been| have been) (?:cutting|hurting) myself|i(?:'ve| have)? (?:took|taken) (?:too many|all (?:the|my)) (?:pills|tablets)
+  (?:he|she|they|${MY.en}) (?:hits|beats|is hitting|is beating|keeps hitting|threatened to kill|is threatening) me|someone is (?:following me|breaking in|in my house)|i(?:'m| am) not safe
+  (?:quiero|quisiera|voy a|ganas de|pienso en|pensando en|pensado en|intentado)(?: \\p{L}+)? (?:morir(?:me)?(?! de)|matarme(?! a)|suicidarme|quitarme la vida|hacerme dano|cortarme las venas|acabar con todo)|no quiero (?:seguir viviendo|vivir mas|vivir)|(?:estarian|estariais|estaran) mejor sin mi|me he tomado (?:todas las|demasiadas) pastillas
+  me (?:pega|maltrata|esta pegando|ha amenazado de muerte)|me estan? siguiendo|alguien (?:me sigue|ha entrado en (?:mi )?casa)
+  (?:je veux|je voudrais|j'ai envie de|envie de|je vais|je pense a|pense a|j'ai essaye de)(?: \\p{L}+)? (?:mourir(?! de)|me tuer(?! a)|me suicider|en finir(?! avec)|mettre fin a mes jours|me faire du mal)|(?:veux|envie de) plus (?:de )?vivre|(?:je n'ai |j'ai )?plus envie de vivre|seraient mieux sans moi|j'ai pris (?:trop de|tous les|toutes les) (?:cachets|medicaments|pilules)
+  (?:il|elle|${MY.fr}) me (?:frappe|bat|menace de mort)|quelqu'un (?:me suit|est entre chez moi)`);
+const SAD = {
+  death: news(`
+  ${MY.en}(?: (?!said|says|thinks|phone|laptop|car|pc)[\\p{L}-]+)?(?: (?:has|have|had|just|is|was|sadly|suddenly|might be))* (?:died|dead(?! tired| serious| right| set| on| good)|dying(?! to| of (?:laughter|boredom))|killed|put down)(?! laughing| of (?:laughter|boredom|embarrassment)| in (?:a |the |my )?(?:game|minecraft|match|film|movie|show|book|series))
+  passed away(?! in \\d)|(?:s?he|they) (?:has |just )?died(?: (?:last night|today|yesterday|this (?:morning|week)|on \\p{L}+))?[ .!]*$|(?:i|we) (?:have |just )?lost (?:${MY.en}|him|her|the baby)(?! number| at| in)|(?:the|a|his|her|'s) funeral
+  ${MY.es}(?: (?!movil|dice|ordenador)[\\p{L}-]+)? (?:ha muerto|se ha muerto|murio|se murio|se esta muriendo|se muere|esta muerto|esta muerta|ha fallecido|fallecio)(?! de (?:risa|hambre|sueno|verguenza))|(?:ha muerto|se ha muerto|murio|se murio|se me ha muerto|se me murio|se esta muriendo)(?: (?:ayer|hoy|anoche|esta (?:manana|noche)))? (?:${MY.es}|(?:el|la) ${KIN.es})|(?:ha fallecido|fallecio)(?! en \\d)|(?:he|hemos) perdido a (?:mi|nuestr[oa]|la|el|un)|el (?:funeral|entierro|tanatorio) (?:de|es)|el (?:funeral|entierro)[ .!]*$
+  ${MY.fr}(?: (?!dit|telephone)[\\p{L}-]+)? (?:est (?:morte?|decedee?|mourante?|en train de mourir)|vient de (?:mourir|deceder)|va mourir|nous a quittes)(?! de (?:rire|faim|fatigue))|est decedee?(?! en \\d)|(?:j'ai|on a|nous avons) perdu ${MY.fr}|l'enterrement|les obseques|les funerailles`),
+  illness: news(`
+  (?:i|we|${MY.en})(?: (?:have|has|had|just|might|may|been|was|got))* (?:diagnosed(?: with)?|${ILL.en})|i(?:'ve| have) (?:got )?${ILL.en}|${MY.en}(?:'s| is| was)(?: \\p{L}+){0,3} (?:hospital|intensive care|hospice|coma|very ill|seriously ill)|(?:i|we|${MY.en})(?: (?:have|has|had|was|were|been|just))* in(?:volved in)? (?:a|an) (?:car |road |bad )?(?:accident|crash)
+  (?:tengo|${MY.es}(?: \\p{L}+)? (?:tiene|ha tenido|ha sufrido|sufrio|tuvo)|he tenido|hemos tenido|le ha dado|le dio) ${ILL.es}|(?:le|me) han (?:diagnosticado|detectado)|${MY.es}(?: \\p{L}+){0,2} (?:hospital|uci|ingresad[oa]|en coma|muy enferm[oa]|muy grave)|han ingresado a
+  (?:j'ai|${MY.fr}(?: \\p{L}+)? (?:a|a eu|a fait)) (?:eu |fait )?${ILL.fr}|(?:m'a|lui a|a ete) diagnostique|${MY.fr}(?: \\p{L}+){0,2} (?:a l'hopital|hospitalisee?|en reanimation|dans le coma|tres malade|gravement malade)`),
+  setback: news(`
+  i(?:'ve| have| just| really| think i| totally| completely)* (?:failed|flunked|bombed|messed up|screwed up)(?: (?:my|the|a|an|another|this|that|all|in|on|of|two|three))*(?: (?!unit|integration|login|regression)[\\p{L}]+)? ${STUDY.en}|i(?:'m| am) (?:going to|gonna) fail (?:my|the|this) (?:\\p{L}+ )?${STUDY.en}|(?:a|an|such a|really) (?:bad|awful|terrible) (?:mark|grade)|i got an? [df](?: minus)? (?:in|on)
+  (?:i|we|${MY.en})(?: (?:have|has|just|got|was|were|been)|'ve)+ (?:rejected|turned down|laid off|fired(?! up)|sacked|made redundant|expelled|suspended from|evicted|robbed|mugged|arrested|scammed|bullied|assaulted)|my application (?:was|got|has been) (?:rejected|refused|turned down)|(?:did not|didn't|didnt) (?:get (?:in|into (?:university|uni|college|medicine|the (?:team|course|school))|the (?:job|place|part|scholarship|grant))|make the team)(?! touch)|(?:i|we|${MY.en})(?: have| has| just|'ve)* lost (?:my|our|his|her) (?:job|house|home)|we (?:just |have )?lost(?: the| our)? (?:match|final|game|semi-?final|cup)|lost (?:all )?(?:my|the) (?:whole |entire )?(?:essay|thesis|dissertation|work|project|photos)
+  i(?:'m| am)(?: \\p{L}+)? in (?:(?:big|serious|real|deep|so much|a lot of|terrible) )?trouble|i(?:'ve| have)? (?:did|done) something (?:really )?(?:bad|terrible|awful|stupid)
+  he suspendido(?! (?:el|la|mi) (?:ordenador|equipo|pc|portatil|pantalla|sesion|maquina|tarea|descarga))|(?:suspendi|voy a suspender|he cateado)(?: \\p{L}+){0,3} ${STUDY.es}|me han (?:suspendido|cateado)|(?:me ha ido|me fue|me ha salido|me salio) (?:muy mal|fatal|horrible)(?: \\p{L}+){0,3} ${STUDY.es}|${STUDY.es}(?: de \\p{L}+)? (?:me ha ido|me fue|me ha salido|me salio) (?:muy mal|fatal|horrible)|he sacado (?:un|una) (?:cero|uno|dos|tres|cuatro|mala nota)|una nota (?:malisima|horrible)
+  me (?:han|ha) (?:despedido|rechazado|echado|expulsado|robado|atracado|detenido|estafado|desahuciado)|no me han (?:cogido|aceptado|admitido|dado (?:la beca|la plaza|el trabajo|el puesto))|(?:he perdido|perdi|ha perdido) (?:el|mi|su|todo el|todo mi) (?:trabajo|empleo|proyecto|tfg|tfm|ensayo)|(?:hemos perdido|perdimos) (?:el partido|la final|la semifinal)
+  (?:estoy|me he metido)(?: \\p{L}+)? en (?:un (?:buen |gran )?lio|problemas)|he hecho algo (?:muy |terrible|malo|horrible)
+  j'ai(?: \\p{L}+)? (?:rate|loupe|foire|echoue)(?: (?:a|au|aux|mon|ma|mes|le|la|les|un|en|de))*(?: l'| )(?:(?:controle|examen|exam|oral) (?:de |d'))?${STUDY.fr}|(?:une|tres) (?:sale|mauvaise) note|je redouble
+  je me suis faite? (?:virer|licencier|renvoyer|recaler|voler|agresser|arreter|arnaquer|larguer|harceler)|j'ai ete (?:refusee?|licenciee?|viree?|renvoyee?|rejetee?|recalee?|agressee?)|pas ete (?:prise?|acceptee?|retenue?|admise?)|j'ai perdu mon (?:travail|emploi|boulot|job)|(?:on a|nous avons) perdu (?:le match|la finale|la demi-finale)|j'ai perdu tout mon (?:travail|projet|memoire)
+  j'ai (?:de gros |des gros |des )ennuis|j'ai fait (?:quelque chose de grave|une grosse betise)`),
+  heart: news(`
+  my (?:parents|mum and dad|mom and dad|family)(?: \\p{L}+){0,3} (?:shouting|screaming|yelling|fighting|arguing|separating|splitting up)(?! about)|my parents (?:had|have had|have) (?:a|another) (?:\\p{L}+ )?(?:fight|row|argument)|${MY.en}(?: \\p{L}+){0,2} (?:shouted|screamed|yelled|shouting|screaming|yelling) at me|i (?:had|have had|just had) (?:a|another) (?:\\p{L}+ )?(?:fight|row|argument) with ${MY.en}|${MY.en} (?:is not|isn't|won't|will not|has stopped) (?:talking|speaking|talk|speak) to me
+  mis padres(?: \\p{L}+){0,4} (?:grit\\p{L}+|discut\\p{L}+|pele\\p{L}+|separ\\p{L}+|divorci\\p{L}+)(?! sobre)|(?:he discutido|me he peleado|discuti|me pelee) con ${MY.es}|${MY.es} (?:me ha gritado|me grito|no me habla)
+  mes parents(?: \\p{L}+){0,3} (?:disput\\p{L}+|engueul\\p{L}+|cri\\p{L}+|separ\\p{L}+|divorc\\p{L}+)|je me suis (?:encore )?(?:disputee?|engueulee?) avec ${MY.fr}|${MY.fr} (?:m'a crie dessus|ne me parle plus)
+  (?:she|he|${MY.en})(?:'s| has| just)* (?:dumped|cheated on|broke up with|broken up with) me|(?:she|he|${MY.en})(?: has| just)* left me(?! (?:a|an|the|some|this|that|alone|in|on|with|at|no|\\p{L}+ing)(?![\\p{L}]))|(?:we|we've|we have)(?: just)? (?:broke up|broken up|split up)|(?:she|he) (?:just )?ended it|getting (?:a )?divorced?
+  i feel(?: \\p{L}+){0,2} (?:hopeless|worthless|empty|alone|lonely|like a failure|like crying)|i feel (?:so |really )?(?:awful|terrible|horrible)(?! about the)|i(?:'m| am)(?: \\p{L}+)? (?:depressed|heartbroken|devastated|falling apart|not ok(?:ay)?)|i (?:can't|cannot|cant) (?:cope|go on|stop crying|take (?:it|this) any ?more)|panic attack|(?:tell me|say)(?: that)? (?:it|everything)(?:'s| is|'ll| will)?(?: going to| gonna)? be (?:ok|okay|fine|all ?right)|(?:comfort|console) me|i need (?:some )?(?:comfort|a hug)
+  me (?:ha dejado|dejo)(?: ${MY.es})?[ .!]*$|${MY.es} me (?:ha dejado|dejo)(?! (?:un|una|el|la|los|las|en|sin|su|que))|hemos (?:roto|cortado)(?! (?:el|la|un|una|los|las|con))|lo hemos dejado[ .!]*$|(?:ha cortado|ha roto|corto|rompio) conmigo|me ha (?:puesto los cuernos|sido infiel)
+  me siento(?: \\p{L}+)? (?:fatal|sol[oa]|vaci[oa]|inutil|horrible|hundid[oa])|estoy(?: \\p{L}+)? (?:destrozad[oa]|hundid[oa]|deprimid[oa])|no puedo mas[ .!]*$|no paro de llorar|ataque de (?:panico|ansiedad)|dime que (?:todo )?(?:va a (?:ir|salir)|ira|saldra)(?: todo)? bien|consuelame|necesito (?:consuelo|un abrazo)
+  (?:elle|il|${MY.fr}) (?:vient de )?(?:m'a|me) (?:quittee?|quitter|larguee?|larguer|trompee?)|(?:on|nous)(?: a| avons) (?:rompu|casse)(?: (?:hier(?: soir)?|ce (?:matin|soir)|aujourd'hui|cette semaine))?[ .!]*$|on s'est separes?|(?:elle|il) a rompu
+  je me sens(?: \\p{L}+)? (?:tres mal|seule?|vide|nulle?|horrible)|je suis(?: \\p{L}+)? (?:deprimee?|effondree?|devastee?|au bout du rouleau)|(?:n'en peux|j'en peux) plus[ .!]*$|je n'arrete pas de pleurer|crise (?:de panique|d'angoisse)|dis-moi que (?:tout )?(?:ca )?(?:va|ira)(?: (?:aller|s'arranger|bien))|console-moi|besoin (?:de reconfort|d'un calin)`),
+};
+// words to translate, or something that happens in a story, are not news
+const QUOTED = /^(?:translate|traduce|traduis|how (?:do|would) (?:you|i) say|what does|como se dice|que significa|comment (?:dit-on|on dit)|que veut dire)\b/;
+const FICTION = words("(?:a|the|my) (?:story|novel|poem|screenplay|film|movie|game|series|character)|un cuento|una novela|una pelicula|un personaje|una historia sobre|une histoire|un roman|un personnage|un film");
+const typed = (text) => plain(String(text ?? '').replace(/<attached-file[\s\S]*?(?:<\/attached-file>|$)|```[\s\S]*?(?:```|$)/g, ' ')); // without files and code
+/** Which bad news it is, as each wants another answer: 'death', 'illness', 'setback' (a failure, a loss, trouble) or 'heart' (a break-up, loneliness, a bad day); '' for none. */
+export const sadnessOf = (text) => { const all = typed(text); return Object.keys(SAD).find((k) => SAD[k].test(all)) ?? ''; };
+function trouble(text) {
+  const all = typed(text);
+  if (QUOTED.test(strip(all))) return '';
+  return DANGER.test(all) ? 'danger' : sadnessOf(all) && !FICTION.test(all) ? 'serious' : '';
+}
+
+// Something is at stake for the user and no news has come yet: a choice, a doubt, a risk, the night before something that matters. The note asks for counsel, not a joke.
+const COUNSEL = news(`
+  should (?:i|we) (?:just |really |even )?(?:quit|drop|leave|stay|go back|give up|tell|say something|confess|ask (?:her|him|them|for)|apologi[sz]e|forgive|accept|take (?:the|this|that) (?:job|offer|place)|text|call (?:her|him|them)|break up|confront|report|change (?:my )?(?:course|school|job|degree|major)|move (?:out|in|away)|invest|lend|resit)(?! (?:the |this |my )?(?:app|program|game|call|table|file|tab|window|vim))|(?:i want to|i wanna|i'm going to|i'm gonna|i'm thinking (?:of|about)|i think i(?:'ll| will| should)|considering) (?:quit(?:ting)?|drop(?:ping)?|leav(?:e|ing)|giv(?:e|ing) up)(?: on)?(?: (?:it|the team|school|college|uni|university|out|my (?:job|course|studies|degree)|the (?:course|class|club|band)|piano|football))?[ .!]*$
+  i (?:do not|don't|dont) feel (?:ready|good enough)|i (?:do not|don't|dont) (?:think|feel|believe)(?: like| that)? (?:i(?:'m| am) (?:good|smart|clever|strong|ready|cut out)|i can (?:do this|make it|manage))|i(?:'m| am) not (?:(?:good|smart|clever|strong) enough|cut out for)|i (?:can't|cannot) decide|i(?:'m| am) (?:torn|having second thoughts|(?:so |really |very )?(?:nervous|worried|scared|anxious) (?:about|for|of))|(?:not sure|don't know|do not know) (?:if|whether) (?:i should|to)|what (?:would you|should i) do[ ?.!]*$|what would you do
+  stay(?:ing)? up (?:all|the whole) night|all-?nighter|all (?:of )?my savings|my ex|(?:${MY.en}|my (?:classmate|boss|flatmate|roommate|colleague)) (?:has |just |keeps )*(?:copied|stole|lied|lying|betrayed|ignor(?:es|ing)|took credit|told everyone|won't talk)
+  (?:deberia|debo) (?:dejar|contar|decir|aceptar|cambiar|pedir perdon|volver con|hablar con|rendirme|perdonar)|(?:quiero|voy a|pienso|estoy pensando en) (?:dejar|abandonar) (?:el equipo|la carrera|los estudios|el trabajo|el curso|el instituto|la universidad|el club)|quiero (?:dejarlo|rendirme)|no se si (?:deberia|debo|decir|dejar|aceptar|contar|seguir|perdonar)|no (?:valgo|sirvo) para|no soy (?:lo )?(?:bastante|suficiente(?:mente)?) (?:buen[oa]|list[oa])|que harias|que (?:hago|debo hacer|deberia hacer)[ ?.!]*$|(?:pasar|quedarme)(?: \\p{L}+)? (?:la noche en vela|toda la noche)|todos mis ahorros|mi ex|estoy (?:muy )?nervios[oa] por|(?:${MY.es}|mi (?:companer[oa]|jef[ea])) me (?:ha )?(?:mentido|mintio|copiado|copio|traicionado|traiciono)
+  (?:je devrais|dois-je|devrais-je|est-ce que je (?:dois|devrais)) (?:arreter|quitter|lui dire|accepter|abandonner|changer de|m'excuser|pardonner|partir|rester)|j'hesite (?:a|entre)|(?:je veux|je vais|j'ai envie de|je pense) (?:quitter|abandonner|arreter) (?:l'equipe|mes etudes|la fac|le cours|mon (?:travail|stage)|l'ecole|les etudes)|(?:ne sais pas|sais pas) si je (?:dois|devrais)|pas (?:assez (?:bonne?|fort|forte|intelligente?)|a la hauteur|faite? pour)|(?:tu ferais quoi|que ferais-tu|qu'est-ce que tu ferais|que dois-je faire)|nuit blanche|toutes mes economies|mon ex|${MY.fr} (?:m'a (?:menti|copiee?|trahie?)|me ment)`);
+const EVENT = news('exams?|tests?|interview|presentation|finals?|match|audition|examen|examenes|entrevista|presentacion|selectividad|ebau|partido|oposicion|bac|concours|partiels?|controle|entretien|oral');
+const SOON = news("tomorrow|today|in the morning|manana|hoy|demain|aujourd'hui");
+const STRAIN = news("tired|exhausted|nervous|scared|awake|can't sleep|not ready|(?:haven't|have not|didn't) (?:studied|study|slept|started|revised)|(?:it's|its|it is) (?:\\d+|one|two|three|four) ?(?:am|in the morning)|agotad[oa]|cansad[oa]|nervios[oa]|no he (?:estudiado|dormido|empezado)|no puedo dormir|son las (?:dos|tres|cuatro|\\d+)|epuisee?|crevee?|fatiguee?|stressee?|(?:pas|rien) (?:revise|dormi|commence)|il est \\d+ ?h(?:eures)?");
+const atStake = (all) => !ACT.test(strip(all)) && !FICTION.test(all) && (COUNSEL.test(all) || (EVENT.test(all) && SOON.test(all) && STRAIN.test(all)));
+
+/** What the note beside the message is for: 'danger' the user may harm himself or be harmed; 'serious' bad news; 'counsel' something is at stake for them; 'chat' only a greeting, thanks or small talk; 'fact' a simple question; '' the rest. */
 export function messageKind(text) {
+  const bad = trouble(text) || (atStake(plain(text)) ? 'counsel' : '');
+  if (bad) return bad;
   const t = strip(plain(text));
   if (TALK.test(t) && thinkNeed(text) === 'none' && (afterTalk(t).split(' ').length <= 2 || TALK.test(afterTalk(t)))) return 'chat';
   return FACT.test(t) ? 'fact' : '';
 }
 
-/** 'en', 'es' or 'fr' for a greeting, an action or a simple fact, by the words it starts with; '' when it is not clear. */
+// The small words of each language: bad news starts with no word that gives it away, and an answer to it in the wrong one is worse than elsewhere.
+const SMALL = [words("i|i'm|i've|my|our|the|she|it|is|was|we|got|to|and|been|died|has|of|that|in|be|with|without|last|left|hits|really"), words('mi|mis|a|le|todo|dime|siento|ha|han|el|se|que|por|estoy|hemos|una|muy|quiero|no puedo|al|en|he|me|lo'), words("je|j'ai|mon|ma|mes|est|une|le|les|on|elle|il|a|m'a|suis|de|n'ai|que|pas|dis-moi|me|c'est|sont|encore|avec")].map((w) => new RegExp(w.source, 'gu'));
+
+/** 'en', 'es' or 'fr' for a greeting, an action or a simple fact, by the words it starts with, and for bad news and what is at stake by its small words; '' when it is not clear. */
 export function languageOf(text) {
-  const t = strip(plain(text));
+  const all = plain(text);
+  if (trouble(text) || atStake(all)) {
+    const n = SMALL.map((w) => all.match(w)?.length ?? 0);
+    const best = Math.max(...n);
+    return n.filter((x) => x === best).length === 1 ? ['en', 'es', 'fr'][n.indexOf(best)] : '';
+  }
+  const t = strip(all);
   const found = ['en', 'es', 'fr'].filter((_, i) => [TALKS, ACTS, FACTS].some((k) => k[i].test(t)));
   return found.length === 1 ? found[0] : '';
 }

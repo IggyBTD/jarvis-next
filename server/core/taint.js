@@ -15,6 +15,8 @@ const CLEAN = new Set([
   // JARVIS's own stores. They stay clean because writing to them asks once a chat is tainted (see askWhenTainted).
   'set_timer', 'set_reminder', 'list_schedules', 'remember', 'forget', 'list_memories',
 ]);
+// What JARVIS looks up in his own past (server/memory/tools.js) is as clean as the chats it comes from: the tool says so itself, and only for
+// words the person said in chats that never read anything from outside. Without that word it taints like any other result.
 
 // Tools whose text arguments go nowhere an outsider can read: reads of the person's own accounts, reads of local files, and
 // names that are checked against a config file. Every other tool asks, once the chat is tainted, when it carries any text.
@@ -71,6 +73,7 @@ export function taintOf(name, result) {
   if (r.refused === true || r.denied === true || r.queued === true) return null;
   if (r.private === true) return `a tab the person lent${typeof r.lentSite === 'string' ? ` (${r.lentSite})` : ''}`; // a page where they may be signed in: no longer "web only"
   if (typeof name === 'string' && CLEAN.has(name)) return null;
+  if (name === 'recall' && r.ok === true && plain(r.data) && r.data.clean === true) return null;
   return `${safeName(name)} ${r.ok === false ? 'error' : 'result'}`;
 }
 

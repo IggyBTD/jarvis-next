@@ -9,12 +9,12 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { mountLogos } from '../core/node-mesh.js';
 import { prettyModelName } from '../core/model-name.js';
-import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft } from './link.js';
+import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft, isPrivate, setPrivate, followUp, followUpSeen } from './link.js';
 import * as chat from './chat.js';
 import { openChats, openSettings, openApproval, openAttach, openModels } from './panels.js';
 import { sheetOpen } from './sheets.js';
 import { initDrawer, openDrawer, closeDrawer, drawerOpen } from './drawer.js';
-import { initPages, showPage, searchPage } from './pages.js';
+import { initPages, showPage, searchPage, leaveMemory } from './pages.js';
 import { saveShell } from '../sw-register.js';
 saveShell(); // the app's files stay on this device, so it opens with the PC off (src/sw.js)
 
@@ -128,7 +128,12 @@ function submitMessage() {
   renderBar();
 }
 
+const barRight = $('m-bar-right');
+let page = 'chat';
 // ---- the bar, the banner, the greeting ----------------------------------------------------------------------------------------------
+// The follow-up counts as shown only when it could be read.
+function greetingRead() { if (followUp() && !document.hidden && $('m-greet').checkVisibility()) followUpSeen(); }
+document.addEventListener('visibilitychange', greetingRead);
 let switching = null; // the name of the model the PC is loading, while it does
 function renderBar() {
   const empty = app.dataset.empty === 'true';
@@ -140,12 +145,19 @@ function renderBar() {
   if (!state.machines[state.target]) bits.length = 0;
   else if (machine && !machine.online) bits.push('offline');
   else if (model) bits.push(prettyModelName(model));
+  if (isPrivate()) bits.push('not remembered');
   $('m-title-sub').textContent = bits.join(' · ');
   $('m-title-sub').dataset.warn = machine && !machine.online ? 'true' : 'false';
   $('m-model-name').textContent = switching ?? (model ? prettyModelName(model) : 'Model');
   const hour = new Date().getHours();
-  $('m-greet').textContent = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  $('m-greet-sub').textContent = `Running on your ${label(state.target)}.`;
+  const line = followUp() ?? `${hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}.`;
+  $('m-greet').textContent = line.slice(0, -1); // the last sign is drawn in the accent colour
+  $('m-greet').nextElementSibling.textContent = line.at(-1);
+  $('m-greet-sub').textContent = isPrivate() ? 'JARVIS will not remember this chat.' : `Running on your ${label(state.target)}.`;
+  greetingRead();
+  const kind = empty ? 'private' : 'new';
+  if (page !== 'chat') return;
+  if (barRight.dataset.kind !== kind) renderBarRight('chat'); else if (kind === 'private') barRight.firstChild.setAttribute('aria-pressed', String(isPrivate()));
 }
 function renderStatus() {
   app.dataset.state = state.status;
@@ -200,7 +212,8 @@ onLink((e) => {
     case 'chat.done': chat.onDone(e); renderBar(); refreshSend(); break;
     case 'chat.error': chat.onError(e); refreshSend(); break;
     case 'unsent': if (e.here) showDraft(); toast(`Not sent, it is back in ${e.here ? 'the field' : 'its chat'}. ${e.reason.replace(/^Not sent: /, '')}`); break;
-    case 'title': case 'target': case 'health': renderBar(); break;
+    case 'title': case 'target': case 'health': case 'private': renderBar(); break;
+    case 'follow-up': if (!input.value) renderBar(); break;
     case 'gate': case 'gate.resolved': syncApprovals(); break;
     case 'agent.step': case 'agent.status': chat.agentEvent(e); break;
     case 'server-error': toast(e.reason || 'The server reported an error.'); break;
@@ -215,7 +228,6 @@ const startChat = ({ code = false } = {}) => { codeMode = code; pendingProject =
 const goChat = (id) => { codeMode = false; pendingProject = null; input.placeholder = 'Message JARVIS'; openChat(id); setPage('chat'); };
 const openList = () => openChats({ onOpen: goChat, onNew: () => startChat() });
 
-const barRight = $('m-bar-right');
 const roundButton = (name, label, run) => {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'm-round'; b.setAttribute('aria-label', label);
@@ -225,23 +237,30 @@ const roundButton = (name, label, run) => {
   return b;
 };
 function renderBarRight(page) {
-  const nodes = page === 'chat' ? [composeButton()]
-    : page === 'artifacts' ? []
+  const fresh = page === 'chat' && app.dataset.empty === 'true'; // nothing sent yet: it can still become a private chat
+  barRight.dataset.kind = fresh ? 'private' : 'new';
+  const nodes = page === 'chat' ? [...(fresh ? [privateButton()] : []), composeButton()]
+    : ['artifacts', 'memory'].includes(page) ? []
       : [roundButton('search', page === 'projects' ? 'Search projects' : 'Search sessions', () => searchPage(page))];
   barRight.replaceChildren(...nodes);
   hydrateIcons(barRight);
 }
 // New chat: one chat bubble whose top right corner is a plus, the plus lined up with the bubble's top and right edges (icons/custom/new-chat.svg)
 const composeButton = () => roundButton('new-chat', 'New chat', () => startChat());
-let page = 'chat';
+function privateButton() {
+  const b = roundButton('memory-off', 'Private chat: JARVIS will not remember it', () => setPrivate(!isPrivate()));
+  b.setAttribute('aria-pressed', String(isPrivate()));
+  return b;
+}
 let chatPos = { top: 0, atEnd: true }; // a hidden element forgets its scroll: the conversation is put back where it was
 function setPage(next) {
   const sc = $('m-scroll');
   if (page === 'chat' && next !== 'chat') chatPos = { top: sc.scrollTop, atEnd: sc.scrollHeight - sc.scrollTop - sc.clientHeight < 96 };
+  if (page === 'memory' && next !== 'memory') leaveMemory();
   const back = next === 'chat' && page !== 'chat';
   page = next;
   app.dataset.page = next;
-  for (const p of ['projects', 'code', 'artifacts']) $(`m-p-${p}`).hidden = p !== next;
+  for (const p of ['projects', 'code', 'artifacts', 'memory']) $(`m-p-${p}`).hidden = p !== next;
   for (const b of document.querySelectorAll('#m-tabs [data-tab]')) { if (b.dataset.tab === next) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   renderBarRight(next);
   if (back) { grow(); if (chatPos.atEnd) chat.afterSend(); else sc.scrollTop = chatPos.top; }
@@ -254,9 +273,9 @@ input.addEventListener('focus', () => { app.dataset.typing = 'true'; });
 // (a beat later, so a tap on the conversation that ended the typing is not moved out from under the finger by the bar coming back)
 input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) delete app.dataset.typing; }, 250));
 
-initDrawer({ onOpen: goChat, onNew: () => startChat(), onSettings: () => { if (!sheetOpen()) openSettings(); }, onViewAll: openList });
+initDrawer({ onOpen: goChat, onNew: () => startChat(), onSettings: () => { if (!sheetOpen()) openSettings(); }, onViewAll: openList, onMemory: () => setPage('memory') });
 let pendingProject = null; // a "New chat in this project": the first message files it
-initPages({ openChat: goChat, newSession: () => startChat({ code: true }), newChatIn: (p) => { startChat(); pendingProject = p.id; } });
+initPages({ toast, openChat: goChat, newSession: () => startChat({ code: true }), newChatIn: (p) => { startChat(); pendingProject = p.id; } });
 $('m-menu').addEventListener('click', () => { if (!sheetOpen()) { if (drawerOpen()) closeDrawer(); else openDrawer(); } });
 $('m-plus').addEventListener('click', () => { if (sheetOpen()) return; input.blur(); const into = getConvId(); openAttach({ onText: (t) => { if (getConvId() !== into) return; input.value = (input.value ? input.value + '\n\n' : '') + t; keepDraft(); grow(); refreshSend(); input.focus(); }, onSettings: () => openSettings(), toast }); });
 $('m-title').addEventListener('click', () => { if (!sheetOpen()) openSettings(); });

@@ -11,6 +11,7 @@ import { makeRig, startApi } from '../rig.js';
 import { waitFor } from '../helpers.js';
 import { ROOT } from '../../server/core/config.js';
 import { scanLayout } from './layout-scan.js';
+import { bookOf } from './memory-data.js';
 
 const VITE_PORT = 5198;
 const SHOTS = path.join(ROOT, 'docs', 'ui-shots', 'layout');
@@ -29,6 +30,8 @@ before(async () => {
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(([url, token]) => { try { localStorage.setItem('jarvis.server', JSON.stringify({ enabled: true, url, token })); localStorage.setItem('jarvis.theme', 'dark'); } catch { /* storage blocked */ } }, [api.wsUrl, api.uiToken]);
+  // a full book on the Memory page; the rest of the page talks to the rig
+  await page.route(/\/api\/memory$/, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, json: bookOf() }));
   await page.goto(`http://localhost:${VITE_PORT}/${PAGE}`);
   await page.waitForSelector('#target-switch:not([hidden])', { timeout: 15000 });
   hasIntel = !!(await page.$('#page-intel'));
@@ -68,7 +71,7 @@ const goto = async (p) => {
 for (const [w, h] of SIZES) {
   test(`${w}x${h}: every page, sidebar and panel shown or hidden`, async () => {
     await setSize(w, h);
-    for (const p of ['chat', 'code', 'intel', 'artifacts', 'scheduled', 'settings', ...SECTIONS].filter((x) => x !== 'intel' || hasIntel)) {
+    for (const p of ['chat', 'code', 'intel', 'artifacts', 'memory', 'scheduled', 'settings', ...SECTIONS].filter((x) => x !== 'intel' || hasIntel)) {
       await goto(p);
       for (const side of [true, false]) {
         for (const pan of p === 'chat' || p === 'code' ? [true, false] : [true]) {

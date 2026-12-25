@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import { ipAllowed, callerIp } from '../../shared/net.js';
+import { memoryScope } from './memory-routes.js';
 import { NO_VISION, MAX_IMAGE_BYTES } from '../core/conversations.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.map': 'application/json' };
@@ -53,7 +54,7 @@ export function createHealth({ llm, queue, router, machines, contextLength = nul
 const readBytes = (req, max) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > max) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
 const readBody = async (req) => { const b = await readBytes(req, 20_000); try { return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { throw Object.assign(new Error('body must be JSON'), { status: 400 }); } };
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -66,7 +67,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       const cors = origin && (sameOrigin || starterOrigin || origins.includes(origin)) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
       if (req.method === 'OPTIONS') {
         if (!cors['access-control-allow-origin']) return json(res, 403, { error: 'origin not allowed' });
-        res.writeHead(204, { ...cors, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-max-age': '600' });
+        res.writeHead(204, { ...cors, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE', 'access-control-max-age': '600' });
         return res.end();
       }
       if (origin && !cors['access-control-allow-origin']) return json(res, 403, { error: 'origin not allowed' });
@@ -117,6 +118,12 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       if (devices && p === '/api/devices' && req.method === 'GET') return json(res, 200, { devices: devices.list(), ...devices.info(), me: verdict.principal.deviceId ?? null }, cors);
       if (promptInfo && p === '/api/prompt' && req.method === 'GET') return json(res, 200, await promptInfo(), cors); // Settings: the system prompt (read only) and the personalisation text
       if (setPersonal && p === '/api/prompt/personal' && req.method === 'POST') return json(res, 200, { personal: setPersonal(String((await readBody(req)).text ?? '')) }, cors);
+      if (memory && /^\/api\/memory(\/|$)/.test(p)) { // the Memory page (memory-routes.js)
+        const allowed = may(memoryScope(req.method, p));
+        if (!allowed.ok) return refused(allowed);
+        const out = await memory(req.method, p, () => readBody(req)).catch((e) => { if (e.status) return { status: e.status, body: { error: e.message } }; throw e; });
+        return json(res, out?.status ?? 404, out?.body ?? { error: 'not found' }, cors);
+      }
       if (req.method === 'GET' && p === '/api/state') return json(res, 200, await buildState(), cors);
       if (models && p === '/api/models' && req.method === 'GET') { try { return json(res, 200, await models.list(), cors); } catch { return json(res, 502, { error: 'the model server could not be reached' }, cors); } }
       if (models && p === '/api/model' && req.method === 'POST') { // the model menu: load the chosen model (the others are unloaded) and switch the request settings to its profile
@@ -182,7 +189,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       if (one) {
         const c = conversations.get(one[1]);
         if (!c) return json(res, 404, { error: 'no such conversation' }, cors);
-        if (req.method === 'GET') return json(res, 200, { id: c.id, title: c.title, pinned: !!c.pinned, messages: conversations.transcript(c) }, cors);
+        if (req.method === 'GET') return json(res, 200, { id: c.id, title: c.title, pinned: !!c.pinned, ...(c.private ? { private: true } : {}), messages: conversations.transcript(c) }, cors);
         if (req.method === 'PATCH') { conversations.patch(c.id, await readBody(req)); return json(res, 200, { ok: true }, cors); }
         if (req.method === 'DELETE') { conversations.remove(c.id); return json(res, 200, { ok: true }, cors); }
       }

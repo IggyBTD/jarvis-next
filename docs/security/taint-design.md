@@ -20,6 +20,7 @@ Everything except the `CLEAN` set: volume, display, power, the hardware readings
 
 - A failed call taints like a successful one: its error text comes from the same place as its result (a page, a script's output, a remote service).
 - A call the router refused, the person denied, or that was queued does not taint: it never ran and the text is the router's own.
+- `recall` (2026-12-25, decision MEM-04) is clean only when the tool says so (`data.clean`): every line is a memory made of the person's own words, or comes from a chat that still exists and is itself clean. Anything else taints. After `recall` or `list_memories` a chat has lost the web-only and lent-tab exceptions below (`conv.recalled`, MEM-05), because it holds private things.
 - The stores are clean because writing to them asks once a chat is tainted, so what they hold was typed or approved by the person.
 - Task notes and coding-agent replies are appended outside the tool loop. The code that appends them must mark the chat (wiring step 4).
 

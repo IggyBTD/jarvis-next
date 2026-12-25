@@ -64,6 +64,7 @@ export function openChats({ onOpen, onNew }) {
     list.replaceChildren();
     const shown = items.filter((c) => !q || (c.title || 'New chat').toLowerCase().includes(q));
     if (!shown.length) { list.append(el('p', 'm-empty-list', items.length ? 'No chats match.' : 'No saved chats yet.')); return; }
+    if (editing) list.append(el('p', 'm-hint', 'What JARVIS learned from a chat stays when the chat is deleted. See Memory.'));
     let last = '';
     for (const c of shown) {
       const b = bucket(c.updatedAt);
@@ -73,7 +74,7 @@ export function openChats({ onOpen, onNew }) {
       open.type = 'button';
       if (c.id === getConvId()) open.setAttribute('aria-current', 'true');
       const running = state.running.has(c.id);
-      open.append(el('span', 'm-row-title', c.title || 'New chat'), el('span', running ? 'm-row-sub live' : 'm-row-sub', running ? 'Working...' : `${label(c.lastTarget ?? 'pc')} · ${ago(c.updatedAt)}`));
+      open.append(el('span', 'm-row-title', c.title || 'New chat'), el('span', running ? 'm-row-sub live' : 'm-row-sub', running ? 'Working...' : `${label(c.lastTarget ?? 'pc')} · ${ago(c.updatedAt)}${c.private ? ' · not remembered' : ''}`));
       if (c.summary) open.append(el('span', 'm-row-sum', c.summary)); // a summary line only when the chat has one
       open.addEventListener('click', () => { if (editing) return; sheet.close(); onOpen(c.id); });
       row.append(open);

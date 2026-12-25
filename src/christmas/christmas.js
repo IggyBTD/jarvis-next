@@ -100,8 +100,8 @@ export function start() {
   const words = document.createRange(); // the greeting and the line under it, only as wide as their letters
   const reading = () => {
     if (stack.querySelector('.chat-line')) { const { left, right } = $('composer-card').getBoundingClientRect(); return { left, right, top: -Infinity, bottom: Infinity }; }
-    const boxes = [$('greet'), $('greet-sub')].map((e) => { words.selectNodeContents(e); return words.getBoundingClientRect(); });
-    return { left: Math.min(...boxes.map((b) => b.left)) - 12, right: Math.max(...boxes.map((b) => b.right)) + 20, top: boxes[0].top - 6, bottom: boxes[1].bottom + 6 };
+    const boxes = [$('greet'), $('greet-sub')].filter((e) => e.textContent).map((e) => { words.selectNodeContents(e); return words.getBoundingClientRect(); });
+    return { left: Math.min(...boxes.map((b) => b.left)) - 12, right: Math.max(...boxes.map((b) => b.right)) + 20, top: boxes[0].top - 6, bottom: boxes.at(-1).bottom + 6 };
   };
   const talking = () => (page.dataset.phase === 'speaking' ? speechLevel() : 0);
   const still = () => snow?.still(document.hidden); // nobody looks

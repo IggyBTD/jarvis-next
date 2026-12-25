@@ -3,6 +3,7 @@
 // Everything here reads server-link.js; nothing here talks to the network or decides anything.
 import { isShown, shownOrder } from './models-shown.js';
 
+import { isPrivate } from './private-chat.js';
 import { setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
 import { reportService } from './service-status.js';
 import { renderMarkdown } from './markdown.js';
@@ -166,9 +167,11 @@ const greetSub = $('greet-sub');
 const greetLocal = greetSub.textContent; // each design has its own words for running without the server
 function paintWhere() {
   greetSub.textContent = !serverMode() ? greetLocal
-    : isOnline() ? 'Talking to JARVIS on your PC through the JARVIS server.'
-      : state.status === 'connecting' ? 'Connecting to JARVIS on your PC...' : 'Not connected to JARVIS on your PC.';
+    : isPrivate() ? 'JARVIS will not remember this chat.'
+    : isOnline() || state.status === 'connecting' ? '' : 'Not connected to JARVIS on your PC.'; // said only when something is wrong
 }
+
+document.addEventListener('jarvis:private', paintWhere);
 
 // ---- approval dialog -------------------------------------------------------------------------------------------------
 const dlg = $('gate-dialog');

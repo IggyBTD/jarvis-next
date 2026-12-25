@@ -11,8 +11,10 @@ export function onArtifactsChange(cb) {
 export const getArtifact = (id) => artifacts.get(id);
 export const listArtifacts = () => [...artifacts.values()];
 
+// saved: read back from a chat that is opened again. Its versions are there already the second time: each goes to its place at the end
+// instead of being added once more.
 // Returns { changed, version } where changed is false if the content is identical to the latest version.
-export function upsertArtifact({ id, type, title, lang, content, partial = false }) {
+export function upsertArtifact({ id, type, title, lang, content, partial = false, saved = false }) {
   let a = artifacts.get(id);
   if (!a) {
     a = { id, type, title, lang, versions: [] };
@@ -25,7 +27,8 @@ export function upsertArtifact({ id, type, title, lang, content, partial = false
   a.type = type;
   a.title = title;
   a.lang = lang;
-  a.versions.push({ content, time: Date.now(), partial });
+  const known = saved ? a.versions.findIndex((v) => v.content === content && v.partial === partial) : -1;
+  a.versions.push(known === -1 ? { content, time: Date.now(), partial } : a.versions.splice(known, 1)[0]);
   listeners.forEach((cb) => cb(a));
   return { changed: true, version: a.versions.length - 1 };
 }

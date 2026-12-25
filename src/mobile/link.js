@@ -12,6 +12,8 @@ const CONV_KEY = 'jarvis.phone.conv';
 const EFFORT_KEY = 'jarvis.phone.effort';
 const NEW_KEY = 'jarvis.phone.new'; // the id of the new chat nothing has been sent in yet: New chat goes back to it, and to its draft
 const DRAFTS_KEY = 'jarvis.phone.drafts';
+const PRIVATE_KEY = 'jarvis.phone.private'; // the unsent new chat's id when it will be a private one: the choice stays with the words typed for it
+const THREAD_KEY = 'jarvis.phone.thread'; // the follow-up that greeted the unsent new chat: { id, text, conv, day }; conv null: held back by a private chat
 const outbox = createOutbox('jarvis.phone.outbox'); // iOS cuts a socket without a word: a message is kept until the server has it on disk
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -33,7 +35,7 @@ export async function pair(code, name = 'iPhone') {
   store.set(KEY, JSON.stringify({ token }));
   return { ok: true };
 }
-export function forget() { store.del(KEY); store.del(CONV_KEY); store.del(NEW_KEY); store.del(DRAFTS_KEY); store.del('jarvis.phone.outbox'); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
+export function forget() { store.del(KEY); store.del(CONV_KEY); store.del(NEW_KEY); store.del(DRAFTS_KEY); store.del(PRIVATE_KEY); store.del(THREAD_KEY); store.del('jarvis.phone.outbox'); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
 
 const newId = () => `p-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
 const firstId = () => { const id = newId(); store.set(CONV_KEY, id); store.set(NEW_KEY, id); return id; }; // saved at once, so a reload opens the same chat
@@ -77,6 +79,15 @@ export async function api(path, init = {}) {
   const res = await fetch(`${origin()}/api${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers ?? {}), authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+// The same, with the PC's own sentence when it says no.
+export async function request(path, init = {}) {
+  let res;
+  try { res = await fetch(`${origin()}/api${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` } }); } catch { throw new Error('The PC did not answer.'); }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `The PC said ${res.status}.`);
+  return body;
 }
 
 // Settings > Prompts, as on the desktop: the system prompt (read only) and your own personalisation text, both kept on the PC.
@@ -151,6 +162,7 @@ function handle(m) {
       state.conv = { ...m.conversation, id: m.conversation?.id ?? convId };
       state.running = new Set(m.running ?? []);
       setStatus('online');
+      if (fresh) askThread();
       emit({ type: 'state' });
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
       if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: () => {}, lost: (message, known) => giveBack(message, known, 'It did not reach the PC.') }); }
@@ -178,6 +190,7 @@ function handle(m) {
       if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
       return;
     case 'error': emit({ type: 'server-error', reason: m.reason }); return;
+    case 'memory.changed': askThread(); checkThread(); emit(m); return;
     default: emit(m);
   }
 }
@@ -186,20 +199,56 @@ function handle(m) {
 // A chat's saved messages, null when there is no such chat; throws when the PC cannot say.
 const loadMessages = (id) => getChat(id).then((c) => c.messages, (e) => { if (/HTTP 404/.test(e.message)) return null; throw e; });
 // The words go back into the draft of their chat; one that was to begin a chat becomes the unsent new chat again.
-function giveBack({ convId: id, text }, known, reason) {
+function giveBack({ convId: id, text, private: secret }, known, reason) {
   if (!known && id !== convId) { id = store.get(NEW_KEY) || id; }
   if (!known) store.set(NEW_KEY, id);
+  if (!known && secret) { store.set(PRIVATE_KEY, id); holdThread(); } // the new chat its words wait in is a private one too
   setDraft(id, [text, getDraft(id)].filter(Boolean).join('\n'));
   emit({ type: 'unsent', here: id === convId, reason });
   if (id === convId) hello(id); // the conversation without it, as the PC has it
 }
 export function sendChat(text, { code = false, project = null } = {}) { // project: the folder a new chat begins in
   if (!isOnline()) return { ok: false, reason: state.status === 'connecting' ? 'Still connecting.' : 'Not connected to the PC. Nothing was sent.' };
-  const id = outbox.hold({ convId, text });
+  // what only the first message of a chat carries: it is private, or it may answer the follow-up in the greeting
+  const secret = isNew() && isPrivate(), thread = !secret && shownThread();
+  const id = outbox.hold({ convId, text, ...(secret ? { private: true } : {}) });
   outbox.sent(id);
-  if (!send({ type: 'chat.send', id, convId, ...(project ? { project } : {}), text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}) })) { outbox.take(id); return { ok: false, reason: 'Not connected to the PC. Nothing was sent.' }; }
-  if (store.get(NEW_KEY) === convId) store.del(NEW_KEY);
+  if (!send({ type: 'chat.send', id, convId, ...(project ? { project } : {}), text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}), ...(secret ? { private: true } : thread ? { thread: thread.id } : {}) })) { outbox.take(id); return { ok: false, reason: 'Not connected to the PC. Nothing was sent.' }; }
+  if (secret) { state.conv.private = true; store.del(PRIVATE_KEY); }
+  if (isNew()) store.del(NEW_KEY);
   return { ok: true };
+}
+const isNew = () => store.get(NEW_KEY) === convId;
+// A private chat: JARVIS never learns from it. Chosen before the first message; the PC keeps it from then on.
+export const isPrivate = () => !!state.conv.private || (isNew() && store.get(PRIVATE_KEY) === convId);
+export function setPrivate(on) { if (on) { store.set(PRIVATE_KEY, convId); holdThread(); } else store.del(PRIVATE_KEY); emit({ type: 'private' }); }
+// Something to come back to: at most once a day it greets a new chat (GET /api/memory/greeting). The PC is told when it was on screen.
+let next = null;
+const today = () => new Date().toDateString();
+const lastThread = () => { try { return JSON.parse(store.get(THREAD_KEY)); } catch { return null; } };
+const shownThread = () => { const t = lastThread(); return isNew() && t?.conv === convId ? t : null; };
+// A private chat could not answer it: it waits for the next ordinary new chat, that day.
+function holdThread() { const t = shownThread(); if (t) store.set(THREAD_KEY, JSON.stringify({ ...t, conv: null })); }
+const heldThread = () => { const t = lastThread(); return isNew() && t && !t.conv && t.day === today() ? t : null; };
+// Forgotten or over meanwhile: then it is not said again either.
+async function checkThread() {
+  const t = lastThread();
+  if (!t) return;
+  try { if (!(await api('/memory')).items.some((i) => i.id === t.id && i.state === 'live')) { store.del(THREAD_KEY); emit({ type: 'follow-up' }); } } catch { /* asked again at the next change */ }
+}
+async function askThread() {
+  if (!isNew() || shownThread()) return;
+  try { const { thread } = await api('/memory/greeting'); next = thread?.id && thread.text ? thread : null; if (next) emit({ type: 'follow-up' }); } catch { /* the usual greeting stands */ }
+}
+export const followUp = () => (isNew() && !isPrivate() ? shownThread() ?? heldThread() ?? next : null)?.text ?? null;
+export function followUpSeen() {
+  if (!isNew() || isPrivate() || shownThread()) return;
+  const held = heldThread(), t = held ?? next;
+  if (!t) return;
+  store.set(THREAD_KEY, JSON.stringify({ id: t.id, text: t.text, conv: convId, day: today() }));
+  if (held) return;
+  api(`/memory/greeting/${encodeURIComponent(next.id)}/seen`, { method: 'POST' }).catch(() => {});
+  next = null;
 }
 export const abort = () => send({ type: 'chat.abort', convId });
 export const replyGate = (id, decision, pin = '') => send({ type: 'gate.reply', id, decision, ...(pin ? { pin } : {}) }); // the PIN: only for a T3 approval
@@ -217,10 +266,12 @@ export const patchChat = (id, patch) => api(`/conversations/${id}`, { method: 'P
 export const getChat = (id) => api(`/conversations/${id}`);
 export function newChat() {
   convId = store.get(NEW_KEY) || newId();
+  if (!getDraft(convId).trim()) store.del(PRIVATE_KEY); // an ordinary chat, unless the words waiting in it were meant for a private one
   store.set(NEW_KEY, convId);
   store.set(CONV_KEY, convId);
   state.conv = { id: convId, title: '', messages: [], streaming: null };
   emit({ type: 'conversation' });
+  askThread();
 }
 const hello = (id) => send({ type: 'hello', convId: id, clientId: `phone-${Math.random().toString(36).slice(2, 8)}`, version: '1' });
 // Opens a saved chat: the server's next snapshot (a `hello` with this id) carries its recent messages and any reply still being written.

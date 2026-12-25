@@ -134,6 +134,33 @@ for (const [name, file, ui] of [['nodes', 'index.html', 'nodes'], ['classic', 'c
     assert.ok(await on(() => document.getElementById('env-more').closest('details').getBoundingClientRect().bottom) <= 900);
   });
 
+  test('the speed in the Model card is the open chat\'s average: after switching chats, a reload, a new reply, and "--" in a new chat', async () => {
+    const seed = (title, replies) => {
+      const c = rig.conversations.create();
+      for (const [completionTokens, tokensPerSec] of replies) {
+        rig.conversations.append(c, { role: 'user', content: title, target: 'pc' });
+        rig.conversations.append(c, { role: 'assistant', content: `Reply at ${tokensPerSec}.`, target: 'pc', stats: { completionTokens, tokensPerSec } });
+      }
+      c.title = title; rig.conversations.save(c);
+    };
+    seed(`${name} two`, [[100, 10], [300, null], [900, 50]]); // 1000 tokens in 28 s; the one without a speed is left out
+    seed(`${name} one`, [[200, 20]]);
+    await boot();
+    const shows = (v) => waitFor(async () => (await page.textContent('#llm-tps')) === v, { what: `${v} tok/s` });
+    const open = (title) => page.locator('#chat-list .chat-item', { hasText: title }).click();
+    await open(`${name} two`); await shows('35.7');
+    await open(`${name} one`); await shows('20.0');
+    await page.click('#new-chat'); await shows('--');
+    await open(`${name} two`); await shows('35.7');
+    await boot(); await shows('35.7'); // after a reload
+    rig.model.script({ content: 'A new answer with a few words in it.', delayMs: 20 });
+    await page.fill('#hud-chat-input', 'three'); await page.keyboard.press('Enter');
+    await waitFor(async () => (await page.locator('#chat-output [data-tps]').count()) === 3, { what: 'the new reply has its speed' });
+    const [tokens, secs] = await on(() => [...document.querySelectorAll('#chat-output [data-tps]')].reduce(([n, t], l) => [n + Number(l.dataset.tokens), t + l.dataset.tokens / l.dataset.tps], [0, 0]));
+    await shows((tokens / secs).toFixed(1));
+    await page.click('#new-chat'); await shows('--'); // leaves the list as the next test expects it
+  });
+
   test('long names are cut with the whole text in a tooltip and written out under More; Change keeps the focus; every control is clear', async () => {
     await waitFor(async () => /a-long-folder/.test(await page.textContent('#env-folder')));
     assert.deepEqual(await page.locator('#env-folder .v').evaluateAll((v) => v.map((x) => x.dataset.tip)), [LONG.folder, LONG.project]);

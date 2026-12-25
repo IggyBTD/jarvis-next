@@ -166,23 +166,21 @@ async function main() {
   const out = arg('--out');
   const until = Date.now() + Number(arg('--minutes', 8)) * 60_000;
   const done = new Set(fs.existsSync(out) ? fs.readFileSync(out, 'utf8').trim().split('\n').map((l) => { const j = JSON.parse(l); return `${j.set}/${j.id}/${j.seed}`; }) : []);
-  const [{ makeRig }, { createPromptBuilder }, { createOrchestrator }, { createMemory, registerMemoryTools }, { registerBrowserTools }, { registerTaskList }, { registerTimeTools }, { registerGoogleTools }, { registerAccountWrites }, { loadConfig }] = await Promise.all(['tests/rig.js', 'server/core/prompt-builder.js', 'server/core/orchestrator.js', 'server/core/memory.js', 'server/core/browser-tools.js', 'server/core/task-list.js', 'server/core/reminders.js', 'server/core/google-tools.js', 'server/core/account-writes.js', 'server/core/config.js'].map(load));
+  const [{ makeRig }, { createPromptBuilder }, { createOrchestrator }, { registerBrowserTools }, { registerTaskList }, { registerTimeTools }, { registerGoogleTools }, { registerAccountWrites }, { loadConfig }] = await Promise.all(['tests/rig.js', 'server/core/prompt-builder.js', 'server/core/orchestrator.js', 'server/core/browser-tools.js', 'server/core/task-list.js', 'server/core/reminders.js', 'server/core/google-tools.js', 'server/core/account-writes.js', 'server/core/config.js'].map(load));
   const models = loadConfig().models;
-  const rig = await makeRig({ edit: (f) => { f['scripts.json'].scripts = []; f['models.json'] = structuredClone(models); } });
+  const rig = await makeRig({ memory: true, edit: (f) => { f['scripts.json'].scripts = []; f['models.json'] = structuredClone(models); } });
   try {
     rig.pc.facts.workspace_dir = 'C:\\Users\\alex\\Projects'; rig.pc.facts.home = 'C:\\Users\\alex'; rig.pc.facts.user = 'alex'; rig.pc.facts.hostname = 'desk';
     rig.llm.applyProfile(KEY, {});
-    const memory = createMemory({ dataDir: rig.cfg.dataDir });
-    memory.setProfileText(PROFILE);
-    NOTES.forEach((n) => memory.add(n));
-    registerMemoryTools(rig.router, { memory });
+    rig.mind.setProfileText(PROFILE);
+    NOTES.forEach((text) => rig.mind.store.put({ kind: 'fact', text, by: 'user', sure: 'told' }));
     registerTaskList(rig.router);
     registerTimeTools(rig.router, { reminders: { list: () => [] }, timezone: rig.cfg.schedules.timezone });
     registerBrowserTools(rig.router, { notify() {} });
     const accounts = { connected: () => [{ email: 'alex@example.com', name: 'Alex', can: ['mail', 'calendar', 'files'] }] };
     registerGoogleTools(rig.router, { accounts });
     registerAccountWrites(rig.router, { timezone: rig.cfg.schedules.timezone, services: { google: { accounts, clientFor: () => null, mail: {}, calendar: {}, files: {} } } });
-    const prompts = createPromptBuilder({ prompts: rig.cfg.prompts, machines: rig.cfg.machines.machines, timezone: rig.cfg.schedules.timezone, getInfo: (id) => rig.router.info(id), notes: memory.prompt });
+    const prompts = createPromptBuilder({ prompts: rig.cfg.prompts, machines: rig.cfg.machines.machines, timezone: rig.cfg.schedules.timezone, getInfo: (id) => rig.router.info(id), notes: () => rig.mind.profile() });
     let run = null; // the message being measured
     const router = { ...rig.router, async invoke(c, ctx) { run.tools.push(`${c.name} ${JSON.stringify(c.args)}`); if (c.name === 'list_action_categories') return rig.router.invoke(c, ctx); const a = answer(c.name, c.args); return a.fail ? { ok: false, error: a.fail, content: `[PC] ${a.fail}`, data: null } : { ok: true, content: `[PC] ${a}`, data: {} }; } };
     const llm = { ...rig.llm, async chat(o) {
@@ -196,7 +194,7 @@ async function main() {
       run.steps.push(step); run.reasoning.push(r.reasoning);
       return r;
     } };
-    const orchestrator = createOrchestrator({ llm, queue: rig.queue, router, prompts, conversations: rig.conversations, targetState: rig.target, bus: rig.bus, models: rig.cfg.models, now: () => NOW });
+    const orchestrator = createOrchestrator({ llm, queue: rig.queue, router, prompts, conversations: rig.conversations, targetState: rig.target, bus: rig.bus, models: rig.cfg.models, mind: rig.mind, now: () => NOW });
     let n = 0;
     const ask = async (text, { convId = `b${n += 1}`, voiceMode = false } = {}) => {
       const old = !fs.existsSync(path.join(ROOT, 'shared', 'think-need.js')); // before 24 December the voice sent "low, no thinking" itself

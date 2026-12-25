@@ -22,6 +22,8 @@ test('describeCall: tools without a sentence get a plain one; bad or missing arg
   assert.equal(describeCall('frobnicate_widget', { name: 'x' }).doing, 'Using frobnicate widget (x)');
   assert.doesNotThrow(() => describeCall('browser_click', undefined));
   assert.equal(describeCall('open_app', {}).did, 'Opened an app');
+  assert.equal(describeCall('recall', { query: 'the dentist' }).did.startsWith('Thought back'), true);
+  assert.equal(summarizeResult('recall', { found: [] }).summary, 'Nothing comes back');
   assert.ok(describeCall('remember', { text: 'x'.repeat(500) }).doing.length < 120); // long text is clipped
 });
 

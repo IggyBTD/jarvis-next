@@ -1,6 +1,8 @@
 // System prompt = base.md + target-<os>.md, rendered with live facts from the target agent's GET /info (refreshed at
 // session start and on every switch), plus a per-turn local clock in the schedule timezone. No machine fact is hardcoded.
 // An unreachable agent gives a prompt that says so instead of guessed facts.
+import { toneNote } from './tone.js';
+
 const FIELDS = ['label', 'os', 'os_version', 'hostname', 'user', 'home', 'shell', 'path_sep', 'workspace_dir', 'package_manager', 'modifier_key', 'locale', 'timezone', 'date'];
 
 // what he can be dry about without knowing or inventing anything
@@ -50,8 +52,9 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
     },
     spoken: prompts.spoken, // added at the end of the system prompt for a reply that is said aloud, so the text before it stays the same
     // said in full, so that nobody has to work out whether 12:53 is noon or night
-    timeNote(now = new Date(), { kind = 'fact', lang = '' } = {}) {
+    timeNote(now = new Date(), { kind = 'fact', lang = '', news = '', again = false } = {}) {
       const said = { en: 'in English', es: 'in Spanish (señor)', fr: 'in French (monsieur)' }[lang] ?? 'in the language of this message';
+      if (['serious', 'danger', 'counsel'].includes(kind)) return toneNote({ kind, lang, news, again, timezone, now, pick }); // without wit (tone.js)
       const time = clock(now).slice(-5);
       const h = Number(time.slice(0, 2));
       const part = h < 5 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : h < 22 ? 'evening' : 'night';

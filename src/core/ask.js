@@ -3,7 +3,8 @@
 import '../ui/ask.css';
 
 /** -> null when cancelled; else the trimmed name (when `value` was given) or true */
-export function ask({ title, text, action, value, danger = false }) {
+// note: one more line, in small print
+export function ask({ title, text, note = '', action, value, danger = false }) {
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
   const dialog = el('dialog', { id: 'ask-dialog' });
   const form = el('form', { method: 'dialog' });
@@ -12,10 +13,10 @@ export function ask({ title, text, action, value, danger = false }) {
   const ok = el('button', { type: 'submit', className: `av-btn ${danger ? 'danger' : 'primary'}`, textContent: action });
   const foot = el('div', { className: 'ask-foot' });
   foot.append(cancel, ok);
-  form.append(el('h2', { id: 'ask-title', textContent: title }), el('p', { id: 'ask-text', textContent: text }), ...(field ? [field] : []), foot);
+  form.append(el('h2', { id: 'ask-title', textContent: title }), el('p', { id: 'ask-text', textContent: text }), ...(note ? [el('p', { id: 'ask-note', textContent: note })] : []), ...(field ? [field] : []), foot);
   dialog.append(form);
   dialog.setAttribute('aria-labelledby', 'ask-title');
-  dialog.setAttribute('aria-describedby', 'ask-text');
+  dialog.setAttribute('aria-describedby', note ? 'ask-text ask-note' : 'ask-text');
   return new Promise((done) => {
     let answer = null;
     form.addEventListener('submit', (e) => {

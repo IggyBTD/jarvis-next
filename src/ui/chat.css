@@ -30,6 +30,7 @@
 /* notices: one block, 12 by 16 inside, nothing floating */
 .chat-line.system { align-self: stretch; padding: var(--s-3) var(--s-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); font: 400 var(--fs-3)/var(--lh-sm) var(--mono); color: var(--text-2); }
 .chat-line.system .chat-text { white-space: pre-wrap; }
+.chat-line.system.ended { padding: 0; background: none; border: 0; font: 400 var(--fs-3)/var(--lh-sm) var(--sans); color: var(--text-3); } /* Stopped, or cut off: a quiet line under the reply */
 .chat-line.btw { padding: var(--s-3) var(--s-5) var(--s-3) var(--s-4); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); }
 .btw-q { font-size: var(--fs-2); line-height: var(--lh-xs); font-weight: 600; color: var(--accent); margin-bottom: var(--s-1); }
 .btw-a { white-space: pre-wrap; color: var(--text-2); }
@@ -76,7 +77,8 @@ span.chat-facts { display: flex; align-items: center; }
 .chat-line.pending { display: flex; align-items: center; gap: var(--s-3); }
 .chat-line.pending > .orb { order: -1; }
 .chat-line.pending .think-label { display: block; }
-.chat-line.assistant:not(.pending) > .think-label { display: block; margin-top: var(--s-2); color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); } /* a tool call being written under text already on screen */
+.chat-line.assistant:not(.pending) > .think-label:empty { display: none; } /* the call is written: no gap stays under the text */
+.chat-line.assistant:not(.pending) > .think-label:not(:empty) { display: block; margin-top: var(--s-2); color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); } /* a tool call being written under text already on screen */
 .chat-line.assistant:not(.pending) > .orb { --orb-size: var(--s-5); position: absolute; top: 100%; left: 0; margin-top: 6px; } /* optical: centred on the 28 px row that comes under the reply, so it stays put when the row appears */
 .chat-line.assistant:has(> .chat-meta) > .orb { top: auto; bottom: 2px; }
 .chat-line.assistant:has(> .orb) > .chat-meta { padding-left: calc(var(--s-5) + var(--s-2)); }
@@ -96,6 +98,7 @@ span.chat-facts { display: flex; align-items: center; }
 #chat-empty h2 { font: 400 var(--fs-6)/var(--lh-lg) var(--serif); color: var(--text); }
 #chat-empty h2 b { font-weight: 600; color: var(--accent); }
 #chat-empty p { margin-top: var(--s-2); color: var(--text-2); font-size: var(--fs-5); line-height: var(--lh-md); }
+#chat-empty p:empty { display: none; } /* it speaks only when there is something to say */
 #chat-stack:not(:has(.chat-line)) #composer-dock { margin-bottom: var(--s-4); }
 #chat-stack > .machine { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); width: min(var(--measure), calc(100% - 2 * var(--chat-gutter))); margin: 0 auto; }
 .machine .fact { display: inline-flex; align-items: center; height: var(--lh-md); padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-2); color: var(--text-2); background: var(--surface-2); }
@@ -136,6 +139,11 @@ body[data-page="code"] .code-box.ac-source { display: grid; }
 .md pre code { padding: 0; background: none; font-size: var(--fs-3); line-height: var(--lh-sm); white-space: pre; }
 .md table { border-collapse: collapse; margin: 0 0 var(--s-3); font-size: var(--fs-4); line-height: var(--lh-sm); display: block; overflow-x: auto; }
 .md th, .md td { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); text-align: left; }
+.md :is(th, td) { overflow-wrap: break-word; } /* a column keeps its longest word: a wide table scrolls, it does not stand on one letter per line */
+.md img { max-width: 100%; height: auto; }
+.md table { max-width: 100%; }
+.md ol.long { padding-left: var(--s-7); }
+.md :is(p, h1, h2, h3, h4, h5, h6, td, th), .chat-line.user .chat-text { unicode-bidi: plaintext; } /* right-to-left words run their own way */
 .md th { font-weight: 600; border-bottom-color: var(--border-strong); }
 .md .katex-display { margin: var(--s-3) 0; overflow-x: auto; overflow-y: hidden; }
 /* a code box starts with the code. The language and Copy have a column of their own on the right, so they never lie over a line of it */

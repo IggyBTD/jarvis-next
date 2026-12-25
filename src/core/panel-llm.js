@@ -3,7 +3,7 @@ import { getTelemetry, onTelemetry } from './telemetry-view.js';
 import { getModelHealth, onModelHealth } from './model-panel.js';
 import { getPreset } from './llm-client.js';
 import { serverMode, state, onLink } from './server-link.js';
-import { summary, onReplies, clearReplies } from './reply-stats.js';
+import { chatSpeed } from './reply-stats.js';
 import { prettyModelName } from './model-name.js';
 import { $, row, meter, note, fill, fmtK, onTabPaint } from './panel-ui.js';
 
@@ -21,13 +21,11 @@ function paint() {
   const gb = m?.sizeBytes ? `${(m.sizeBytes / 1e9).toFixed(1)} GB on disk` : null;
   $('llm-sub').textContent = [present ? 'loaded' : server && m?.reachable === false ? 'not reachable' : 'not loaded', live.ctxMax ? `${fmtK(live.ctxMax)} window` : null, gb].filter(Boolean).join('  ·  ');
 
-  // speed: the last reply, then the session
-  const s = summary();
-  const last = state.health?.last;
-  const tps = s.speeds.at(-1) ?? (server ? (last?.tokensPerSec ?? null) : live.tps);
-  $('llm-tps').textContent = tps == null ? '--' : Number(tps).toFixed(1);
+  // speed: of the open chat, from the replies drawn in it (chat-ui.js marks each), so it follows every way a chat is opened or cleared
+  const s = chatSpeed([...$('chat-output').querySelectorAll('[data-tps]')].map((l) => l.dataset));
+  $('llm-tps').textContent = s.avg == null ? '--' : s.avg.toFixed(1);
   const n = (x) => (x == null ? '--' : `${x.toFixed(1)} tok/s`);
-  fill('llm-speed-rows', s.count ? [row('Average this session', n(s.avg)), row('Fastest', n(s.best)), row('Slowest', n(s.worst)), row('Replies', String(s.count))] : [note('The speed of each reply shows here.')]);
+  fill('llm-speed-rows', s.count ? [row('Last reply', n(s.last)), row('Fastest', n(s.best)), row('Slowest', n(s.worst)), row('Replies', String(s.count))] : [note('No reply with a speed in this chat yet.')]);
   sparkline(s.speeds.slice(-40));
 
   // memory: the card's video memory and what the model server holds in RAM (the card and the RAM come from the sensors)
@@ -60,13 +58,12 @@ function sparkline(v) {
   if (v.length < 2) { box.replaceChildren(); return; }
   const max = Math.max(...v) * 1.1, min = Math.min(...v) * 0.9;
   const pts = v.map((x, i) => `${((i / (v.length - 1)) * 120).toFixed(1)},${(36 - ((x - min) / (max - min || 1)) * 32).toFixed(1)}`).join(' ');
-  box.innerHTML = `<svg viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="Speed of the last ${v.length} replies"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  box.innerHTML = `<svg viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="Speed of the last ${v.length} replies in this chat"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 
-$('env-reset').addEventListener('click', clearReplies);
 const tab = onTabPaint('llm', paint);
 onLink(tab.poke);
 onModelHealth(tab.poke);
-onReplies(tab.poke);
 onTelemetry(tab.poke);
 new MutationObserver(tab.poke).observe($('chat-output'), { childList: true });
+new MutationObserver(tab.poke).observe($('chat-output'), { subtree: true, attributeFilter: ['data-tps'] }); // a reply just got its speed

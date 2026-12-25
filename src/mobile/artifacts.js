@@ -14,11 +14,11 @@ const origin = new Map(); // artifact id -> { chat, at } for the list
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // the card shown in the conversation where a reply made an artifact
-export function cardHtml(p) {
-  if (p.opening || !p.id) return `<div class="m-art-card working"><span class="m-art-ic">${icon('artifacts', { size: 20 })}</span><span class="m-art-text"><span class="m-art-title">Making an artifact...</span></span></div>`;
-  return `<button type="button" class="m-art-card" data-art="${escapeHtml(p.id)}"><span class="m-art-ic">${icon('artifacts', { size: 20 })}</span><span class="m-art-text"><span class="m-art-title">${escapeHtml(p.title)}</span><span class="m-art-sub">${p.complete ? `${KIND[p.type] ?? 'Artifact'} · tap to open` : 'Writing...'}</span></span></button>`;
+export function cardHtml(p, done = false) { // done: nothing more is coming, so an artifact without its end stays that way
+  if (p.opening || !p.id) return `<div class="m-art-card working"><span class="m-art-ic">${icon('artifacts', { size: 20 })}</span><span class="m-art-text"><span class="m-art-title">${done ? 'Artifact, not finished' : 'Making an artifact...'}</span></span></div>`;
+  return `<button type="button" class="m-art-card" data-art="${escapeHtml(p.id)}"><span class="m-art-ic">${icon('artifacts', { size: 20 })}</span><span class="m-art-text"><span class="m-art-title">${escapeHtml(p.title)}</span><span class="m-art-sub">${p.complete ? `${KIND[p.type] ?? 'Artifact'} · tap to open` : done ? 'Not finished' : 'Writing...'}</span></span></button>`;
 }
-export const register = (p, chat) => { if (p.id && p.content && p.complete) { upsertArtifact({ ...p }); if (!origin.has(p.id)) origin.set(p.id, { chat: chat ?? '', at: Date.now() }); } };
+export const register = (p, chat, saved = false) => { if (p.id && p.content && p.complete) { upsertArtifact({ ...p, saved }); if (!origin.has(p.id)) origin.set(p.id, { chat: chat ?? '', at: Date.now() }); } };
 
 export async function openArtifact(id) {
   const a = getArtifact(id);

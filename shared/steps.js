@@ -19,6 +19,7 @@ export function phaseText(phase, { model, tool } = {}) {
   if (phase === 'queued') return 'Waiting for the model to finish another request...';
   if (phase === 'cut') return 'Thought too long, writing the answer...';
   if (phase !== 'writing') return 'Waiting for the model...';
+  if (tool === 'recall') return 'Thinking back...';
   if (tool === 'set_tasks') return 'Updating the task list...';
   if (/command|shell|powershell|terminal/.test(tool ?? '')) return 'Writing commands...';
   if (/^(write|edit|append|create)_|_(write|edit)$/.test(tool ?? '')) return 'Writing a file...';
@@ -105,6 +106,7 @@ const T = {
   run_user_script: (a) => [`Running your script ${q(a.name)}`, `Ran your script ${q(a.name)}`],
   run_shortcut: (a) => [`Running the shortcut ${q(a.name)}`, `Ran the shortcut ${q(a.name)}`],
   remember: (a) => [`Saving a memory: ${q(a.text, 80)}`, `Saved a memory: ${q(a.text, 80)}`],
+  recall: (a) => [`Thinking back: ${q(a.query, 60)}`, `Thought back: ${q(a.query, 60)}`],
   forget: (a) => [`Forgetting ${q(a.note, 60)}`, `Forgot ${q(a.note, 60)}`],
   set_timer: (a) => [`Setting a ${plural(a.minutes ?? 0, 'minute')} timer${a.label ? ` for ${q(a.label, 30)}` : ''}`, `Set a ${plural(a.minutes ?? 0, 'minute')} timer${a.label ? ` for ${q(a.label, 30)}` : ''}`],
   set_reminder: (a) => [`Setting a reminder: ${q(a.text, 60)}`, `Set a reminder: ${q(a.text, 60)}`],
@@ -179,6 +181,7 @@ export function summarizeResult(name, data, error) {
   if (/^browser_/.test(name) && typeof data.page === 'string') return { summary: clipText(data.question ? `The page asks: ${data.question}` : data.title || data.url || 'Done', 100), detail: clipText(`${data.url ?? ''}\n${data.page}`, 500) };
   if (name === 'browser_read' && typeof data.text === 'string') return { summary: `${data.title ? `${clipText(data.title, 60)}: ` : ''}${data.text.length.toLocaleString('en-US')} characters of text`, detail };
   if (name === 'agent_task' && data.taskId) return { summary: `Started task ${data.taskId}${data.state === 'queued' ? ' (waiting for the one running)' : ''}`, detail };
+  if (name === 'recall' && Array.isArray(data.found)) return { summary: data.found.length ? `${plural(data.found.length, 'thing')} from before` : 'Nothing comes back', detail: clipText(data.found.map((f) => f.text).join('\n'), 500) };
   for (const k of LISTS) if (count(data[k]) !== null) { const n = data[k].length; return { summary: n === 0 ? `No ${noun(k)}s` : plural(n, noun(k)), detail }; }
   if (typeof data.exitCode === 'number') return { summary: data.exitCode === 0 ? 'Finished' : `Exited with code ${data.exitCode}`, detail };
   for (const k of ['summary', 'message', 'status', 'title', 'text', 'name']) if (typeof data[k] === 'string' && data[k]) return { summary: clipText(data[k], 120), detail };
@@ -221,7 +224,7 @@ const GROUPS = [
   [/^agent_task$/, 'agent', () => 'started the coding agent'],
   [/^(open_app|focus_app|close_app|open_url|open_file|open_folder)$/, 'app', (n) => (n === 1 ? 'opened an app or page' : `opened ${n} apps or pages`)],
   [/^(set_|toggle_|mute|unmute|keep_awake|lock_screen)/, 'setting', (n) => (n === 1 ? 'changed a setting' : `changed ${n} settings`)],
-  [/^(remember|forget|list_memories)$/, 'memory', () => 'used your memory'],
+  [/^(remember|forget|list_memories|recall)$/, 'memory', () => 'used your memory'],
   [/^(git_|spotlight_search|run_user_script|run_shortcut|run_command|run_routine)/, 'command', (n) => (n === 1 ? 'ran a command' : `ran ${n} commands`)],
 ];
 const groupOf = (name) => {

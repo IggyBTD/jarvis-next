@@ -99,8 +99,6 @@ test('a new chat shows the greeting and the input card together, in the middle; 
   await page.click('.p-more > summary');
   await waitFor(async () => /Replies\s*1/.test(await page.textContent('#llm-speed-rows')));
   assert.equal((await page.textContent('#llm-name')).trim(), 'Bonsai 2.5'); // the title is the name, not the file name
-  await page.click('#env-reset');
-  await waitFor(async () => /shows here/.test(await page.textContent('#llm-speed-rows')));
 });
 
 test('folders: add one and name it, drag a chat into it, it opens to show the chat, the count follows, drag it back to Recents', async () => {

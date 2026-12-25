@@ -58,18 +58,18 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     return {
       type: 'state', target: targetState.get(), machines: Object.fromEntries(Object.entries(machines).map(([id, m]) => [id, { label: m.label, os: m.os, online: h.machines[id]?.online ?? false }])),
       health: h, pendingApprovals: gate.pending(), telemetry: telemetry?.snapshot() ?? {}, digest: digest?.latestMeta?.() ?? null,
-      conversation: { id: convId, title: conv?.title ?? '', messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
+      conversation: { id: convId, title: conv?.title ?? '', ...(conv?.private ? { private: true } : {}), messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
       running: orchestrator.busyIds?.() ?? [], permissionMode: modes?.get() ?? 'auto', codeBackend: backend?.get() ?? 'local', agentTasks: agentTasks?.list?.() ?? [], reminders: reminders?.missedFor?.() ?? [], voice: voice ? { enabled: true } : { enabled: false },
     };
   }
 
   // Code page with the Claude backend: the message is the coding task itself (no local model in between). The reply is written into the chat when the run ends.
   // The task goes through the router like any other tool call (policy, audit), never to the task list directly.
-  async function codeTurn(c, convId, { text, id, project }) {
+  async function codeTurn(c, convId, { text, id, project, private: hidden }) {
     if (!agentTasks) return unsent(c, { convId, id }, 'The coding agent is not available.');
     const conv = conversations.ensure(convId);
     const target = targetState.get();
-    if (conversations.addUser(conv, { text, project, code: true, target, ...(id ? { id } : {}) })) bus.publish('chat.title', { convId, title: conv.title });
+    if (conversations.addUser(conv, { text, project, code: true, private: hidden, target, ...(id ? { id } : {}) })) bus.publish('chat.title', { convId, title: conv.title });
     if (id) bus.publish('chat.saved', { convId, id });
     const out = await router.invoke({ name: 'agent_task', args: { prompt: text } }, { target, source: 'user', convId, direct: true });
     if (out.ok) return;
@@ -86,7 +86,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       const convId = m.convId ?? DEFAULT_CONV;
       if (orchestrator.isBusy(convId)) return unsent(c, m, 'The last message is still being answered.');
       if (m.code && backend?.get() === 'claude') return m.images?.length ? unsent(c, m, 'Not sent: Claude Code takes text only. Remove the image.') : codeTurn(c, convId, m).catch((e) => { log(`code message: ${e.stack ?? e}`); if (!conversations.get(convId)?.messages.some((x) => x.id && x.id === m.id)) unsent(c, m, `Not sent: ${e.message}`); else send(c, { type: 'chat.error', convId, reason: 'the coding task did not start' }); });
-      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, source: 'user', effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
+      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, private: m.private, thread: m.thread, source: 'user', effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
       const turn = m.speak && voice ? voice.reply(c, run) : run();
       turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); unsent(c, m, `Not sent: ${e.message}`); } }); // runTurn throws only before anything is saved
     },

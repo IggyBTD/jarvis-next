@@ -15,6 +15,7 @@ The desktop JARVIS Next design (tokens, serif replies, the node mesh, the steps 
 | Approvals as a sheet: approve or deny, with the exact request | Model switching (read-only here; pick it on the desktop) |
 | Drawer: pinned and recent chats, search, "View all" (delete lives there), Settings, New chat | Folders on the chat list, export |
 | Projects page: full management (rename, instructions, add or remove chats, new chat in a project, delete) | |
+| Memory page, from the drawer: what JARVIS remembers, the same book as on the desktop (`src/core/memory-book.js`): read, search, add, edit, pin, delete, forget everything | |
 | Code page: the computers (tap to work on one), the coding agent's sessions, New session (the next messages go to the coding agent) | |
 | Artifacts: a card in the reply opens a full-height sandboxed viewer with a maximize button (the same button or Esc restores it); the tab lists artifacts found in your recent chats | Editing artifacts, charts that need the desktop's libraries |
 | PC / Mac switch, effort and the approvals mode (Auto, Manual, Accept edits, Plan, Bypass), in one sheet (the title, the drawer's Settings, or the plus menu) | |

@@ -111,9 +111,10 @@ const ROWS = [
   ['set_timer', 'time', 'T1', 'wd', 'Start a timer in whole minutes; the server notifies the client.', 'minutes:i1-1440! label:s', 'internal'],
   ['set_reminder', 'time', 'T1', 'wd', 'Set a reminder at a local time (YYYY-MM-DD HH:MM).', 'when:s! text:s!', 'internal'],
   ['list_schedules', 'time', 'T0', 'wd', 'List timers, reminders and scheduled jobs.', '', 'internal'],
-  ['remember', 'memory', 'T1', 'wd', 'Save a short note about the user (a preference, a fact, a name) when they ask you to remember something. It is shown to you on every later turn.', 'text:s!', 'internal'],
-  ['forget', 'memory', 'T1', 'wd', 'Delete a saved note, by its id or a distinctive part of its text, when the user asks you to forget it.', 'note:s!', 'internal'],
-  ['list_memories', 'memory', 'T0', 'wd', 'List the notes the user asked you to remember.', '', 'internal'],
+  ['remember', 'memory', 'T1', 'wd', 'Keep something about the user (a preference, a fact, a name) when they ask you to remember it. You will know it in every later chat.', 'text:s!', 'internal'],
+  ['forget', 'memory', 'T1', 'wd', 'Delete something you remember, by its id or a distinctive part of its text, when the user asks you to forget it.', 'note:s!', 'internal'],
+  ['list_memories', 'memory', 'T0', 'wd', 'List what you remember about the user, most important first. Only when they ask what you know about them; to look something up, use recall.', '', 'internal'],
+  ['recall', 'memory', 'T0', 'wd', 'Look back in your own memory: what you know of the user and what was said in earlier chats. Only when they point back at the past ("as we said", "last month", a person you should know), and always before you say you do not recall it; not for a problem or a feeling they mention now. query: a few key words. from, to: dates as YYYY-MM-DD.', 'query:s! from:s to:s', 'internal'],
 
   ['open_terminal_at', 'dev', 'T1', 'wd', 'Open a terminal in a folder inside the allowed roots.', 'path:s!'],
   ['open_editor_at', 'dev', 'T1', 'wd', 'Open the code editor on a folder inside the allowed roots.', 'path:s!'],
@@ -171,5 +172,5 @@ const actions = ROWS.map(([name, category, tier, p, description, params, flags =
   ...(flags.includes('internal') ? { internal: true } : {}),
   ...(flags.includes('system') ? { system: true } : {}),
 }));
-fs.writeFileSync(file, `${JSON.stringify({ maxToolsPerRequest: 15, actions }, null, 2)}\n`);
+fs.writeFileSync(file, `${JSON.stringify({ maxToolsPerRequest: 16, actions }, null, 2)}\n`);
 console.log(`${actions.length} actions written to ${path.relative(process.cwd(), file)}`);

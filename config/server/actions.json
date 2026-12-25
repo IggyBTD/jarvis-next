@@ -1,5 +1,5 @@
 {
-  "maxToolsPerRequest": 15,
+  "maxToolsPerRequest": 16,
   "actions": [
     {
       "name": "open_app",
@@ -2090,7 +2090,7 @@
     },
     {
       "name": "remember",
-      "description": "Save a short note about the user (a preference, a fact, a name) when they ask you to remember something. It is shown to you on every later turn.",
+      "description": "Keep something about the user (a preference, a fact, a name) when they ask you to remember it. You will know it in every later chat.",
       "category": "memory",
       "tier": "T1",
       "platforms": [
@@ -2116,7 +2116,7 @@
     },
     {
       "name": "forget",
-      "description": "Delete a saved note, by its id or a distinctive part of its text, when the user asks you to forget it.",
+      "description": "Delete something you remember, by its id or a distinctive part of its text, when the user asks you to forget it.",
       "category": "memory",
       "tier": "T1",
       "platforms": [
@@ -2142,7 +2142,7 @@
     },
     {
       "name": "list_memories",
-      "description": "List the notes the user asked you to remember.",
+      "description": "List what you remember about the user, most important first. Only when they ask what you know about them; to look something up, use recall.",
       "category": "memory",
       "tier": "T0",
       "platforms": [
@@ -2154,6 +2154,40 @@
         "type": "object",
         "properties": {},
         "required": [],
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "internal": true
+    },
+    {
+      "name": "recall",
+      "description": "Look back in your own memory: what you know of the user and what was said in earlier chats. Only when they point back at the past (\"as we said\", \"last month\", a person you should know), and always before you say you do not recall it; not for a problem or a feeling they mention now. query: a few key words. from, to: dates as YYYY-MM-DD.",
+      "category": "memory",
+      "tier": "T0",
+      "platforms": [
+        "win32",
+        "darwin"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "from": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "query"
+        ],
         "additionalProperties": false
       },
       "returns": "object",

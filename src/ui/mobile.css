@@ -43,6 +43,7 @@ button { -webkit-appearance: none; appearance: none; touch-action: manipulation;
 #m-app[data-kb="open"] .logo-hero.orb { --orb-size: var(--s-8); }
 .m-greet { font: 400 var(--fs-6)/var(--lh-lg) var(--serif); color: var(--text); }
 .m-greet b { font-weight: 600; color: var(--accent); }
+.m-greet, .m-greet-sub { text-wrap: balance; }
 .m-greet-sub { margin-top: var(--s-1); max-width: 28ch; color: var(--text-3); font: 400 var(--fs-4)/var(--lh-sm) var(--sans); }
 #m-app[data-state="off"] .m-composer { display: none; }
 
@@ -54,7 +55,13 @@ button { -webkit-appearance: none; appearance: none; touch-action: manipulation;
 .m-msg.user.enter { animation: m-rise 200ms var(--ease-out); }
 @keyframes m-rise { from { opacity: 0; transform: translateY(var(--s-2)); } to { opacity: 1; transform: none; } }
 .m-bubble { padding: var(--s-3) var(--s-4); background: var(--surface-3); border-radius: var(--r-lg); font: 400 var(--fs-5)/var(--lh-md) var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-file { width: fit-content; max-width: 100%; margin: 0 0 var(--s-1) auto; padding: var(--s-1) var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); overflow-wrap: anywhere; }
 .m-msg.assistant { align-self: stretch; min-width: 0; }
+.m-bubble, .m-prose :is(p, h1, h2, h3, h4, h5, h6) { unicode-bidi: plaintext; } /* right-to-left words run their own way */
+/* the bubble hugs its words, also under a long file name */
+.m-bubble { width: fit-content; max-width: 100%; margin-left: auto; }
+.m-prose .diagram-note { margin: var(--s-2) 0 0; }
+.m-prose ol.long { padding-left: var(--s-7); }
 .m-msg.assistant > .m-logo { --orb-size: var(--s-5); margin-top: var(--s-2); } /* the stamp under the newest reply */
 .m-think { display: flex; align-items: center; gap: var(--s-3); min-height: var(--s-6); color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
 .m-think .m-logo { --orb-size: var(--s-6); order: -1; }
@@ -370,3 +377,26 @@ button.m-art-card:active { transform: scale(0.98); background: var(--surface-3);
 .m-sysprompt { padding: var(--s-3) var(--s-4); color: var(--text-2); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
 .m-sysprompt summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
 .m-sysprompt-text { max-height: 280px; overflow: auto; margin: var(--s-2) 0 0; padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* a private chat: the button on the empty page, the words in the chat list */
+.m-round[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); }
+.m-round[aria-pressed="true"] .icon { color: var(--accent); }
+.m-drow-kind.quiet { background: var(--surface-3); color: var(--text-2); }
+#m-d-memory { flex: none; }
+#m-d-memory .icon { --icon-size: var(--s-5); color: var(--text-2); }
+
+/* the Memory page (memory.css, shared with the desktop) and the app's own dialog (ask.css), at finger size */
+.av-btn { min-height: var(--tap); padding: 0 var(--s-4); background: transparent; border: 1px solid var(--border-strong); border-radius: var(--r-md); color: var(--text); font: 500 var(--fs-4)/var(--lh-sm) var(--sans); }
+.av-btn:active { background: var(--surface-3); }
+.av-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.av-btn.danger { border-color: var(--danger); color: var(--danger); }
+#ask-dialog .av-btn { height: var(--tap); }
+.av-select { min-height: var(--tap); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); color: var(--text); font: 400 var(--fs-5)/var(--lh-md) var(--sans); }
+#m-memory { padding: 0 var(--s-1); }
+#m-memory .mem-head { align-items: center; }
+#m-memory h1 { font: 400 var(--fs-6)/var(--lh-lg) var(--display, var(--serif)); }
+#m-memory .av-btn { min-height: var(--tap); padding: 0 var(--s-4); }
+#m-memory :is(.mem-search, .mem-field) { min-height: var(--tap); font-size: var(--fs-5); /* 16 pt: Safari never zooms into the field */ }
+#m-memory .mem-lead { margin-top: var(--s-2); }
+#m-memory :is(.mem-item, .mem-faded) > summary { padding-block: var(--s-3); font-size: var(--fs-5); }
+#m-memory .mem-link { min-height: var(--tap); }

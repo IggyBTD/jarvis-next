@@ -3,15 +3,15 @@
 import { pageZoom } from './zoom.js';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { chat, setMode, getMode, getPreset, onEvent } from './llm-client.js';
-import { hasImages, takeAsContent, fileCard, splitAttached, TEXT_BUDGET } from './attachments.js';
+import { hasImages, takeAsContent, fileCard, splitAttached, sentParts, TEXT_BUDGET } from './attachments.js';
 import { textBudget } from './file-extract.js';
 import { pulse, setThinking } from './mesh-state.js';
-import { phaseText, summarizeSaved, resultState } from '../../shared/steps.js';
+import { phaseText } from '../../shared/steps.js';
 import { createWork, agentEvent } from './run-row.js';
 import { meshIcon, feedMesh, feedMeshTotal, resetMeshFeed, restMesh } from './node-mesh.js';
 import { renderBlocks, highlightCode, codeHead } from './markdown.js';
 import { setMathText } from './inline-math.js';
-import { parseReply } from './tool-router.js';
+import { parseReply, splitEnding, quietEnding } from './tool-router.js';
 import { upsertArtifact } from './artifacts.js';
 import { runCommand, registerCommandHost, hasCommand } from './commands.js';
 import { getModelHealth } from './model-panel.js';
@@ -35,9 +35,10 @@ import { getEffort } from './effort-ui.js';
 import { restoreProject } from './agent-client.js';
 import { actionCard, approvalCard, planCard } from './tool-cards.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
-import { recordReply, statsLine } from './reply-stats.js';
+import { statsLine } from './reply-stats.js';
 import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction } from './server-link.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
+import { opening, keepPrivate } from './private-chat.js';
 
 const input = document.getElementById('hud-chat-input');
 const output = document.getElementById('chat-output');
@@ -154,6 +155,14 @@ function addLine(role, text, { files = [], meta = [clock()] } = {}) {
   return el;
 }
 
+// Why nothing more came: under what was written, or in the place of the line that was still waiting. The same live and in a chat opened again.
+function endNote(ended, waiting = null) {
+  const kind = quietEnding(ended) ? 'system ended' : 'error';
+  if (!waiting) { addLine(kind.split(' ')[0], ended, { meta: '' }).className = `chat-line ${kind}`; return; }
+  waiting.className = `chat-line ${kind}`;
+  setText(waiting, ended);
+}
+
 // A line that is still waiting has the orb beside its label; the label is the part that changes. Once the line is no longer
 // pending (an error replaced it) the orb goes with the text.
 const setText = (el, text) => {
@@ -181,9 +190,10 @@ function moveLogo(line, { rest = false } = {}) {
   const near = Math.abs(dy) < innerHeight * 1.5; // from far above: fade in at the new place instead of a long flight
   logo.animate(near ? [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-in-out' });
 }
-// The turn is over: the logo goes to the newest reply (nothing to show it under after an error with no reply at all).
+// The turn is over: the logo goes to the newest reply (nothing to show it under after an error with no reply at all). Words that a step
+// came after are no reply: their row lies in the gap (chat.css), with no room for the logo.
 function settleLogo() {
-  const last = [...output.querySelectorAll('.chat-line.assistant')].at(-1);
+  const last = [...output.querySelectorAll('.chat-line.assistant:not(:has(+ .chat-line:is(.steps, .assistant)))')].at(-1);
   if (last) moveLogo(last, { rest: true }); else logo?.remove();
 }
 function pendingLine() {
@@ -235,9 +245,9 @@ onLink(agentEvent);
 // --- assistant blocks ----------------------------------------------------
 function artifactCard(p, done) {
   const usable = p.complete || (done && p.content);
-  const title = p.opening ? 'Writing artifact...' : escapeHtml(p.title);
+  const title = p.opening ? (done ? 'Artifact' : 'Writing artifact...') : escapeHtml(p.title);
   const state = p.complete ? 'Open' : done ? 'Incomplete' : `Writing... ${fmtChars(p.content.length)}`;
-  const type = p.opening ? '...' : p.type === 'code' && p.lang ? p.lang : p.type;
+  const type = p.opening ? (done ? '' : '...') : p.type === 'code' && p.lang ? p.lang : p.type;
   const sym = p.opening ? '' : elementSymbol(type); // the nodes design draws the type as an element tile (data-sym, data-type)
   return `<button type="button" class="artifact-card${usable ? '' : ' busy'}" data-artifact="${escapeHtml(p.id)}"${usable ? '' : ' disabled'}>`
     + `<span class="icon" data-icon="layers" aria-hidden="true"></span><span class="ac-type" data-sym="${escapeHtml(sym)}"><span class="ac-word">${escapeHtml(type)}</span></span><span class="ac-title">${title}</span><span class="ac-state" data-type="${escapeHtml(p.opening ? '' : typeName(type))}">${state}</span></button>`
@@ -316,12 +326,13 @@ function renderAssistant(el, content, { done, quiet = false }) {
       continue;
     }
     if (p.kind === 'text') {
-      parts.push({ kind: 'md', blocks: renderBlocks(p.text) });
+      const blocks = renderBlocks(p.text, { done });
+      if (blocks.length) parts.push({ kind: 'md', blocks });
       continue;
     }
     parts.push({ kind: 'html', html: artifactCard(p, done) });
     if (p.id && p.content && (p.complete || done)) {
-      const { changed } = upsertArtifact({ ...p, partial: !p.complete });
+      const { changed } = upsertArtifact({ ...p, partial: !p.complete, saved: quiet });
       // A source file has nothing to preview: it is already written out in the session, so it
       // gets no panel of its own unless the user clicks its card. Everything else opens beside it.
       if (quiet) { /* registered above, left closed */ }
@@ -414,11 +425,12 @@ async function sendViaServer(text) {
   const { content, files, images, putBack } = takeAsContent(text, context ? textBudget(context) : TEXT_BUDGET);
   const body = typeof content === 'string' ? content : textOf(content);
   const code = currentPage() === 'code';
-  const id = holdMessage({ text, code, files: files.length });
+  const first = opening();
+  const id = holdMessage({ text, code, files: files.length, ...(first.private ? { private: true } : {}) });
   uploading = images.length > 0;
   const upload = uploading ? await uploadImages(images) : { ok: true, ids: [] };
   uploading = false;
-  const sent = upload.ok ? sendChat(body, { id, code, images: upload.ids, speak: currentPage() === 'jarvis', project: session.project }) : upload;
+  const sent = upload.ok ? sendChat(body, { id, code, images: upload.ids, speak: currentPage() === 'jarvis', project: session.project, opening: first }) : upload;
   notSent?.remove();
   notSent = null;
   if (!sent.ok) {
@@ -472,15 +484,14 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
     // The message was refused or lost: nothing of this turn stays on screen, the words (chat.unsent below) and the files go back.
     serverTurn = { id, end, undo() { end(); while (output.lastChild && output.lastChild !== before) output.lastChild.remove(); if (!output.querySelector('.chat-line')) workspace.classList.remove('has-output'); settleLogo(); putBack?.(); } };
     // What was written before it broke stays, with the reason under it.
-    const fail = (message, kind = 'error') => { lost?.remove(); if (latest && !afterTool) { cancelAnimationFrame(frame); frame = 0; pending.className = 'chat-line assistant'; paint(true); stamp(pending); addLine(kind, message, { meta: '' }); follow(following); end(); return; } pending.className = `chat-line ${kind}`; if (!pending.isConnected) pending = addLine(kind, '', { meta: '' }); /* it stopped while a step ran */ pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
+    const fail = (message, kind = 'error') => { lost?.remove(); if (latest && !afterTool) { cancelAnimationFrame(frame); frame = 0; pending.className = 'chat-line assistant'; paint(true); stamp(pending); if (kind === 'error') endNote(message); else addLine(kind, message, { meta: '' }); follow(following); end(); return; } pending.className = `chat-line ${kind}`; if (!pending.isConnected) pending = addLine(kind, '', { meta: '' }); /* it stopped while a step ran */ pending.querySelector('.thought')?.remove(); setText(pending, message); end(); };
     // Stop: the reply stays as far as it got, with a note under it.
     const stopped = () => {
       cancelAnimationFrame(frame);
       frame = 0;
       settleThought();
-      if (!afterTool && latest) { pending.className = 'chat-line assistant'; paint(true); stamp(pending); addLine('system', 'Stopped', { meta: '' }); }
-      else if (!afterTool && pending.classList.contains('pending')) { pending.className = 'chat-line system'; setText(pending, 'Stopped'); }
-      else addLine('system', 'Stopped', { meta: '' });
+      if (!afterTool && latest) { pending.className = 'chat-line assistant'; paint(true); stamp(pending); endNote('Stopped'); }
+      else endNote('Stopped', !afterTool && pending.classList.contains('pending') ? pending : null);
       follow(following);
       end();
     };
@@ -541,7 +552,7 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
           break;
         case 'chat.done':
           cancelAnimationFrame(frame);
-          if (e.text) { latest = e.text; pending.className = 'chat-line assistant'; paint(true); stamp(pending, e.stats); recordReply(e.stats); } else pending.remove();
+          if (e.text) { const { text: said, ended } = splitEnding(e.text); latest = said; pending.className = 'chat-line assistant'; paint(true); stamp(pending, e.stats); if (ended) endNote(ended); } else pending.remove();
           follow(following);
           end();
           break;
@@ -577,6 +588,7 @@ onLink((e) => {
   const here = convId === getConvId();
   const exists = e.known || (here && !!output.querySelector('.chat-line'));
   if (here && !exists) renameDraft(null);
+  if (!exists && e.message.private) keepPrivate(code); // the new chat its words wait in is a private one too
   const onScreen = returnDraft(exists ? convId : null, text, { code });
   const lost = files && !mine ? ' Attach the files again.' : '';
   notSent?.remove();
@@ -757,6 +769,7 @@ async function send(given, { quiet = false } = {}) {
   const stamp = (stats, final = false) => {
     const s = stats?.completionTokens ? { completionTokens: stats.completionTokens, tokensPerSec: stats.tps ? stats.tps.toFixed(1) : null, ttftMs: stats.ttft == null ? null : stats.ttft * 1000 } : null;
     replyRow(pending, latest.content, { regen: final, facts: [clock()], stats: s, more: [stats?.promptTokens ? `${stats.promptTokens} prompt tokens` : '', getPreset().model] });
+    return s; // saved with the message, so a reopened chat still has its speed
   };
 
   const speech = beginTurn(); // null unless the reply is to be spoken (voice.js)
@@ -815,7 +828,7 @@ async function send(given, { quiet = false } = {}) {
       if (!toolCalls.length) {
         history.push({ role: 'assistant', content: reply || (result.toolCalls.length ? `(Stopped after ${MAX_TOOL_ROUNDS} rounds of actions.)` : '') });
         speech?.end(spoken + reply);
-        stamp(result.stats, true);
+        history.at(-1).stats = stamp(result.stats, true);
         follow(stick);
         break;
       }
@@ -823,7 +836,7 @@ async function send(given, { quiet = false } = {}) {
       // The model asked for actions: run each through the permission gate, record the round in the
       // history (the model must see its own calls and their results), then let it continue.
       history.push(assistantToolMessage(reply, toolCalls));
-      if (reply) stamp(result.stats);
+      if (reply) history.at(-1).stats = stamp(result.stats);
       if (reply) spoken += `${reply}\n\n`;
       for (const call of toolCalls) {
         controller.signal.throwIfAborted();
@@ -856,23 +869,19 @@ async function send(given, { quiet = false } = {}) {
     if (stopped) {
       // what was written stays, on screen and in the history
       const partial = history.length === consistent ? latest.content : ''; // a round already in the history is not added again
-      history.length = consistent;
+      closeCalls();
       history.push({ role: 'assistant', content: partial ? `${partial}\n\n(Stopped by the user.)` : '(Stopped by the user.)' });
       if (latest.content || latest.reasoning) {
         pending.className = 'chat-line assistant';
-        paint(true);
-        stamp(null, true);
-        addLine('system', 'Stopped', { meta: '' });
-      } else {
-        pending.className = 'chat-line system';
-        setText(pending, 'Stopped');
+        paint(true); // a thought says how long it took
       }
+      if (latest.content) { stamp(null, true); endNote('Stopped'); } else endNote('Stopped', pending.isConnected ? pending : null);
     } else {
       const partial = history.length === consistent ? latest.content : '';
-      history.length = consistent;
+      closeCalls();
       history.push({ role: 'assistant', content: partial ? `${partial}\n\n(Cut off: ${e.message})` : `(No answer: ${e.message})` });
-      if (latest.content) { pending.className = 'chat-line assistant'; paint(true); stamp(null, true); addLine('error', `Cut off: ${e.message}`, { meta: '' }); } // what was written stays
-      else { pending.className = 'chat-line error'; pending.querySelector('.thought')?.remove(); setText(pending, `Could not reach the model: ${e.message}`); }
+      if (latest.content) { pending.className = 'chat-line assistant'; paint(true); stamp(null, true); endNote(`Cut off: ${e.message}`); } // what was written stays
+      else { pending.querySelector('.thought')?.remove(); endNote(`Could not reach the model: ${e.message}`, pending.isConnected ? pending : null); }
     }
   } finally {
     offPhase();
@@ -881,6 +890,13 @@ async function send(given, { quiet = false } = {}) {
     settleLogo();
     if (!mine.taken) { setThinking(false); busy = false; setWorking(false); saveSoon(); }
   }
+}
+
+// A turn that ended in the middle of its steps: a call that did not run gets a result that says so, as on the server (conversations.js
+// finish). The model needs one for every call, and the chat opened again shows the step.
+function closeCalls() {
+  const at = history.findLastIndex((m) => m.tool_calls);
+  for (const c of history[at]?.tool_calls ?? []) if (!history.slice(at).some((m) => m.tool_call_id === c.id)) history.push(toolResultMessage(c, 'Cancelled before it ran.'));
 }
 
 // --- context: keeping the conversation inside the model's window ---------
@@ -961,6 +977,9 @@ function rowFacts(facts, stats = null, more = []) {
   return el;
 }
 function replyRow(line, text, { regen = false, facts = [], stats = null, more = [] } = {}) {
+  if (!line.querySelector('.chat-text').hasChildNodes()) { line.remove(); return; } // nothing of it can be shown (half a tag, only spaces): no row under nothing
+  if (stats && !Number.isFinite(stats.completionTokens)) stats = null; // an old chat with half the numbers
+  if (stats?.tokensPerSec) Object.assign(line.dataset, { tokens: stats.completionTokens, tps: stats.tokensPerSec }); // panel-llm.js averages the open chat from these
   copyButton(line, text, 'Copy reply');
   if (regen && !serverMode()) {
     output.querySelectorAll('.chat-regen').forEach((b) => b.remove()); // only the newest reply can be asked again
@@ -1118,7 +1137,9 @@ async function sessionsCommand() {
 }
 
 // When and where a saved message was written; local chats do not keep it.
-const when = (m) => (m.ts ? [clock(m.ts), ...(m.target ? [(link.machines[m.target]?.label ?? m.target).toUpperCase()] : [])] : []);
+const when = (m) => (Date.parse(m.ts) ? [clock(m.ts), ...(m.target ? [(link.machines[m.target]?.label ?? m.target).toUpperCase()] : [])] : []);
+// How a step ended, from the result local mode saved for the model (action-runner.js). The server sends the state itself.
+const localState = (content) => (/^(Refused|The user did not approve)/.test(content) ? 'denied' : /^(Failed:|Bad arguments:|Unknown action )/.test(content) ? 'failed' : /^Cancelled before/.test(content) ? 'stopped' : 'ok');
 // Redraws a saved conversation from its history (replies as text, actions as short lines).
 // live: the last turn is still going on. Its task card and run row stay open and are returned: { work, running } (drawServerTurn).
 function renderHistory(opts) { redrawing = true; try { return drawHistory(opts); } finally { redrawing = false; } }
@@ -1135,11 +1156,11 @@ function drawHistory({ live = false } = {}) {
     if (m.role === 'user') {
       work?.end();
       work = null;
-      const saved = splitAttached(messageText(m.content));
-      markUser(addLine('user', m.shown ?? saved.text, { files: saved.files, meta: when(m) }), m);
+      const { text, files } = sentParts(m);
+      if (text.trim() || files.length) markUser(addLine('user', text, { files, meta: when(m) }), m);
     }
     else if (m.role === 'assistant') {
-      const text = messageText(m.content);
+      const { text, ended } = splitEnding(messageText(m.content));
       if (text) { const line = addLine('assistant', '', { meta: '' }); renderAssistant(line, text, { done: true, quiet: true }); replyRow(line, text, { facts: when(m), stats: m.stats ?? null }); }
       if (m.tool_calls) {
         work ??= turnWork({ still: i < now });
@@ -1150,12 +1171,11 @@ function drawHistory({ live = false } = {}) {
           rowOf.set(c.id, work.step(c.function.name, link.machines[m.target]?.label ?? m.target, on ? 'running' : 'stopped', parseArgs(c.function.arguments)));
         }
       }
-    } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result?.state ?? resultState(m.content), m.result ?? summarizeSaved(m.name, m.content)); // the server has already summed its results up
-    if (m.ended) { work?.end(); work = null; addLine(m.ended === 'Stopped' ? 'system' : 'error', m.ended, { meta: '' }); } // why nothing more came
+      if (ended) { work?.end(); work = null; endNote(ended); }
+    } else if (m.role === 'tool') rowOf.get(m.tool_call_id)?.set(m.result?.state ?? localState(messageText(m.content)), m.result ?? { detail: messageText(m.content) });
+    if (m.ended) { work?.end(); work = null; endNote(m.ended); }
   }
-  if (!live) work?.end();
-  const lastReply = [...output.querySelectorAll('.chat-line.assistant')].at(-1);
-  if (lastReply) moveLogo(lastReply, { rest: true }); // a saved chat: the stamp is already under its last reply
+  if (!live) { work?.end(); settleLogo(); } // live: the logo is in the run row, or goes to the line that waits (drawServerTurn)
   workspace.classList.toggle('has-output', history.length > 0);
   output.scrollTop = output.scrollHeight;
   return { work, running };

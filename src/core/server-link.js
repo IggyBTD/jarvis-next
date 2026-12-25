@@ -262,10 +262,11 @@ async function loadMessages(id) {
 // The person's words are kept from here until the server has them on disk; `chat.unsent` gives them back when it never does.
 export const holdMessage = (m) => outbox.hold({ convId, ...m });
 export const dropMessage = (id) => outbox.take(id);
-export function sendChat(text, { id, code = false, images = [], speak = false, project } = {}) { // speak: the reply is also said aloud (Jarvis Mode); project: the folder a new chat begins in
+// opening: what only the first message of a chat carries (private-chat.js)
+export function sendChat(text, { id, code = false, images = [], speak = false, project, opening = {} } = {}) { // speak: the reply is also said aloud (Jarvis Mode); project: the folder a new chat begins in
   if (!isOnline()) return { ok: false, reason: notReachable() };
   if (id) outbox.sent(id);
-  const gone = send({ type: 'chat.send', id, convId, ...(project ? { project } : {}), text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}), ...(speak ? { speak: true } : {}), ...(images.length ? { images } : {}) });
+  const gone = send({ type: 'chat.send', id, convId, ...(project ? { project } : {}), text, effort: getEffort(), ...(getThinking() ? {} : { think: false }), ...(code ? { code: true } : {}), ...(speak ? { speak: true } : {}), ...(images.length ? { images } : {}), ...opening });
   return gone ? { ok: true } : { ok: false, reason: notReachable() };
 }
 export const abortChat = () => send({ type: 'chat.abort', convId });
@@ -280,7 +281,7 @@ export function setTarget(target) {
   send({ type: 'target.set', id: reqId(), target });
 }
 export const sendBinary = (bytes) => { if (ws?.readyState === 1) ws.send(bytes); };
-export const voiceStart = (mode = 'push_to_talk') => send({ type: 'voice.start', mode, convId, effort: getEffort(), ...(getThinking() ? {} : { think: false }) });
+export const voiceStart = (mode = 'push_to_talk', opening = {}) => send({ type: 'voice.start', mode, convId, ...opening, effort: getEffort(), ...(getThinking() ? {} : { think: false }) });
 export const voiceStop = (cancel = false) => send({ type: 'voice.stop', ...(cancel ? { cancel: true } : {}) });
 export const voiceBargeIn = () => send({ type: 'voice.barge_in' });
 export const replyGate = (id, decision, pin = '') => send({ type: 'gate.reply', id, decision, ...(pin ? { pin } : {}) }); // the PIN: only for a T3 approval

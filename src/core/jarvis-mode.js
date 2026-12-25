@@ -13,10 +13,12 @@ import { startTalk, stopTalk, hush, onServerVoice, serverVoicePhase } from './se
 import { startTalking, stopTalking, stopSpeaking, isSpeaking, voicePhase, onVoiceChange } from './voice.js';
 import { setMic } from './switches.js';
 import { toSpeech } from './speech-text.js';
+import { quietEnding } from './tool-router.js';
 import { sendText } from './chat-ui.js';
 import { levelOf } from './panel-ui.js';
 import { mountActivity } from './jarvis-activity.js';
-import { greet } from './greet.js';
+import { greet, greetingSeen } from './greet.js';
+import { isPrivate } from './private-chat.js';
 
 const HOLD_MS = 350; // a press this long is a hold: letting go sends
 const page = Object.assign(document.createElement('section'), { id: 'page-jarvis', tabIndex: -1 });
@@ -69,7 +71,7 @@ function stop() { document.dispatchEvent(new CustomEvent('jarvis:stop')); } // t
 document.addEventListener('jarvis:stop', () => { if (shown()) quiet(); });
 
 // ---- the caption: one thing at a time, who: you (what was heard), jarvis (what is said), hint, note (something is wrong) -----------------
-const hello = () => greet(); // one line for what is true now (greetings.js); asked once each time the page is entered
+const hello = () => greet({ plain: isPrivate() }); // one line for what is true now (greetings.js); asked once each time the page is entered
 let reply = '';       // the newest reply as plain words
 let aloud = false;    // replies are being spoken: the caption then follows the voice, not the writing
 let toldMute = false;
@@ -92,7 +94,7 @@ document.addEventListener('jarvis:line', ({ detail: { role, text, done } }) => {
     reply = toSpeech(text, { final: done }).replace(/\n/g, ' ') || (done ? 'That is in the chat.' : ''); // only code, a table or an artifact
     if (reply && !aloud) say('jarvis', reply, { more: !done });
   } else if (reply && /^Voice: /.test(text)) document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } })); // the answer is there, only its sound is not
-  else if (text === 'Stopped' && reply) say('jarvis', reply, { tell: false }); // stopped: his words stay as far as they got
+  else if (quietEnding(text) && reply) say('jarvis', reply, { tell: false }); // stopped or cut off: his words stay as far as they got
   else if (!talking()) say(role === 'error' ? 'note' : 'hint', text, { tell: true });
   paint();
 });
@@ -175,7 +177,7 @@ function around() {
   }
   put('jm-model', $('model-chip-label')?.textContent.trim() || 'None');
   put('jm-target', serverMode() ? state.machines[state.target]?.label ?? state.target.toUpperCase() : 'This PC');
-  put('jm-chat', $('chat-title')?.textContent.trim() || 'New chat');
+  put('jm-chat', ($('chat-title')?.textContent.trim() || 'New chat') + (isPrivate() ? ', not remembered' : ''));
   const { data, offline } = getTelemetry();
   const v = (k) => (typeof data[k] === 'number' && Number.isFinite(data[k]) ? data[k] : null);
   const rows = offline ? [] : [['Processor', v('CPU_Load'), 100, '%'], ['Graphics', v('GPU_Compute_Load'), 100, '%'], ['Video memory', v('GPU_VRAM_Usage'), v('GPU_VRAM_Total'), ' GB']].filter((r) => r[1] !== null && r[2]);
@@ -275,6 +277,7 @@ document.addEventListener('jarvis:page', () => { // however the page was reached
     reply = ''; last = 'idle'; aloud = false; writing = false;
     typing(false); // here and not on leaving: the page being left keeps its look while the wave crosses it
     say('hello', hello());
+    greetingSeen(caption.firstElementChild.textContent);
     paint(); around();
     timer = setInterval(around, 1000);
     page.focus();

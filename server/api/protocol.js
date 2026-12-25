@@ -11,10 +11,14 @@ const str = (max = 200) => ({ type: 'string', minLength: 1, maxLength: max });
 const optStr = (max = 200) => ({ type: 'string', maxLength: max });
 const msg = (props, required = []) => ({ type: 'object', properties: { type: str(40), id: optStr(80), ...props }, required: ['type', ...required], additionalProperties: false });
 
+// Only on a chat's first message. private: never learned from. thread: the id of the follow-up its greeting showed (GET /api/memory/greeting);
+// an id only, the server looks the words up itself.
+const FIRST = { private: { type: 'boolean' }, thread: str(64) };
+
 export const CLIENT_MESSAGES = {
   hello: msg({ clientId: str(80), version: optStr(40), convId: str(64) }, ['clientId']),
   ping: msg({}),
-  'chat.send': msg({ convId: str(64), text: { type: 'string', minLength: 1, maxLength: MAX_CHAT_TEXT }, effort: { enum: EFFORTS }, think: { type: 'boolean' }, code: { type: 'boolean' }, speak: { type: 'boolean' }, project: { type: 'string', pattern: '^[\\w-]{1,40}$' }, images: { type: 'array', items: str(64), maxItems: 8 } }, ['text']), // images: names from POST /api/conversations/<id>/images; id comes back in chat.saved, or in a chat.error with `unsent`; project: the folder a new chat begins in
+  'chat.send': msg({ convId: str(64), text: { type: 'string', minLength: 1, maxLength: MAX_CHAT_TEXT }, effort: { enum: EFFORTS }, think: { type: 'boolean' }, code: { type: 'boolean' }, speak: { type: 'boolean' }, project: { type: 'string', pattern: '^[\\w-]{1,40}$' }, images: { type: 'array', items: str(64), maxItems: 8 }, ...FIRST }, ['text']), // images: names from POST /api/conversations/<id>/images; id comes back in chat.saved, or in a chat.error with `unsent`; project: the folder a new chat begins in
   'chat.abort': msg({ convId: str(64) }, ['convId']),
   'mode.set': msg({ mode: { enum: MODES }, pin: optStr(64) }, ['mode']), // pin: the owner's PIN for Bypass from a device that is not the desktop (never logged)
   'backend.set': msg({ backend: { enum: ['local', 'claude'] } }, ['backend']),
@@ -24,7 +28,7 @@ export const CLIENT_MESSAGES = {
   'agent.abort': msg({ taskId: str(80) }, ['taskId']),
   'digest.get': msg({ date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } }),
   'digest.run': msg({}),
-  'voice.start': msg({ mode: { enum: ['push_to_talk', 'wake_word', 'open'] }, convId: str(64), effort: { enum: EFFORTS }, think: { type: 'boolean' } }), // convId: the open chat, what is said becomes a message in it
+  'voice.start': msg({ mode: { enum: ['push_to_talk', 'wake_word', 'open'] }, convId: str(64), effort: { enum: EFFORTS }, think: { type: 'boolean' }, ...FIRST }), // convId: the open chat, what is said becomes a message in it
   'voice.stop': msg({ cancel: { type: 'boolean' } }), // cancel: throw away what was said
   'voice.barge_in': msg({}),
   'action.invoke': msg({ name: str(48), args: { type: 'object' } }, ['name']),
@@ -53,5 +57,5 @@ export function parseClientMessage(raw) {
 export const BROADCAST = new Set([
   'chat.delta', 'chat.reasoning', 'chat.phase', 'chat.done', 'chat.error', 'chat.title', 'chat.state', 'chat.saved', 'tool.call', 'tool.result', 'agent.step',
   'gate.request', 'gate.resolved', 'gate.queued', 'target.changed', 'telemetry', 'agent.status',
-  'digest.ready', 'digest.error', 'health', 'reminder.fire', 'auth.banner', 'chat.note', 'mode', 'backend', 'memory.added', 'memory.removed', 'security.alert', 'conversations.changed', 'projects.changed',
+  'digest.ready', 'digest.error', 'health', 'reminder.fire', 'auth.banner', 'chat.note', 'mode', 'backend', 'memory.added', 'memory.removed', 'memory.changed', 'security.alert', 'conversations.changed', 'projects.changed',
 ]);

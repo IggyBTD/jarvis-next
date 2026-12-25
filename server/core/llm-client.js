@@ -207,7 +207,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
-  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false }) { // quiet: not the last reply's numbers (the app shows those)
+  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false, format = null }) { // format: the JSON schema the answer must follow; quiet: not the last reply's numbers (the app shows those)
     const plan = thinkPlan(use, effort, forceLevel, think);
     // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
     maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
@@ -216,6 +216,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       model: config.requestModel ?? config.modelId, messages: cleanMessages(messages), stream: true, stream_options: { include_usage: true },
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
       ...(tools?.length ? { tools, tool_choice: 'auto' } : {}),
+      ...(format ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: format } } } : {}),
       ...config.sampling, // temperature, top_p, top_k, min_p, presence_penalty, repeat_penalty from models.json; absent = LM Studio's preset
       ...(plan && plan.level !== 'none' ? profileFor(config.modelId).thinkSampling : {}), // what the model's maker says for a reply it thinks about first
     }, use, plan);

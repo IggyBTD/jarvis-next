@@ -8,6 +8,7 @@ import { thinkNeed, messageKind, languageOf } from '../../shared/think-need.js';
 import { summarizeResult } from '../../shared/steps.js';
 import { isTainted, markTainted, stateOf, taintOf, isWebOnly, lentOnly } from './taint.js';
 import { lentNote } from './browser-tools.js';
+import { plainDashes } from './tone.js';
 
 // The same tool with the same arguments three times in one message is a loop, not progress.
 const key = (c) => `${c.name}\u0000${JSON.stringify(c.args)}`;
@@ -49,7 +50,27 @@ const KEEP_MS = 2000; // how much of a reply a server that dies can lose
 
 export class BusyError extends Error { constructor() { super('This conversation is still answering the last message.'); this.name = 'BusyError'; } }
 
-export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, now = () => new Date() }) {
+// What the message is (messageKind in shared/think-need.js), for the note beside it and for what may come to mind, seen with the two messages
+// before it: "thanks" or "he was 82" after bad news is still about the bad news, and after danger every message counts as such for a while.
+const GRAVE_MS = 6 * 3600_000;
+const GRAVE = new Set(['serious', 'danger', 'counsel']);
+// { kind, news, again }: news is the message the kind comes from, again whether that is an earlier one (for the note, tone.js).
+export function moodOf(text, need, before, at) {
+  const kind = messageKind(text);
+  const earlier = (k) => before.findLast((m) => at - Date.parse(m.ts) < GRAVE_MS && messageKind(m.content) === k)?.content;
+  const own = (k) => ({ kind: k, news: text, again: false });
+  if (kind === 'danger') return own(kind);
+  const danger = earlier('danger');
+  if (danger !== undefined) return { kind: 'danger', news: danger, again: true };
+  if (kind === 'serious') return own(kind);
+  const serious = kind === 'chat' || kind === '' ? earlier('serious') : undefined;
+  if (serious !== undefined) return { kind: 'serious', news: serious, again: true };
+  return own(need === 'full' && kind !== 'counsel' ? 'fact' : kind);
+}
+export const kindOf = (...a) => moodOf(...a).kind;
+
+// mind (server/memory/index.js): what he remembers; without it he remembers nothing
+export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, mind = null, now = () => new Date() }) {
   const turnToolChars = () => models.turnToolChars ?? 24_000;
   const active = new Map(); // convId -> AbortController
 
@@ -64,7 +85,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
 
   // images: names of files already saved for this chat (conversations.saveImage). id: the app's name for this message: `chat.saved` says
   // that it is on disk, a `chat.error` with `unsent` that it is not and never will be, so the app gives the words back.
-  async function runTurn({ convId, text, images, id, project, code, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
+  async function runTurn({ convId, text, images, id, project, code, private: hidden = false, thread = null, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
     const conv = conversations.ensure(convId);
     if (active.has(conv.id)) throw new BusyError();
     const ctl = new AbortController();
@@ -86,7 +107,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const writing = conv.writing = { text: '', target }; // what this round has written so far
       // resume: no new user message; the system note already last in the history (a finished background task) is what the model answers
       if (!resume) {
-        const first = conversations.addUser(conv, { text, project, code, target, ...(id ? { id } : {}), ...(images?.length ? { images } : {}) });
+        const first = conversations.addUser(conv, { text, project, code, private: hidden, target, ...(id ? { id } : {}), ...(images?.length ? { images } : {}) });
         saved = true;
         if (id) emit('chat.saved', { id });
         if (first) emit('chat.title', { title: conv.title });
@@ -94,11 +115,17 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
 
       const [built, lent] = await Promise.all([prompts.build(target, { now: now() }), source === 'agent' ? null : lentNote(router, target)]);
       if (lent) { conv.unlocked.add('browser'); conv.taint = markTainted(stateOf(conv), lent.why, now().toISOString()); } // a tab of the person's is his to use: he knows of it, has the tools, and has read its title
-      const system = voiceMode ? `${built}\n\n${prompts.spoken}` : built;
+      // what he always has in mind: the same text on every turn of this chat, or the model server reads all of it again (L-08)
+      const system = [built, mind?.prompt(conv), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
       // whether this message needs a think, from its own words (a finished background task is no message: a short one)
       const asked = conv.messages.filter((m) => m.role === 'user').slice(-2);
       const need = resume ? 'short' : thinkNeed(text, { attached: !!images?.length, previous: asked.length > 1 ? asked[0].content : '' });
-      const about = { kind: need === 'full' ? 'fact' : messageKind(text), lang: need === 'none' ? languageOf(text) : '' }; // for the note that goes with it (prompt-builder.js)
+      const mood = resume ? { kind: '' } : moodOf(text, need, conv.messages.filter((m) => m.role === 'user').slice(-3, -1), now().getTime());
+      const { kind } = mood;
+      const lang = GRAVE.has(kind) ? languageOf(text) || languageOf(mood.news) : need === 'none' ? languageOf(text) : '';
+      const about = { ...mood, lang }; // for the note that goes with it (prompt-builder.js)
+      // what comes to mind with this message: once for all its steps, in the request only
+      const minded = resume || !mind ? '' : mind.forTurn({ conv, text, kind, need, voice: voiceMode, thread: asked.length === 1 ? thread : null });
       let failed = false; // a tool of the last step did not work
       let calls = 0;
       let turnChars = 0;
@@ -124,7 +151,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         const history = fit(onlyLastPages(conv.messages), budgetFor(system, sel.tools));
         const lastUserAt = history.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
         if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now(), about)}${effortNote(effort) ? `
-${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}` }; // request only, never stored
+${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${minded}` : ''}` }; // request only, never stored
         const messages = [{ role: 'system', content: system }, ...history.map((m) => (m.images ? withImages(conv.id, m, sees) : m))];
         writing.text = '';
         if (!conversations.get(conv.id)) ctl.abort(); // the chat was deleted meanwhile
@@ -142,7 +169,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}` }; // request onl
         if (res.stats.tokensPerSec) turn.genSeconds += (res.stats.completionTokens ?? 0) / res.stats.tokensPerSec;
         turn.promptTokens = res.stats.promptTokens ?? turn.promptTokens;
         turn.ttftMs ??= res.stats.ttftMs;
-        if (!res.toolCalls.length) { finalText = res.content; truncated = res.truncated; break; }
+        if (!res.toolCalls.length) { finalText = plainDashes(res.content); truncated = res.truncated; break; }
 
         // Announcing the same plan again with another tool call is a stall, not progress: take the tools away so the model writes the answer.
         let stalled = false;
@@ -172,8 +199,10 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}` }; // request onl
             emit('tool.call', { name: c.name, args: c.args });
             // the chat's taint is read fresh for every call (a mail read earlier in this same batch counts), and set by any result that
             // carries someone else's text (server/core/taint.js); it is saved with the chat and lasts as long as the chat
-            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)), taintLent: lentOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
+            // a chat that looked back into his memory holds private things: from then on nothing leaves in an address unasked, as after a mail
+            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
             const why = taintOf(c.name, r);
+            if (r.ok && (c.name === 'recall' || c.name === 'list_memories')) conv.recalled = true;
             if (why) conv.taint = markTainted(stateOf(conv), why, now().toISOString());
             const shown = r.ok ? summarizeResult(c.name, r.data, null) : summarizeResult(c.name, null, r.error ?? (r.queued ? 'waiting for your approval' : r.denied ? 'you did not approve this' : 'did not run')); // what the steps row shows; never sent to the model
             emit('tool.result', { name: c.name, ok: r.ok, queued: !!r.queued, denied: !!r.denied, ms: r.durationMs ?? null, summary: shown.summary, detail: shown.detail, taskId: c.name === 'agent_task' ? r.data?.taskId ?? null : null });

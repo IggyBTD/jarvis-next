@@ -195,7 +195,7 @@ body.dragging-chat { cursor: grabbing; user-select: none; }
 .page { position: absolute; inset: 0; display: none; min-width: 0; min-height: 0; }
 body[data-page="chat"] #page-chat, body[data-page="code"] #page-chat { display: grid; }
 body[data-page="intel"] #page-intel { display: flex; flex-direction: column; }
-body[data-page="chats"] #page-chats, body[data-page="projects"] #page-projects, body[data-page="artifacts"] #page-artifacts, body[data-page="settings"] #page-settings,
+body[data-page="chats"] #page-chats, body[data-page="projects"] #page-projects, body[data-page="artifacts"] #page-artifacts, body[data-page="memory"] #page-memory, body[data-page="settings"] #page-settings,
 body[data-page="scheduled"] #page-scheduled { display: block; overflow-y: auto; scrollbar-gutter: stable; }
 
 /* chat and code: conversation, a splitter, the panel. One strip and one divider run across all three. */
@@ -211,7 +211,7 @@ body.ws-off #ws-split, body.ws-off #workspace { display: none; }
 #workspace { grid-column: 3; }
 .col-head { display: flex; align-items: center; gap: var(--s-2); height: var(--strip-h); padding: 0 var(--pane-gutter); flex: none; }
 body.ws-off .col-head { padding-right: var(--wc-w); }
-.col-title-btn { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 60%; height: var(--h-sm); padding: 0 var(--s-2) 0 var(--s-3); margin-left: calc(-1 * var(--s-3)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); transition: background-color var(--dur-fast) var(--ease-out); }
+.col-title-btn { display: inline-flex; align-items: center; gap: var(--s-1); min-width: calc(var(--s-6) + var(--s-1)); /* the arrow and its air: never narrower, or it lies over what comes next */ max-width: 60%; height: var(--h-sm); padding: 0 var(--s-2) 0 var(--s-3); margin-left: calc(-1 * var(--s-3)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); transition: background-color var(--dur-fast) var(--ease-out); }
 .col-title-btn:hover { background: var(--surface-3); }
 .col-title-btn .icon { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
 .col-title { min-width: 0; font: 600 var(--fs-4)/var(--lh-md) var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

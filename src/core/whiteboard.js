@@ -94,7 +94,7 @@ function keepPlace(el) {
 
 // Our script in every artifact frame: the page keeps its place when the frame changes size, and Esc, which this document never sees while
 // the focus is in the frame, is passed on as "restore" unless the page used it itself. A file dropped on a page that does not take files is refused, not opened.
-const FRAME_JS = `(()=>{const p=(${keepPlace})(document.documentElement);addEventListener('scroll',p.save,{passive:true});addEventListener('resize',p.restore);addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented)parent.postMessage({jarvis:'restore'},'*')});for(const t of['dragover','drop'])addEventListener(t,e=>{if(!e.defaultPrevented&&e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='none'}})})()`;
+const FRAME_JS = `(()=>{const p=(${keepPlace})(document.documentElement);addEventListener('scroll',p.save,{passive:true});addEventListener('resize',p.restore);addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented)parent.postMessage({jarvis:'restore'},'*')});for(const t of['dragover','drop'])addEventListener(t,e=>{if(!e.defaultPrevented&&e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='none'}})})()`.replaceAll('\r\n', '\n'); // keepPlace's source has the line ends of this file; the page turns them into \n, and the hash is of those
 async function withFrameScript(srcdoc) {
   let doc = srcdoc;
   if (doc.slice(0, doc.indexOf('<script>')).includes("script-src 'sha256-")) { // svg and mermaid run no script but ours: this one is pinned by its hash too

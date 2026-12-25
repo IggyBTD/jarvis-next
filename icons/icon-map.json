@@ -583,5 +583,14 @@
     "solar": "notebook",
     "lucide": "notebook-text",
     "ref": "tabler:brand-notion"
+  },
+  "memory": {
+    "phosphor": "book-open",
+    "tabler": "book",
+    "iconoir": "open-book",
+    "remix": "book-open",
+    "solar": "book",
+    "lucide": "book-open",
+    "ref": "tabler:book"
   }
 }

@@ -94,11 +94,11 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
     send(c, { type: 'voice.turn', convId, text: heard.text }); // this window draws the turn in its chat from here
     setState(c, s, 'thinking');
     // half a minute of silence is no conversation: most spoken questions are answered without a think, a sum or a time gets a short one (thinkFor)
-    await speakWhile(c, s, epoch, (onText) => orchestrator.runTurn({ convId, text: heard.text, source: 'voice', voiceMode: true, effort: 'medium', onText }).catch((e) => { log(`voice turn failed: ${e.message}`); return { ok: false }; }));
+    await speakWhile(c, s, epoch, (onText) => orchestrator.runTurn({ convId, text: heard.text, ...s.first, source: 'voice', voiceMode: true, effort: 'medium', onText }).catch((e) => { log(`voice turn failed: ${e.message}`); return { ok: false }; }));
   }
 
   return {
-    start(c, { mode, convId = 'voice' } = {}) { // convId: the chat this window has open, so what is said is part of it
+    start(c, { mode, convId = 'voice', private: hidden, thread } = {}) { // convId: the chat this window has open, so what is said is part of it
       if (!voiceCfg.enabled) return send(c, { type: 'voice.error', reason: 'voice is switched off in config/server/voice.json' });
       if ((mode ?? voiceCfg.mode) === 'wake_word') return send(c, { type: 'voice.error', reason: 'wake word is not available yet' });
       const s = get(c);
@@ -107,6 +107,7 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
       s.turn.reset();
       s.mode = mode ?? voiceCfg.mode;
       s.convId = convId;
+      s.first = { private: hidden, thread }; // counts only when what is said begins the chat (orchestrator.js)
       setState(c, s, 'listening');
       const { epoch } = s;
       ready?.().then((up) => { if (up || s.epoch !== epoch || s.state !== 'listening') return; s.epoch += 1; s.chunks = []; send(c, { type: 'voice.error', reason: 'speech-to-text is not available' }); setState(c, s, 'idle'); });

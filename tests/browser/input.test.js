@@ -244,7 +244,7 @@ test('the server goes: one line above the card, the text stays, nothing stacks u
   await page.click('#link-banner button');
   await online();
   await waitFor(async () => (await page.textContent('#link-banner')) === '');
-  assert.match(await page.textContent('#greet-sub'), /^Talking to JARVIS/);
+  assert.equal(await page.textContent('#greet-sub'), '');
   assert.equal(await page.getAttribute('#model-chip', 'data-loaded'), 'yes');
   assert.equal(await field(), 'are you there');
   await type('');

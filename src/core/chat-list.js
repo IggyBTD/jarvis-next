@@ -13,6 +13,7 @@ import { listProjects, getProjectById, onProjects, createProject, updateProject,
 import { icon } from '../icons/index.js';
 import { pageZoom } from './zoom.js';
 import { serverMode, getConvId, chatStates, onLink } from './server-link.js';
+import { knownPrivate } from './private-chat.js';
 
 const $ = (id) => document.getElementById(id);
 const list = $('chat-list');
@@ -57,6 +58,7 @@ export async function refreshChats() {
   let all = sessions; // the server is away: the list stays as it was
   try { all = (await listSessions()) ?? []; } catch { /* or a plain browser, which has no session store */ }
   sessions = Array.isArray(all) ? all.sort((a, b) => b.updated - a.updated) : [];
+  knownPrivate(sessions.filter((s) => s.private).map((s) => s.id));
   paint();
   paintChats();
   syncHead();
@@ -90,6 +92,7 @@ function chatButton(s) {
   const project = s.project && getProjectById(s.project);
   if (project) b.append(Object.assign(document.createElement('span'), { className: 'ci-tag', textContent: project.name }));
   b.append(Object.assign(document.createElement('span'), { className: 'ci-state' })); // filled by syncStates
+  if (s.private) b.append(Object.assign(document.createElement('span'), { className: 'ci-private', title: 'Not remembered', role: 'img', ariaLabel: 'Not remembered', innerHTML: icon('memory-off', { size: 14 }) }));
   if (s.mode === 'code') b.append(Object.assign(document.createElement('span'), { className: 'ci-kind', title: 'Code session', innerHTML: icon('code', { size: 14 }) })); // always the last thing in the row, so every row ends the same way
   b.title = s.name;
   b.addEventListener('click', (e) => {
@@ -371,6 +374,7 @@ async function deleteChats(ids) {
   const yes = await ask({
     title: one ? 'Delete this chat?' : `Delete ${chats(ids.length)}?`,
     text: one ? `"${one.name || 'Untitled'}" will be deleted. This cannot be undone.` : 'This cannot be undone.',
+    note: serverMode() && sessions.some((s) => ids.includes(s.id) && !s.private) ? `What JARVIS learned from ${one ? 'it' : 'them'} stays. See Memory.` : '',
     action: one ? 'Delete chat' : `Delete ${chats(ids.length)}`,
     danger: true,
   });

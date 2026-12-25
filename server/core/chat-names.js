@@ -26,16 +26,16 @@ export function digest(conv) {
     ...(tools.length ? [`Tools used: ${tools.join(', ')}`] : [])].join('\n');
 }
 
+// Work nobody asked for (names, memory) never loads a model: one the person unloaded stays unloaded.
+export async function isLoaded(llm) {
+  const list = await llm.listModels().catch(() => null); // llama-server has no list and serves only what it has loaded
+  return !list || list.models.some((m) => m.loaded && m.key === list.active);
+}
+
 export function createNamer({ llm, queue, conversations, bus, log = () => {} }) {
   const waiting = new Set(); // chats that have had a reply since their name was last looked at
   const busy = new Set(); // chats being answered
   let working = null;
-
-  // Naming never loads a model: one the person unloaded stays unloaded.
-  async function loaded() {
-    const list = await llm.listModels().catch(() => null); // llama-server has no list and serves only what it has loaded
-    return !list || list.models.some((m) => m.loaded && m.key === list.active);
-  }
 
   async function look(id) {
     const c = conversations.get(id);
@@ -44,7 +44,7 @@ export function createNamer({ llm, queue, conversations, bus, log = () => {} }) 
     const named = c.namedAt !== undefined;
     if (named ? !nameDue(c.namedAt, users.length) : !users.length || users.every((m) => isSmallTalk(m.content))) return;
     const asked = await queue.run('idle', async (signal) => {
-      if (!(await loaded())) return null;
+      if (!(await isLoaded(llm))) return null;
       const data = `${named ? `Present name: ${short(c.title, 60)}\n` : ''}${digest(c)}`;
       const ask = named ? 'If the present name still fits what the chat is about, reply SAME. Only if it no longer fits, reply with a new name.'
         : 'Reply with the name. If there is no subject yet, only a greeting or small talk, reply NONE.';

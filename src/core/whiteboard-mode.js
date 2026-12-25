@@ -2,7 +2,7 @@
 // Pages: chat, code, artifacts, settings (body[data-page]); jarvis is the full window of jarvis-mode.js. The old names are kept because chat-ui,
 // actions, commands and shortcuts call them: "whiteboard mode" now means "the workspace beside
 // the chat is shown" (body.ws-off when hidden).
-export const PAGES = ['chat', 'code', 'jarvis', 'intel', 'chats', 'projects', 'artifacts', 'scheduled', 'accounts', 'settings'];
+export const PAGES = ['chat', 'code', 'jarvis', 'intel', 'chats', 'projects', 'artifacts', 'memory', 'scheduled', 'accounts', 'settings'];
 
 let page = 'chat';
 let wsOn = true;

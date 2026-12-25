@@ -257,7 +257,7 @@ test('tool selection: capped, keyword and language aware, plurals, unlockable, d
     assert.ok(names('hello there', { unlocked: new Set(['network']) }).includes('ping'));
     assert.ok(names('volume', { recent: ['mute'] })[0] === 'mute');
     const live = r.router.toolDefs('pc', { text: 'volume and files and wifi' });
-    assert.ok(live.registryCount <= 15);
+    assert.ok(live.registryCount <= r.cfg.actions.maxToolsPerRequest);
     assert.ok(live.names.includes('list_action_categories'));
     assert.ok(!live.tools.some((t) => 'target' in (t.function.parameters.properties ?? {}))); // the model never sees a target parameter
     const mac = r.router.toolDefs('mac', { text: 'night light and brightness' }).names;

@@ -32,6 +32,7 @@ const SRC_ATTRS = ['src', 'srcset', 'poster', 'background', 'lowsrc', 'dynsrc', 
 purify.addHook('afterSanitizeAttributes', (node) => {
   for (const a of SRC_ATTRS) { const v = node.getAttribute?.(a); if (v != null && (a === 'srcset' || !LOCAL_SRC.test(v))) node.removeAttribute(a); }
   node.removeAttribute?.('ping');
+  if (node.nodeName === 'OL' && (node.start || 1) + node.childElementCount > 100) node.classList.add('long'); // room for its numbers (chat.css)
   // SVG pulls in other documents with href on image, use and feImage; only same-document references (#id) stay
   if (/^(image|use|feimage)$/i.test(node.nodeName)) for (const a of ['href', 'xlink:href']) { const v = node.getAttribute(a); if (v != null && !/^\s*#/.test(v)) node.removeAttribute(a); }
   for (const a of URL_ATTRS) { const v = node.getAttribute?.(a); if (v != null && (OUTSIDE_URL.test(v) || v.includes('\\'))) node.removeAttribute(a); } // fill="url(https://...)" and the like: only url(#id) stays; a CSS escape could spell url
@@ -42,6 +43,8 @@ purify.addHook('afterSanitizeAttributes', (node) => {
     let rest = style;
     for (let i = 0; i < 3; i++) rest = rest.replace(/\b(?:rgba?|hsla?|calc|var|min|max|clamp)\(\s*[-\w.,%\s#+*/]*\)/gi, '');
     if (/[(\\]/.test(rest)) node.removeAttribute('style');
+    // nothing in a reply leaves its place: it could lie over the messages and the buttons (KaTeX sets negative margins itself)
+    if (/position\s*:\s*(fixed|absolute|sticky)/i.test(style) || (/margin[\w-]*\s*:[^;]*-\s*[\d.]/i.test(style) && !node.closest('.katex'))) node.removeAttribute('style');
   }
 });
 const PURIFY = { ADD_ATTR: ['target'], FORBID_TAGS: ['style', 'link', 'meta', 'base'] };
@@ -157,15 +160,16 @@ function plainBlock(t) {
 const blocks = new Map();
 const BLOCK_CACHE = 600;
 // The same, as a list: one entry per block, so a caller can tell which blocks did not change (chat-ui.js).
-export function renderBlocks(text) {
+// done: nothing more is coming, so a diagram without its end is shown as it is instead of as being drawn.
+export function renderBlocks(text, { done = false } = {}) {
   const tokens = marked.lexer(normaliseMath(text));
   const list = [];
   // One diagram per reply: a model that second-guesses itself writes another one after the first, and the later one is the one it settled on.
   const lastSvg = tokens.findLastIndex(isSvgFence);
   for (const [i, t] of tokens.entries()) {
-    if (t.type === 'space') continue;
+    if (t.type === 'space' || (t.type === 'code' && !t.text.trim())) continue; // a fence with nothing in it is no box
     if (isSvgFence(t) && i !== lastSvg) continue;
-    if (isSvgFence(t) && !fenceClosed(t.raw)) { list.push(PENDING_DIAGRAM); continue; } // still being written: not cached, not drawn
+    if (isSvgFence(t) && !fenceClosed(t.raw) && !done) { list.push(PENDING_DIAGRAM); continue; } // still being written: not cached, not drawn
     const key = `${t.type}\u0000${t.raw}`;
     let part = blocks.get(key);
     if (part === undefined) {

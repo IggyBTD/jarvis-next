@@ -2,6 +2,7 @@
 // 16 kHz mono (echo cancellation and noise suppression on) and streamed as binary frames (0x01 + PCM16); the reply comes back as speech
 // frames (0x02 + PCM16 at 24 kHz) that play as they arrive. What is said is a message in the open chat. The microphone is open only
 // while the person talks. The loudness of whoever is talking moves the node mesh (mesh-state.js).
+import { opening as firstMessage } from './private-chat.js';
 import { onLink, serverMode, isOnline, state, voiceStart, voiceStop, voiceBargeIn, sendBinary } from './server-link.js';
 import { setSpeechLevel } from './mesh-state.js';
 import { reportService } from './service-status.js';
@@ -118,7 +119,7 @@ export async function startTalk() {
   ticket = 0;
   if (playing.size || turn === 'thinking' || turn === 'speaking') { voiceBargeIn(); flush(); } // talking over JARVIS stops JARVIS
   holding = true;
-  voiceStart('push_to_talk');
+  voiceStart('push_to_talk', firstMessage());
   limit = setTimeout(stopTalk, LONGEST_MS);
   tell({ type: 'phase' });
 }

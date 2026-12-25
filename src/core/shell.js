@@ -14,6 +14,7 @@ import { serverMode, state as link, onLink } from './server-link.js';
 import { run } from './chat-list.js';
 import './context-menus.js';
 import './projects-page.js';
+import './memory-page.js';
 import { emptyState } from './pages-extra.js';
 import './settings-page.js';
 import './pages-accounts.js';
@@ -27,7 +28,8 @@ import './panel-llm.js';
 import './panel-outputs.js';
 import './panel-tasks.js';
 import './panel-env.js';
-import { greet as greetingLine } from './greet.js';
+import { greet as greetingLine, greetingSeen, followUp, holdThread } from './greet.js';
+import { isPrivate } from './private-chat.js';
 
 const $ = (id) => document.getElementById(id);
 const input = $('hud-chat-input');
@@ -259,13 +261,26 @@ try {
 const greet = $('greet');
 const machine = $('machine');
 // the page draws its own full stop in the accent colour (the <b> after it)
-const newGreeting = () => { const line = greetingLine(); greet.textContent = line.slice(0, -1); greet.nextElementSibling.textContent = line.at(-1); };
+let line = '';
+const newGreeting = () => { line = greetingLine({ plain: isPrivate() }); greet.textContent = line.slice(0, -1); greet.nextElementSibling.textContent = line.at(-1); };
 newGreeting();
 let greetingGone = false; // the same line while the page stays open; a new one each time it comes back
 new IntersectionObserver(([e]) => {
   if (!e.isIntersecting) greetingGone = true;
   else if (greetingGone) { greetingGone = false; newGreeting(); }
 }).observe($('chat-empty'));
+// A follow-up counts as shown only when the line could be read: on screen, in a window that is not hidden.
+const seen = () => { if (!document.hidden && greet.checkVisibility()) greetingSeen(line); };
+new IntersectionObserver(seen).observe(greet);
+document.addEventListener('visibilitychange', seen);
+document.addEventListener('jarvis:follow-up', () => { if (greet.checkVisibility() && !input.value) { newGreeting(); seen(); } }); // it came after the page was drawn
+// Private on: an ordinary greeting in its place; off again before anything was sent: the follow-up is back.
+document.addEventListener('jarvis:private', () => {
+  const thread = followUp();
+  if (isPrivate()) holdThread();
+  if (thread && (line === thread.text) === isPrivate()) newGreeting();
+  seen();
+});
 const fact = (label, value) => {
   const el = Object.assign(document.createElement('span'), { className: 'fact' });
   el.append(`${label} `, Object.assign(document.createElement('b'), { textContent: value }));

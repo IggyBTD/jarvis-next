@@ -63,6 +63,7 @@
     <div class="nav-group nav-more">
       <button type="button" class="nav-item" data-page="projects" aria-pressed="false"><span class="icon" data-icon="folder"></span>Projects</button>
       <button type="button" class="nav-item" data-page="artifacts" aria-pressed="false"><span class="icon" data-icon="artifacts"></span>Artifacts</button>
+      <button type="button" class="nav-item" data-page="memory" aria-pressed="false"><span class="icon" data-icon="memory"></span>Memory</button>
       <button type="button" class="nav-item" data-page="scheduled" aria-pressed="false"><span class="icon" data-icon="clock"></span>Scheduled</button>
       <button type="button" class="nav-item" id="nav-system" aria-pressed="false"><span class="icon" data-icon="system"></span>System</button>
       <button type="button" class="nav-item" id="nav-server" aria-pressed="false" hidden><span class="icon" data-icon="wifi"></span>Server</button>
@@ -85,8 +86,10 @@
             <button type="button" class="icon-btn" id="head-fwd" title="Forward to the next chat" aria-label="Forward to the next chat" disabled><span class="icon" data-icon="chevron-right"></span></button>
           </div>
           <button type="button" class="col-title-btn" id="chat-title-btn" aria-haspopup="menu" title="Chat options"><span class="col-title" id="chat-title">New chat</span><span class="icon" data-icon="chevron-down" data-size="16"></span></button>
+          <span id="chat-private" hidden>Not remembered</span>
           <span class="col-grow" data-tauri-drag-region></span>
           <div class="tools">
+            <button type="button" class="icon-btn" id="head-private" aria-pressed="false" title="Private chat: JARVIS will not remember it" aria-label="Private chat: JARVIS will not remember it" hidden><span class="icon" data-icon="memory-off"></span></button>
             <button type="button" class="icon-btn" id="head-search" title="Search chats (Ctrl+K)" aria-label="Search chats"><span class="icon" data-icon="search"></span></button>
             <button type="button" class="icon-btn" id="head-pin" aria-pressed="false" aria-label="Pin this chat" disabled><span class="icon" data-icon="pin"></span></button>
             <button type="button" class="icon-btn" id="head-export" title="Export this chat as Markdown" aria-label="Export this chat as Markdown" disabled><span class="icon" data-icon="save"></span></button>
@@ -167,10 +170,10 @@
             <details class="p-card" data-card="model" open><summary><span class="p-title">Model</span><span class="sub p-sum" id="llm-sum"></span><i class="dot" id="llm-dot" data-state="idle" hidden></i><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body">
               <div class="info-row"><span class="k">Name</span><span class="v" id="llm-name">No model</span></div>
               <div id="llm-ctx" class="meters"></div>
-              <div class="info-row"><span class="k">Speed</span><span class="v mono-data"><span id="llm-tps">--</span> tok/s</span></div>
+              <div class="info-row"><span class="k">Chat average</span><span class="v mono-data"><span id="llm-tps">--</span> tok/s</span></div>
               <details class="p-more"><summary><span class="p-title">More</span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary>
                 <div class="llm-sub" id="llm-sub"></div>
-                <h4>Speed <button type="button" class="link-btn" id="env-reset" title="Forget the replies counted here">Reset</button></h4><div id="llm-speed-rows" class="info-rows"></div><div id="env-spark" class="env-spark" aria-hidden="true"></div>
+                <h4>Speed in this chat</h4><div id="llm-speed-rows" class="info-rows"></div><div id="env-spark" class="env-spark" aria-hidden="true"></div>
                 <h4>Memory</h4><div id="llm-meters" class="meters"></div>
                 <h4>Settings</h4><div id="env-model" class="info-rows"></div>
               </details></div></details>
@@ -282,6 +285,10 @@
 
     <section id="page-artifacts" class="page" aria-label="Artifacts">
       <div class="page-inner"><h1>Artifacts</h1><div id="art-list"></div></div>
+    </section>
+
+    <section id="page-memory" class="page" aria-label="Memory">
+      <div class="page-inner" id="memory-root"></div>
     </section>
 
     <section id="page-scheduled" class="page" aria-label="Scheduled">

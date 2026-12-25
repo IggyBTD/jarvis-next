@@ -48,6 +48,15 @@ function unfence(content) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+// A saved reply can carry the reason it ended in its own words: they are for the model. Shown, they are a note under the reply, as when it
+// happened: { text, ended }. The first is the server's (orchestrator.js), the others are local mode's (chat-ui.js).
+export function splitEnding(text) {
+  const m = /\s*(?:\[(The reply was cut off by the output limit\.)\]|\((Stopped) by the user\.\)|\((Cut off: [\s\S]*)\)|\(No answer: ([\s\S]*)\))$/.exec(text);
+  return m ? { text: text.slice(0, m.index), ended: m[1] ?? m[2] ?? m[3] ?? `Could not reach the model: ${m[4]}` } : { text, ended: '' };
+}
+// Stopped and cut are no faults: they are said quietly, anything else in red.
+export const quietEnding = (ended) => ended === 'Stopped' || /output limit/.test(ended);
+
 // Returns [{ kind: 'text', text }
 //         | { kind: 'artifact', id, type, title, lang, content, complete, opening }
 //         | { kind: 'board', layout, panels, focus }]   (layout is '' when absent or unknown)

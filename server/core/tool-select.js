@@ -59,7 +59,7 @@ const plain = (text) => text.replace(/<attached-file [\s\S]*?(?:<\/attached-file
 export const categoryScores = (text) => { const t = plain(text); return Object.fromEntries(Object.entries(COMPILED).map(([c, list]) => [c, list.reduce((n, r) => n + (r.test(t) ? 1 : 0), 0)])); };
 
 // What every chat starts with, category by category while each fits whole: with them always there, most daily requests change nothing.
-// The last two do not fit in 15 now; a higher maxToolsPerRequest (24) lets them in.
+// The last two do not fit in 16 now; a higher maxToolsPerRequest (24) lets them in.
 const BASE = ['apps', 'audio', 'time', 'memory', 'power', 'workspaces', 'files', 'clipboard', 'scripts', 'system', 'performance'];
 // The tools of connected accounts come in larger families (read and change, for each service), and only when the chat is about them: in a new
 // list they may go this far over the cap, so asking about mail does not lose the tool that answers it. Machine tools keep to the cap itself.
@@ -101,10 +101,10 @@ export function selectTools({ defs, text, recent = [], unlocked = new Set(), max
     const place = (d) => (recent.includes(d.name) ? -1 : BASE.includes(d.category) ? BASE.indexOf(d.category) : BASE.length + order.indexOf(d.category));
     list.sort((a, b) => place(a) - place(b));
   } else {
-    // room for `n` more: whole categories go, the one unused for longest first, never one this message is about
+    // room for `n` more: whole categories go, the one unused for longest first, never one this message is about, never his memory (MEM-05)
     const makeRoom = (n) => {
       while (list.length + n > CHAT_MAX) {
-        const out = allCategories(list).filter((c) => !now.includes(c)).reverse().sort((a, b) => (used[a] ?? 0) - (used[b] ?? 0))[0];
+        const out = allCategories(list).filter((c) => !now.includes(c) && c !== 'memory').reverse().sort((a, b) => (used[a] ?? 0) - (used[b] ?? 0))[0];
         if (!out) return;
         list = list.filter((d) => d.category !== out);
         kept.names = kept.names.filter((name) => byName.get(name)?.category !== out);

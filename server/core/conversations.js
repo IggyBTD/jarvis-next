@@ -26,11 +26,12 @@ const cut = (v, depth = 0) => (typeof v === 'string' ? clipRaw(v, 700) : !v || t
   : Array.isArray(v) ? v.slice(0, 40).map((x) => cut(x, depth + 1)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x, depth + 1)])));
 const clipRaw = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const argsOf = (raw) => { try { return cut(JSON.parse(raw || '{}')); } catch { return {}; } };
+const shows = (m) => m.role === 'tool' || !!(m.content?.length || m.images?.length || m.tool_calls?.length); // an image alone is a message too
 function view(m) {
-  const text = typeof m.content === 'string' ? m.content : '';
-  const base = { role: m.role, content: text, target: m.target ?? null, ts: m.ts, ...(m.id ? { id: m.id } : {}), ...(m.ended ? { ended: m.ended } : {}) };
+  const text = Array.isArray(m.content) ? m.content.map((p) => (typeof p?.text === 'string' ? p.text : '')).filter(Boolean).join('\n') : typeof m.content === 'string' ? m.content : '';
+  const base = { role: m.role, content: text, target: m.target ?? null, ts: m.ts, ...(m.id ? { id: m.id } : {}), ...(m.images?.length ? { images: m.images } : {}), ...(m.ended ? { ended: m.ended } : {}) };
   if (m.role === 'tool') return { ...base, content: '', tool_call_id: m.tool_call_id, name: m.name, result: { state: resultState(text), ...summarizeSaved(m.name, text) } };
-  if (m.role === 'assistant' && m.tool_calls?.length) base.tool_calls = m.tool_calls.map((c) => ({ id: c.id, function: { name: c.function.name, arguments: argsOf(c.function.arguments) } }));
+  if (m.role === 'assistant' && m.tool_calls?.length) base.tool_calls = m.tool_calls.map((c) => ({ id: c.id, function: { name: c.function?.name ?? 'unknown', arguments: argsOf(c.function?.arguments) } }));
   return m.stats ? { ...base, stats: m.stats } : base;
 }
 
@@ -72,20 +73,25 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     delete c.writing;
     const add = (m) => c.messages.push({ ts: now().toISOString(), ...m });
     const last = c.messages.findLast((m) => m.role === 'assistant' && m.tool_calls);
-    for (const tc of last?.tool_calls ?? []) if (!c.messages.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: 'Cancelled before it ran.', target });
+    for (const tc of last?.tool_calls ?? []) if (!c.messages.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? 'unknown', content: 'Cancelled before it ran.', target });
     if (text) add({ role: 'assistant', content: text, target, partial: true });
-    if (c.messages.length) c.messages.at(-1).ended = ended;
+    const end = c.messages.findLast((m) => m.role !== 'system') ?? c.messages.at(-1); // a note to the model is not drawn, and the reason would go with it
+    if (end) end.ended = ended;
   }
   return {
     get, finish,
+    // a look at a chat that nobody has open, without keeping it in memory (searching the old ones, server/memory/recall.js); not to be changed
+    peek(id) { return !ID_RE.test(id) ? null : cache.get(id) ?? readJson(file(id)); },
     create(id = newId('c-')) { const c = blank(id); save(c); return c; },
     ensure: (id) => (id && get(id)) || blank(id && ID_RE.test(id) ? id : newId('c-')), // nothing on disk before the first message
     // A message of the person. The chat and the message are on disk when this returns; when that fails it throws and nothing is kept.
-    // The first one names the chat (true is returned) and says in which folder and on which page it began.
-    addUser(c, { text, project, code, ...msg }) {
+    // The first one names the chat (true is returned) and says in which folder and on which page it began, and whether the chat is private
+    // (never learned from and never searched, docs/memory-design.md).
+    addUser(c, { text, project, code, private: hidden, ...msg }) {
       const first = !c.title;
       if (first) c.title = text.replace(/\s+/g, ' ').slice(0, 60);
       if (project && PROJECT_ID.test(project) && !c.messages.some((m) => m.role === 'user')) c.project = project;
+      if (hidden && !c.messages.some((m) => m.role === 'user')) c.private = true;
       if (code) c.mode = 'code'; // marks the chat as a coding session
       c.messages.push({ ts: now().toISOString(), role: 'user', content: text, ...msg });
       try { save(c); } catch (e) { c.messages.pop(); if (first) c.title = ''; throw e; }
@@ -94,7 +100,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     keep: write, // what is written so far, without telling anyone
     append(c, msg) { c.messages.push({ ts: now().toISOString(), ...msg }); save(c); return msg; },
     save,
-    list: () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(dir, f))).filter(Boolean).map(({ id, title, updatedAt, lastTarget, pinned, project, messages, mode }) => ({ id, title, updatedAt, lastTarget, pinned: !!pinned, messages: messages.filter((m) => m.role === 'user').length, project: project ?? null,
+    list: () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(dir, f))).filter(Boolean).map(({ id, title, updatedAt, lastTarget, pinned, project, messages, mode, private: hidden }) => ({ id, title, updatedAt, lastTarget, pinned: !!pinned, ...(hidden ? { private: true } : {}), messages: messages.filter((m) => m.role === 'user').length, project: project ?? null,
       // a coding session: started as one (mode 'code'), or the model has run the coding agent in it
       mode: mode === 'code' || messages.some((m) => m.tool_calls?.some((t) => t.function?.name === 'agent_task')) ? 'code' : 'chat' })).filter((c) => c.messages > 0).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     // The model's name for a chat (chat-names.js). at: the person's messages when it looked. An empty title keeps the old one. The chat
@@ -143,9 +149,9 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
       try { return `data:${IMAGE_MIME[name.split('.').pop()]};base64,${fs.readFileSync(path.join(filesDir(id), name)).toString('base64')}`; } catch { return null; }
     },
     // the whole spoken conversation, for opening a saved chat
-    transcript: (c) => c.messages.filter((m) => m.role === 'tool' || (['user', 'assistant'].includes(m.role) && (m.content || m.tool_calls?.length))).map(view),
+    transcript: (c) => c.messages.filter((m) => ['user', 'assistant', 'tool'].includes(m.role) && shows(m)).map(view),
     // A snapshot for a newly connected client: the last few messages without internals.
-    recent(c, n = 30) { return c.messages.slice(-n).filter((m) => m.role === 'tool' || m.content || m.tool_calls?.length).map(view); },
+    recent(c, n = 30) { return c.messages.slice(-n).filter(shows).map(view); },
   };
 }
 

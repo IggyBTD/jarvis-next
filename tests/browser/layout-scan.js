@@ -13,8 +13,8 @@ export const scanLayout = () => {
     return r.width > 0 && r.height > 0;
   };
   // the part of the element that is inside every clipping ancestor and the window
-  const visibleRect = (el) => {
-    let { left, top, right, bottom } = el.getBoundingClientRect();
+  const visibleRect = (el, box) => {
+    let { left, top, right, bottom } = box;
     const full = { left, top, right, bottom };
     let clippedByHidden = false;
     for (let n = el.parentElement; n; n = n.parentElement) {
@@ -36,7 +36,9 @@ export const scanLayout = () => {
   const items = [];
   for (const el of document.querySelectorAll(SEL)) {
     if (!shown(el) || el.closest('dialog:not([open])')) continue;
-    const v = visibleRect(el);
+    // a link that wraps with its sentence is one box per line: the box around them all also holds its neighbours' words
+    for (const box of getComputedStyle(el).display === 'inline' ? el.getClientRects() : [el.getBoundingClientRect()]) {
+    const v = visibleRect(el, box);
     const fullArea = (v.full.right - v.full.left) * (v.full.bottom - v.full.top);
     if (v.area === 0) continue; // scrolled out of its own scroll box: reachable by scrolling, not a layout fault
     if (v.clippedByHidden && v.area < fullArea * 0.9) { out.push(`cut off: ${name(el)}`); continue; }
@@ -44,12 +46,13 @@ export const scanLayout = () => {
     const top = document.elementFromPoint(cx, cy);
     if (top && top !== el && !el.contains(top) && !top.contains(el) && !(popup(top) && !popup(el))) out.push(`covered: ${name(el)} by ${name(top)}`);
     items.push({ el, v });
+    }
   }
   // two controls on top of each other (neither holds the other)
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
-      if (a.el.contains(b.el) || b.el.contains(a.el) || popup(a.el) !== popup(b.el)) continue;
+      if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el) || popup(a.el) !== popup(b.el)) continue;
       const w = Math.min(a.v.r, b.v.r) - Math.max(a.v.l, b.v.l);
       const h = Math.min(a.v.b, b.v.b) - Math.max(a.v.t, b.v.t);
       if (w > 2 && h > 2) out.push(`overlap: ${name(a.el)} and ${name(b.el)}`);

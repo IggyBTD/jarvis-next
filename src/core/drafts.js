@@ -35,11 +35,15 @@ if (serverMode()) { try { if (localStorage.getItem(UNSENT) !== getConvId()) open
 let key = keyOf(open);
 openQueue(key);
 
-function setOpen(id) {
+// from: the same words had this name before; null: another chat is on screen
+function setOpen(id, from = null) {
   open = id;
   key = keyOf(id);
   try { if (id) localStorage.removeItem(UNSENT); else localStorage.setItem(UNSENT, getConvId()); } catch { /* storage blocked */ }
+  document.dispatchEvent(new CustomEvent('jarvis:draft', { detail: { from, to: key } }));
 }
+export const newDraft = () => (open ? null : key); // 'new-chat' or 'new-code' while nothing was sent in the open chat
+export const draftEmpty = () => !input.value.trim() && !hasAttachments();
 
 // Another chat is on screen (null: a new one).
 export function openDraft(id = null) {
@@ -58,7 +62,7 @@ export function renameDraft(id = null) {
   if (keyOf(id) === key) { setOpen(id); return; }
   if (!id && !input.value && !hasAttachments()) { openDraft(null); return; }
   put(key, '');
-  setOpen(id);
+  setOpen(id, key);
   renameQueue(key);
   put(key, input.value);
 }

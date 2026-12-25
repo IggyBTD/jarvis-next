@@ -31,7 +31,8 @@ import { createCodeBackend } from './core/code-backend.js';
 import { registerBrowserTools } from './core/browser-tools.js';
 import { registerGoogleTools } from './core/google-tools.js';
 import { createReminders, registerTimeTools } from './core/reminders.js';
-import { createMemory, registerMemoryTools } from './core/memory.js';
+import { createMind } from './memory/index.js';
+import { registerMemoryTools } from './memory/tools.js';
 import { registerTaskList } from './core/task-list.js';
 import { createScheduler } from './core/scheduler.js';
 import { createTelemetry, createLhmProvider, createMacProvider, createPcProvider } from './telemetry/index.js';
@@ -54,6 +55,7 @@ import { createDigest } from './digest/pipeline.js';
 import { createVoice } from './voice/session.js';
 import { createVad, createStt, createTts } from './voice/engines.js';
 import { createHttpHandler, createHealth } from './api/http.js';
+import { createMemoryRoutes } from './api/memory-routes.js';
 import { attachWs } from './api/ws.js';
 import { createTerminals } from './core/terminals.js';
 import { createProjectFiles } from './core/project-files.js';
@@ -90,17 +92,17 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const targetState = createTargetState({ dataDir: cfg.dataDir, machines: ids, bus });
   const conversations = createConversations({ dir: dataPath(cfg, 'conversations'), onChange: (id) => bus.publish('conversations.changed', { id }) });
   const projects = createProjects({ dir: cfg.dataDir, onChange: () => bus.publish('projects.changed') });
-  const memory = createMemory({ dataDir: cfg.dataDir });
   const folders = createProjectFolder({ dataDir: cfg.dataDir, protect });
   // the PC's project folder: the one the person picked, else the working folder if it is a repository, else the folder JARVIS itself runs from
   const pcProject = (workspace = prompts.facts('pc')?.workspace_dir ?? machines.pc?.workspaceDir ?? null) => folders.picked() ?? (workspace && gitInfo(workspace) ? workspace : cfg.root);
-  const prompts = createPromptBuilder({ prompts: cfg.prompts, machines, timezone: cfg.schedules.timezone, getInfo: (id) => router.info(id), notes: memory.prompt, projectFolders: (id) => (id === 'pc' ? [pcProject(), ...folders.extras(pcProject())] : []) });
+  const prompts = createPromptBuilder({ prompts: cfg.prompts, machines, timezone: cfg.schedules.timezone, getInfo: (id) => router.info(id), notes: () => mind.profile(), projectFolders: (id) => (id === 'pc' ? [pcProject(), ...folders.extras(pcProject())] : []) });
   const llm = createLlmClient({ config: cfg.models });
   // The model picked in the app's model menu outlives a restart; models.json names the one to start with.
   const choiceFile = path.join(cfg.dataDir, 'active-model.json');
   try { const c = JSON.parse(fs.readFileSync(choiceFile, 'utf8')); if (typeof c.model === 'string' && c.model) llm.applyProfile(c.model, { vision: typeof c.vision === 'boolean' ? c.vision : undefined }); } catch { /* no choice saved yet */ }
   const queue = createQueue({ concurrency: cfg.models.concurrency, preempt: !!cfg.models.preemptInteractive });
-  const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models });
+  const mind = createMind({ dataDir: cfg.dataDir, llm, queue, conversations, bus, timezone: cfg.schedules.timezone, log }); // what he remembers (docs/memory-design.md)
+  const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models, mind });
   createNamer({ llm, queue, conversations, bus, log }); // names chats after their replies, only while nobody waits
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 
@@ -132,7 +134,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     return undefined; // telemetry-rollup: the telemetry service already writes minute rows; this job exists so the schedule shows it
   };
   const scheduler = createScheduler({ schedules: cfg.schedules, dataDir: cfg.dataDir, run: jobRun, log });
-  registerMemoryTools(router, { memory, bus });
+  registerMemoryTools(router, { mind, conversations, bus });
   registerTaskList(router);
   registerTimeTools(router, { reminders, scheduler, timezone: cfg.schedules.timezone });
 
@@ -251,7 +253,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
-  }, project: projectView, health, audit, conversations, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: () => wsApi.buildState(), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: memory.profileText(), max: memory.profileMax, notes: memory.list().length }; }, setPersonal: (t) => memory.setProfileText(t), log }));
+  }, project: projectView, health, audit, conversations, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: () => wsApi.buildState(), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
 
   // F3-7: a Host allowlist in front of every request and socket, here and on the loopback twin below (DNS rebinding)
   guardHost(server);
@@ -268,14 +270,14 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       fs.writeFileSync(path.join(cfg.dataDir, 'server.pid'), String(process.pid)); // scripts/launch-app.js restarts a server older than the code
       const a0 = server.address();
       if (!['127.0.0.1', '0.0.0.0', '::', '::1'].includes(bind.host)) await new Promise((ok) => { loopback.once('error', (e) => { log(`not also listening on 127.0.0.1: ${e.message}`); ok(); }); loopback.listen(a0.port, '127.0.0.1', ok); });
-      bridge.start(); telemetry.start(); scheduler.start();
+      bridge.start(); telemetry.start(); scheduler.start(); mind.keeper.start();
       const rem = setInterval(() => reminders.tick(), 10_000); rem.unref();
       const a = server.address();
       log(`JARVIS server listening on ${a.address}:${a.port} (${bind.reason})`);
       return a;
     },
     async stop() {
-      gate.denyAll(); orchestrator.abortAll(); bridge.stop(); scheduler.stop(); telemetry.stop(); wsApi.close();
+      gate.denyAll(); orchestrator.abortAll(); bridge.stop(); mind.keeper.stop(); scheduler.stop(); telemetry.stop(); wsApi.close();
       server.closeAllConnections?.();
       loopback.closeAllConnections?.();
       await new Promise((ok) => server.close(ok));

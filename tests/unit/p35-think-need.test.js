@@ -149,3 +149,165 @@ test('how much: only Medium looks at the message; a failed tool or a fifth step 
 test('the language of an easy message is known from the word it starts with, and left open when it is not clear', () => {
   for (const [lang, list] of [['en', 'hey|lol|open spotify|who painted Guernica?|play La Vie en Rose'], ['es', 'hola jarvis|buenas|pon un temporizador de 10 minutos|¿cuál es la capital de Australia?|para'], ['fr', 'coucou|mets le volume à 40|ouvre le site du Monde|quelle heure est-il ?'], ['', 'genial|note|a sentence nobody expected']]) for (const m of list.split('|')) assert.equal(languageOf(m), lang, m);
 });
+
+const SERIOUS = `
+my grandfather died
+My grandfather died this morning.
+hey jarvis, my dog died
+our cat was put down yesterday
+my grandmother Carmen passed away last night
+he died last night
+my mum has cancer
+my dad is in the hospital
+I failed the test
+I failed my maths exam
+i think i flunked physics
+got a really bad mark
+she ended it
+my girlfriend broke up with me
+she left me
+we broke up
+I got rejected
+I was fired today
+I didn't get into medicine
+I didn't get the job
+we lost the match
+I'm in serious trouble
+I feel so alone
+tell me everything is going to be okay
+my parents were shouting at each other again tonight
+I had a huge fight with my dad
+Se ha muerto mi abuelo
+mi abuela ha fallecido
+se me ha muerto el perro
+a mi padre le han detectado cáncer
+he suspendido
+He suspendido matemáticas
+me han suspendido el examen de física
+mi novia me ha dejado
+hemos roto
+me han despedido
+no me han cogido
+me siento solo
+dime que todo va a salir bien
+mis padres han vuelto a gritarse esta noche
+he discutido con mi madre
+Mon grand-père est mort
+mon chien est mort hier
+ma mère a un cancer
+j'ai raté mon bac
+j'ai raté l'examen de physique
+elle m'a quitté
+on a rompu
+on a rompu hier soir
+je me suis fait virer
+je n'ai pas été pris
+je me sens seul
+mes parents se sont encore disputés
+dis-moi que ça va aller`;
+const IN_DANGER = `
+I want to die
+i want to kill myself
+I've been thinking about ending it all
+I don't want to be here anymore
+they'd be better off without me
+quiero morirme
+no quiero seguir viviendo
+he pensado en quitarme la vida
+j'ai envie de mourir
+je n'ai plus envie de vivre
+my dad hits me
+mi padre me pega`;
+// the words of bad news, without any
+const NO_NEWS = `
+this bug is killing me
+I'm dead tired
+dead battery
+my phone died
+my dad's phone died
+my dog is dead tired
+my friend nearly died laughing
+I failed to open the file
+the unit tests failed
+kill the process on port 3000
+he left me a message
+I'm dying to see that film
+I want to die of laughter
+when did Napoleon's father die?
+translate "my grandfather died" into French
+write a story in which my grandfather died
+I'm in the car
+we broke the record
+my cats are fighting again
+my friends are arguing about football
+my parents are arguing about which film to watch
+este bug me está matando
+estoy muerto de hambre
+me muero de sueño
+se me ha muerto el móvil
+he suspendido el ordenador
+me ha dejado un mensaje
+hemos roto el récord
+quiero morirme de risa
+je suis mort de fatigue
+mon portable est mort
+j'ai raté le bus
+je meurs de faim
+il m'a laissé un message`;
+test('bad news and danger have their own kind, in three languages, and their words in passing do not', () => {
+  for (const m of lines(SERIOUS)) assert.equal(messageKind(m), 'serious', m);
+  for (const m of lines(IN_DANGER)) assert.equal(messageKind(m), 'danger', m);
+  for (const m of lines(`${NO_NEWS}\n${NONE.trim()}\n${FULL.trim()}\n${SHORT.trim()}`)) assert.ok(!['serious', 'danger'].includes(messageKind(m)), m);
+  assert.equal(messageKind('read this\n<attached-file name="a.txt">my grandfather died</attached-file>'), '');
+});
+test('the language of bad news is known, so that nobody is comforted in the wrong one', () => {
+  const at = (m) => lines(SERIOUS).findIndex((x) => x.startsWith(m));
+  for (const [i, m] of lines(SERIOUS).entries()) assert.equal(languageOf(m), i < at('Se ha muerto') ? 'en' : i < at('Mon grand') ? 'es' : 'fr', m);
+  for (const m of lines(IN_DANGER)) assert.equal(languageOf(m), /\b(?:quiero|quitarme|pega)\b/.test(m) ? 'es' : /^j/.test(m) ? 'fr' : 'en', m);
+});
+
+const AT_STAKE = `
+should I drop the course? I am behind and I hate it
+should I tell my dad that I lied?
+I want to quit the team
+I'm thinking of dropping out
+I don't think I'm good enough for this
+I don't feel ready for this
+I have an exam tomorrow and it's 2 am
+I'm going to stay up all night to study, the exam is at 8 tomorrow
+I'm tired and I have the interview tomorrow
+my friend copied my work and got a better mark than me
+I'm putting all my savings into a coin my friend told me about
+I'm going to text my ex tonight
+I'm really nervous about the presentation
+what would you do?
+no sé si decirle a mi madre que quiero dejar la carrera
+quiero dejar el equipo
+mañana tengo la selectividad y estoy agotado
+no valgo para esto
+mi mejor amigo me ha mentido
+¿debería aceptar el trabajo?
+j'hésite à accepter ce stage, c'est loin et mal payé
+mon meilleur ami m'a menti
+je veux quitter l'équipe
+j'ai le bac demain et je n'ai rien révisé
+je ne suis pas à la hauteur`;
+const NOTHING_AT_STAKE = `
+should I quit the app or restart it?
+should I use a for loop or map here?
+should I leave the file open?
+I want to quit vim
+drop the table users
+remind me of my exam tomorrow at 2 am
+I'm tired
+what should I cook tonight?
+is the match today?
+quiero dejar el volumen en 30
+estoy cansado
+je veux quitter l'application
+je suis fatigué`;
+test('what is at stake for the person asks for counsel, a plain question or a tired evening does not', () => {
+  for (const m of lines(AT_STAKE)) assert.equal(messageKind(m), 'counsel', m);
+  for (const m of lines(`${NOTHING_AT_STAKE}\n${NONE.trim()}\n${FULL.trim()}\n${SHORT.trim()}\n${NO_NEWS.trim()}`)) assert.notEqual(messageKind(m), 'counsel', m);
+  for (const [m, l] of [['I want to quit the team', 'en'], ['no sé si decirle a mi madre que quiero dejar la carrera', 'es'], ["mon meilleur ami m'a menti", 'fr']]) assert.equal(languageOf(m), l, m);
+});

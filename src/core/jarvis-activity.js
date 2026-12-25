@@ -38,7 +38,7 @@ const KINDS = [
   [/^(set_tasks|list_action_categories)$/, null],
   [/^mail_/, 'mail', 'Mail'], // which of the mail accounts was not said
   [/^calendar_/, 'calendar', 'Calendar'],
-  [/^(remember|forget|list_memories)$/, 'spark', 'Memory'],
+  [/^(remember|recall|forget|list_memories)$/, 'spark', 'Memory'],
   [/^(set_timer|set_reminder|list_schedules)$/, 'clock', 'Timer'],
   [/volume|mute|audio|^media_/, 'sound', 'Sound'],
   [/^agent_task$/, 'code', 'Coding agent'],
