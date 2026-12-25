@@ -58,7 +58,7 @@ export function createMind({ dataDir, llm, queue, conversations, bus, timezone =
     // the person forgot or changed something: no chat goes on with the old block
     refresh: () => kept.clear(),
     // What goes with this one message and is never stored. Memory must never stop a reply, so a fault in it is logged and passed over.
-    forTurn({ conv, text, kind, need, voice = false, thread = null }) {
+    forTurn({ conv, text, kind, need, voice = false, thread = null, locked = false }) { // locked: nothing from the diary or old chats (C-06)
       const parts = [];
       try {
         const spoke = Date.parse(store.meta().lastSpoke ?? '');
@@ -66,9 +66,9 @@ export function createMind({ dataDir, llm, queue, conversations, bus, timezone =
         store.setMeta({ lastSpoke: now().toISOString() });
         // not beside small talk: as the only news there, it became the joke ("three days of splendid idleness")
         if (days >= 1 && kind !== 'chat') parts.push(`[You last spoke with the user ${days === 1 ? 'a day' : `${days} days`} ago. This is for your sense of time; do not remark on it.]`);
-        const asked = followUp(thread);
+        const asked = locked ? null : followUp(thread);
         if (asked) { conv.followUp = thread; parts.push(given('This chat opened with you asking after this, and the message may be the answer', 'what you asked after', asked)); } // the id stays with the chat: settle.js learns from it what his answer was about
-        const minded = recall.forTurn({ text, convId: conv.id, kind, need, voice, tainted: isTainted(stateOf(conv)) });
+        const minded = recall.forTurn({ text, convId: conv.id, kind, need, voice, tainted: isTainted(stateOf(conv)), locked });
         if (minded.text) parts.push(given('This comes to mind; use it only if it helps', 'your memory', minded.text));
       } catch (e) { fault(e); }
       return parts.join('\n\n');

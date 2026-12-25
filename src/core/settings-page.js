@@ -4,7 +4,7 @@ import { icon } from '../icons/index.js';
 
 const GROUPS = [
   [['models', 'Models', 'cpu'], ['prompts', 'Prompts', 'edit'], ['appearance', 'Appearance', 'sliders'], ['shortcuts', 'Shortcuts', 'terminal']],
-  [['accounts', 'Accounts', 'plug'], ['server', 'JARVIS server', 'wifi'], ['services', 'Services', 'system']],
+  [['accounts', 'Accounts', 'plug'], ['lock', 'Chat lock', 'lock'], ['server', 'JARVIS server', 'wifi'], ['services', 'Services', 'system']],
 ];
 const KEY = 'jarvis.settings.section';
 const nav = document.getElementById('set-nav');

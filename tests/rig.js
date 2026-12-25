@@ -70,6 +70,7 @@ export const settle = () => new Promise((res) => setTimeout(res, 30));
 import http from 'node:http';
 import { createAuth } from '../server/core/auth.js';
 import { createDevices } from '../server/core/devices.js';
+import { createChatLock } from '../server/core/chat-lock.js';
 import { createLlmProxy } from '../server/core/llm-proxy.js';
 import { createHttpHandler, createHealth } from '../server/api/http.js';
 import { createProjects } from '../server/core/projects.js';
@@ -86,17 +87,18 @@ export async function startApi(r, extra = {}) {
   const health = createHealth({ llm: r.llm, queue: r.queue, router: r.router, machines: r.cfg.machines.machines, ttlMs: 50 });
   const llmProxy = createLlmProxy({ llm: r.llm, queue: r.queue, modelId: 'local', audit: r.audit });
   const server = http.createServer();
+  const chatLock = extra.chatLock ?? createChatLock({ dataDir: r.cfg.dataDir, scryptN: 1024 });
   const telemetry = extra.telemetry ?? createTelemetry({ bus: r.bus, dataDir: r.cfg.dataDir, providers: {} });
-  const wsApi = attachWs({ server, cfg: r.cfg, auth, bus: r.bus, gate: r.gate, orchestrator: r.orchestrator, targetState: r.target, prompts: r.prompts, router: r.router, terminals: extra.terminals ?? null, conversations: r.conversations, telemetry, health, modes: createPermissionMode({ dataDir: r.cfg.dataDir, bus: r.bus }), backend: createCodeBackend({ dataDir: r.cfg.dataDir, bus: r.bus }), devices, ...extra });
+  const wsApi = attachWs({ server, cfg: r.cfg, auth, bus: r.bus, gate: r.gate, orchestrator: r.orchestrator, targetState: r.target, prompts: r.prompts, router: r.router, terminals: extra.terminals ?? null, conversations: r.conversations, telemetry, health, modes: createPermissionMode({ dataDir: r.cfg.dataDir, bus: r.bus }), backend: createCodeBackend({ dataDir: r.cfg.dataDir, bus: r.bus }), devices, ...extra, chatLock });
   let build = wsApi.buildState;
-  const handler = createHttpHandler({ cfg: r.cfg, auth, llmProxy, models: { list: () => r.llm.listModels(), select: (k, o) => r.llm.selectModel(k, o), canSee: () => r.llm.canSee() }, environment: async () => ({ machine: 'pc', label: 'PC', hostname: 'pc-host', os: 'Windows 11', user: 'tester', folder: '/ws', branch: 'main', dirty: 2, repo: true, remote: { on: true, url: 'http://100.1.2.3:7410', devices: 1 } }), health, audit: r.audit, conversations: r.conversations, projects: createProjects({ dir: r.cfg.dataDir }), digest: extra.digest, day: extra.day, osint: extra.osint, buildState: () => build(), devices, accounts: extra.accounts, msAccounts: extra.msAccounts, tokenAccounts: extra.tokenAccounts, project: extra.project ?? null, browserView: extra.browserView, devicesChanged: () => wsApi.sweep(), memory: r.mind ? createMemoryRoutes({ mind: r.mind, bus: r.bus }) : null });
+  const handler = createHttpHandler({ cfg: r.cfg, auth, llmProxy, models: { list: () => r.llm.listModels(), select: (k, o) => r.llm.selectModel(k, o), canSee: () => r.llm.canSee() }, environment: async () => ({ machine: 'pc', label: 'PC', hostname: 'pc-host', os: 'Windows 11', user: 'tester', folder: '/ws', branch: 'main', dirty: 2, repo: true, remote: { on: true, url: 'http://100.1.2.3:7410', devices: 1 } }), health, audit: r.audit, conversations: r.conversations, projects: createProjects({ dir: r.cfg.dataDir }), digest: extra.digest, day: extra.day, osint: extra.osint, buildState: (convId, w) => build(convId, w), devices, chatLock, chatLockChanged: () => r.bus.publish('chat-lock.changed'), accounts: extra.accounts, msAccounts: extra.msAccounts, tokenAccounts: extra.tokenAccounts, project: extra.project ?? null, browserView: extra.browserView, devicesChanged: () => wsApi.sweep(), memory: r.mind ? createMemoryRoutes({ mind: r.mind, bus: r.bus }) : null });
   server.on('request', handler);
   await new Promise((ok) => server.listen(extra.port ?? 0, '127.0.0.1', ok));
   const port = server.address().port;
   r.state.clients = 0;
   const origCount = wsApi.clientCount;
   Object.defineProperty(r.state, 'clients', { get: () => origCount(), set: () => {}, configurable: true });
-  return { url: `http://127.0.0.1:${port}`, wsUrl: `ws://127.0.0.1:${port}/ws`, uiToken, auth, wsApi, devices, close: async () => { wsApi.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };
+  return { chatLock, url: `http://127.0.0.1:${port}`, wsUrl: `ws://127.0.0.1:${port}/ws`, uiToken, auth, wsApi, devices, close: async () => { wsApi.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };
 }
 
 // A small WebSocket test client: collects messages, waits for one that matches.

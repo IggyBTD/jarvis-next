@@ -6,10 +6,12 @@ import { registerContext } from './native-chrome.js';
 import { openSession } from './chat-list.js';
 import { ask } from './ask.js';
 import { icon } from '../icons/index.js';
+import { chatLock } from './server-link.js';
 import { emptyState } from './pages-extra.js';
 
 const root = document.getElementById('proj-root');
 let openId = null;
+const lockPane = chatLock.panel(icon); // in place of a project's chats while they are locked
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -35,7 +37,7 @@ async function paintGrid() {
   all.slice().reverse().forEach((p) => {
     const tile = el('button', { type: 'button', className: 'art-tile proj-card' },
       el('span', { className: 'a-title', textContent: p.name }),
-      el('span', { className: 'a-sub', textContent: `${counts.get(p.id) ?? 0} chat${counts.get(p.id) === 1 ? '' : 's'}${p.instructions.trim() ? ', has instructions' : ''}` }));
+      el('span', { className: 'a-sub', textContent: chatLock.status !== 'open' ? (p.instructions.trim() ? 'Has instructions' : '') : `${counts.get(p.id) ?? 0} chat${counts.get(p.id) === 1 ? '' : 's'}${p.instructions.trim() ? ', has instructions' : ''}` }));
     tile.dataset.id = p.id;
     tile.addEventListener('click', () => { openId = p.id; paint(); });
     grid.append(tile);
@@ -46,6 +48,7 @@ async function paintGrid() {
 async function paintProject() {
   const p = getProjectById(openId);
   if (!p) { openId = null; paintGrid(); return; }
+  if (chatLock.status === 'locked' && lockPane.isConnected && lockPane.dataset.project === openId) return; // the PIN being typed stays
   const back = el('button', { type: 'button', className: 'av-btn', textContent: 'All projects' });
   back.addEventListener('click', () => { openId = null; paint(); });
   const name = el('input', { className: 'proj-name', value: p.name, maxLength: 60, spellcheck: false });
@@ -68,7 +71,8 @@ async function paintProject() {
 
   const rows = el('div', { className: 'proj-chats' });
   const mine = await chatsOf(p.id);
-  if (!mine.length) rows.append(el('div', { className: 'empty-note', textContent: 'No chats yet. Start one above, or right-click any chat in the sidebar and move it here.' }));
+  if (chatLock.status === 'locked') { lockPane.reset(); lockPane.dataset.project = p.id; rows.append(lockPane); }
+  else if (chatLock.status === 'open' && !mine.length) rows.append(el('div', { className: 'empty-note', textContent: 'No chats yet. Start one above, or right-click any chat in the sidebar and move it here.' }));
   mine.forEach((s) => {
     const b = el('button', { type: 'button', className: 'proj-row' });
     b.innerHTML = `${icon(s.mode === 'code' ? 'code' : 'chat', { size: 16 })}`;

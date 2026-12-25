@@ -10,6 +10,7 @@ import path from 'node:path';
 import { loadConfig, dataPath, resolveData } from './core/config.js';
 import { createAuth, loadTokens, generateTokens, currentUiToken } from './core/auth.js';
 import { createDevices } from './core/devices.js';
+import { createChatLock } from './core/chat-lock.js';
 import { createAuditLog, auditKeyFor } from './core/audit-log.js';
 import { createPolicy } from './core/policy.js';
 import { createGate } from './core/gate.js';
@@ -154,10 +155,11 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   // paired devices (server/core/devices.js); the old shared ui.token stays usable through its legacy path until the owner revokes it
   const devices = createDevices({ dataDir: cfg.dataDir, legacyToken: () => currentUiToken(cfg) });
   const auth = createAuth({ tokens, reload, devices });
+  const chatLock = createChatLock({ dataDir: cfg.dataDir }); // the PIN on the saved chats (docs/decisions.md C-06)
   setInterval(() => { reload(); auth.reload(); }, 60_000).unref();
   const health = createHealth({ llm, queue, router, machines, contextLength: cfg.models.contextLength });
   const server = http.createServer();
-  wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
+  wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, chatLock, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
   // The Intel page's browser view: the person's own page in the guarded browser of the active target (its own context, apart from the model's, F4-3). Reaches the
   // agent only through router.capabilities (allowlisted routes). Everything but looking is audited; typed text is never logged.
   const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', stop: 'view_stop', window: 'view_window', lent: 'view_lent', input: 'view_input' };
@@ -235,7 +237,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   } });
   const day = createDayFacts({ timeZone: cfg.schedules.timezone, enabled: cfg.digest.calendar !== false, readers: dayReaders({ googleAccounts: accounts, googleClientFile: resolveData(cfg, cfg.digest.google.clientFile), msAccounts, msClientFile, appleAccounts: tokenAccounts.apple }) });
   const osint = createOpensky({ dataDir: cfg.dataDir, watchFile: path.join(cfg.root, 'config', 'osint-watch.json') });
-  server.on('request', createHttpHandler({ cfg, auth: { check: (h, o) => auth.check(h, o) }, devices, devicesChanged: () => wsApi.sweep(), llmProxy, environment: async () => {
+  server.on('request', createHttpHandler({ cfg, auth: { check: (h, o) => auth.check(h, o) }, devices, devicesChanged: () => wsApi.sweep(), chatLock, chatLockChanged: () => bus.publish('chat-lock.changed'), llmProxy, environment: async () => {
     const machine = targetState.get();
     const facts = prompts.facts(machine) ?? (await prompts.refresh(machine).then((e) => e.facts).catch(() => null)) ?? {};
     const workspace = facts.workspace_dir ?? machines[machine]?.workspaceDir ?? null;
@@ -253,7 +255,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
-  }, project: projectView, health, audit, conversations, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: () => wsApi.buildState(), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
+  }, project: projectView, health, audit, conversations, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: (convId, w) => wsApi.buildState(convId, w), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
 
   // F3-7: a Host allowlist in front of every request and socket, here and on the loopback twin below (DNS rebinding)
   guardHost(server);

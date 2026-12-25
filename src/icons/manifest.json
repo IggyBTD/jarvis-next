@@ -65,7 +65,8 @@
     "apps",
     "github",
     "notion",
-    "memory"
+    "memory",
+    "lock"
   ],
   "sets": {
     "phosphor": {

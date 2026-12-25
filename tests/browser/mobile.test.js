@@ -359,7 +359,7 @@ test('the model sheet: the three everyday models only, and for the one in use a 
   await vision.tap();
   await page.waitForSelector('.m-sheet', { state: 'detached' });
   await waitFor(() => native.log.some((x) => x.path.endsWith('/load')));
-  assert.deepEqual(native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`), ['ternary-bonsai-2.5-27b-text 131072']);
+  assert.deepEqual(native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`), ['ternary-bonsai-2.5-27b-text 32768']);
   await page.focus('#m-input');
   await page.click('#m-model');
   await page.waitForSelector('.m-sheet.open .m-vision');

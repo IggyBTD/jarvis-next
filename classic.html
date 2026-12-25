@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="/src/ui/pages.css">
   <link rel="stylesheet" href="/src/ui/icons.css">
   <link rel="stylesheet" href="/src/ui/server.css">
+  <link rel="stylesheet" href="/src/ui/chat-lock.css">
   <link rel="stylesheet" href="/src/ui/wave.css">
   <link rel="stylesheet" href="/src/ui/jarvis-mode.css">
   <link rel="stylesheet" href="/src/ui/jarvis-activity.css">
@@ -303,6 +304,11 @@
           <h2>Models</h2>
           <p>Every model on the PC. A ticked model is listed in the model switcher.</p>
           <div id="set-models-list"></div>
+        </div>
+        <div class="set-card" id="set-lock" data-section="lock">
+          <h2>Chat lock</h2>
+          <p>A PIN hides your chats inside JARVIS. The files on this PC are not encrypted, so whoever can open them can read them.</p>
+          <div id="set-lock-root"></div>
         </div>
         <div class="set-card" id="set-server" data-section="server">
           <h2>JARVIS server</h2>

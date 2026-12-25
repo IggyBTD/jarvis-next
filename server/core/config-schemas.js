@@ -36,6 +36,8 @@ export const SCHEMAS = {
       // contextChoices: the context sizes the app offers for this model. vision.textOnly: the LM Studio key of the same model without its
       // vision encoder (npm run vision-twin makes it), and vision.context the size to load with vision on and off.
       contextChoices: { type: 'array', items: { type: 'integer', minimum: 2048 }, minItems: 1 },
+      // the sizes to load at first and to grow through, up to contextLength (llm-client.js)
+      contextSteps: { type: 'array', items: { type: 'integer', minimum: 2048 }, minItems: 1 },
       vision: obj({ textOnly: str, context: obj({ on: { type: 'integer', minimum: 2048 }, off: { type: 'integer', minimum: 2048 } }, ['on', 'off']) }, ['textOnly']) }, []) },
     requestTimeoutMs: { type: 'integer', minimum: 1000 }, maxOutputTokens: { type: 'integer', minimum: 16 },
     preemptInteractive: { type: 'boolean' }, keepThinkInHistory: { type: 'boolean' },

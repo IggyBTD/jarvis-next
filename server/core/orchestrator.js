@@ -85,7 +85,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
 
   // images: names of files already saved for this chat (conversations.saveImage). id: the app's name for this message: `chat.saved` says
   // that it is on disk, a `chat.error` with `unsent` that it is not and never will be, so the app gives the words back.
-  async function runTurn({ convId, text, images, id, project, code, private: hidden = false, thread = null, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
+  async function runTurn({ convId, text, images, id, project, code, private: hidden = false, thread = null, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, chatsLocked = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
     const conv = conversations.ensure(convId);
     if (active.has(conv.id)) throw new BusyError();
     const ctl = new AbortController();
@@ -125,7 +125,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const lang = GRAVE.has(kind) ? languageOf(text) || languageOf(mood.news) : need === 'none' ? languageOf(text) : '';
       const about = { ...mood, lang }; // for the note that goes with it (prompt-builder.js)
       // what comes to mind with this message: once for all its steps, in the request only
-      const minded = resume || !mind ? '' : mind.forTurn({ conv, text, kind, need, voice: voiceMode, thread: asked.length === 1 ? thread : null });
+      const minded = resume || !mind ? '' : mind.forTurn({ conv, text, kind, need, voice: voiceMode, thread: asked.length === 1 ? thread : null, locked: chatsLocked });
       let failed = false; // a tool of the last step did not work
       let calls = 0;
       let turnChars = 0;
@@ -158,7 +158,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
         ctl.signal.throwIfAborted();
         if (queue.active() >= (models.concurrency ?? 1)) emit('chat.phase', { phase: 'queued' });
         const res = await queue.run('interactive', (signal) => llm.chat({
-          messages, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think: thinkFor({ effort, think, need, step: iteration, failed, spoken: voiceMode }), signal,
+          messages, fresh: iteration === 1 && users.length === 1, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think: thinkFor({ effort, think, need, step: iteration, failed, spoken: voiceMode }), signal,
           onDelta: (d) => { if (d.phase) emit('chat.phase', { phase: d.phase, model: d.model, tool: d.tool }); if (d.content) { writing.text += d.content; emit('chat.delta', { text: d.content }); onText?.(writing.text, false); if (Date.now() - keptAt > KEEP_MS) { keptAt = Date.now(); try { conversations.keep(conv); } catch { /* the end of the reply saves it */ } } } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 
@@ -200,7 +200,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
             // the chat's taint is read fresh for every call (a mail read earlier in this same batch counts), and set by any result that
             // carries someone else's text (server/core/taint.js); it is saved with the chat and lasts as long as the chat
             // a chat that looked back into his memory holds private things: from then on nothing leaves in an address unasked, as after a mail
-            const r = await router.invoke(c, { target, source, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
+            const r = await router.invoke(c, { target, source, chatsLocked, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
             const why = taintOf(c.name, r);
             if (r.ok && (c.name === 'recall' || c.name === 'list_memories')) conv.recalled = true;
             if (why) conv.taint = markTainted(stateOf(conv), why, now().toISOString());

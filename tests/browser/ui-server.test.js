@@ -191,11 +191,11 @@ test('vision: a toggle in the model menu, only for the model that has it; off re
   assert.equal(await eye.isVisible(), false, 'the Coder has no vision, so there is no toggle');
   await page.click('#model-server-list button:not(#model-claude)'); // Bonsai is the first row
   await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Bonsai 2.5');
-  assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 98304']);
+  assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 32768']);
   await waitFor(async () => (await eye.getAttribute('aria-checked')) === 'true');
   await flip();
   await waitFor(async () => loads().length === 2 && (await eye.getAttribute('aria-checked')) === 'false');
-  assert.equal(loads()[1], 'ternary-bonsai-2.5-27b-text 131072');
+  assert.equal(loads()[1], 'ternary-bonsai-2.5-27b-text 32768');
   await page.click('#model-chip');
   await waitFor(async () => /loaded · vision off/.test(await page.textContent('#model-server-list')));
   assert.equal(await page.locator('.ctx-chip').count(), 0);
@@ -203,7 +203,7 @@ test('vision: a toggle in the model menu, only for the model that has it; off re
   await page.keyboard.press('Escape');
   await flip();
   await waitFor(async () => (await eye.getAttribute('aria-checked')) === 'true' && loads().length === 3);
-  assert.equal(loads()[2], 'ternary-bonsai-2.5-27b 98304');
+  assert.equal(loads()[2], 'ternary-bonsai-2.5-27b 32768');
 });
 
 test('a reply streams in and carries the PC tag', async () => {

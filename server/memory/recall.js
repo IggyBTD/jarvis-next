@@ -82,7 +82,7 @@ export function createRecall({ store, conversations = null, now = () => new Date
   }
   const sayEntry = (e) => `- ${dayName(e.to ?? e.from, now()) || 'Earlier'}, from your diary (your summary, not his words): ${e.text}`;
 
-  function forTurn({ text, convId = '', kind, need, voice = false, tainted = false } = {}) {
+  function forTurn({ text, convId = '', kind, need, voice = false, tainted = false, locked = false } = {}) {
     const nothing = { ids: [], text: '' };
     const q = readMessage(text);
     const k = kind ?? messageKind(q.own);
@@ -94,7 +94,7 @@ export function createRecall({ store, conversations = null, now = () => new Date
     const bad = k === 'serious' || k === 'counsel' || isBadNews(q.own);
     const bar = THRESHOLD * (1 + 0.35 * Math.log2(Math.max(1, q.about.size / LONG)));
     const had = given.get(convId) ?? new Set();
-    const live = store.items().filter((m) => (m.state === 'live' || (direct && m.state === 'done')) && !had.has(m.id) && !(m.sources.length && m.sources.every((s) => s.convId === convId))); // what he said in this very chat is still there
+    const live = store.items().filter((m) => (m.state === 'live' || (direct && m.state === 'done')) && !(locked && ['thread', 'own', 'joke'].includes(m.kind)) && !had.has(m.id) && !(m.sources.length && m.sources.every((s) => s.convId === convId))); // what he said in this very chat is still there
     const may = (m, r) => (!world || r.person || r.subjects !== 1) && (!m.sensitive || (!tainted && clearlyAbout(m, r, q))) && (m.kind !== 'joke' || (!bad && now() - new Date(m.lastUsed ?? 0) >= JOKE_REST * DAY));
     const found = live.map((m) => { const r = match(m, q); return { m, r, score: r.score * (direct ? 1 : 0.6 + 0.4 * m.vivid) }; }).filter(({ m, r, score }) => score >= bar && may(m, r)).sort((a, b) => b.score - a.score || b.m.vivid - a.m.vivid);
     const picked = found.slice(0, MOST.memories).map(({ m }) => ({ id: m.id, line: say(m) }));
@@ -106,7 +106,7 @@ export function createRecall({ store, conversations = null, now = () => new Date
       if (beside) picked.push({ id: beside.id, line: say(beside) });
     }
     // the diary is a summary: what he said himself always goes before it
-    const entry = picked.length ? null : store.episodes().filter((e) => !had.has(e.id) && e.convId !== convId).map((e) => { const m = { ...e, kind: 'episode' }; const r = match(m, q); return { m, r, score: r.score }; }).filter(({ m, r, score }) => score >= ENTRY * bar / THRESHOLD && r.subjects > 1 && may(m, r)).sort((a, b) => b.score - a.score)[0];
+    const entry = picked.length || locked ? null : store.episodes().filter((e) => !had.has(e.id) && e.convId !== convId).map((e) => { const m = { ...e, kind: 'episode' }; const r = match(m, q); return { m, r, score: r.score }; }).filter(({ m, r, score }) => score >= ENTRY * bar / THRESHOLD && r.subjects > 1 && may(m, r)).sort((a, b) => b.score - a.score)[0];
     if (entry) picked.push({ id: entry.m.id, line: sayEntry(entry.m) });
 
     const out = [];

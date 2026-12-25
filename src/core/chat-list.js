@@ -12,7 +12,7 @@ import { ask } from './ask.js';
 import { listProjects, getProjectById, onProjects, createProject, updateProject, deleteProject } from './projects.js';
 import { icon } from '../icons/index.js';
 import { pageZoom } from './zoom.js';
-import { serverMode, getConvId, chatStates, onLink } from './server-link.js';
+import { serverMode, getConvId, chatStates, onLink, chatLock } from './server-link.js';
 import { knownPrivate } from './private-chat.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,7 +56,8 @@ export function typeInto(el, text) {
 // --- the list ---------------------------------------------------------------------
 export async function refreshChats() {
   let all = sessions; // the server is away: the list stays as it was
-  try { all = (await listSessions()) ?? []; } catch { /* or a plain browser, which has no session store */ }
+  try { if (chatLock.status === 'open') all = (await listSessions()) ?? []; } catch { /* or a plain browser, which has no session store */ }
+  if (chatLock.status !== 'open') all = []; // locked, or not known yet: no title is kept here
   sessions = Array.isArray(all) ? all.sort((a, b) => b.updated - a.updated) : [];
   knownPrivate(sessions.filter((s) => s.private).map((s) => s.id));
   paint();
@@ -226,7 +227,15 @@ function pinnedHeader() {
   const add = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-btn', id: 'folder-add', title: 'New folder', innerHTML: icon('folder-plus', { size: 16 }) });
   add.setAttribute('aria-label', 'New folder');
   add.addEventListener('click', () => { const p = createProject('New folder'); openFolders.add(p.id); saveOpen(); renamingFolder = p.id; fold('pinned', false); });
-  head.append(add);
+  const acts = Object.assign(document.createElement('span'), { className: 'list-acts' });
+  if (chatLock.set) {
+    const shut = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-btn', id: 'chats-lock', title: 'Lock chats', innerHTML: icon('lock', { size: 16 }) });
+    shut.setAttribute('aria-label', 'Lock chats');
+    shut.addEventListener('click', () => chatLock.lock());
+    acts.append(shut);
+  }
+  acts.append(add);
+  head.append(acts);
   return head;
 }
 
@@ -263,7 +272,20 @@ function listNodes() {
   if (!folded.has('recents')) nodes.push(...(sessions.length ? recentRows() : [note('No saved chats yet.')]));
   return nodes;
 }
+// Locked: a padlock where the list is. Not known yet: nothing.
+const sideLock = chatLock.panel(icon);
+function paintLocked() {
+  const node = chatLock.status === 'locked' ? sideLock : null;
+  list.setAttribute('role', 'group');
+  if (node ? list.firstChild !== node : list.firstChild) { // the field being typed in is not rebuilt
+    node?.reset();
+    list.replaceChildren(...(node ? [node] : []));
+  }
+  syncPicked();
+  sideKeys.sync();
+}
 function paint() {
+  if (chatLock.status !== 'open') { paintLocked(); return; }
   const q = query.trim().toLowerCase();
   // the rows are rebuilt: the keyboard stays on the one it was on (a pinned chat in a folder has two)
   const key = list.contains(document.activeElement) && document.activeElement.dataset.key;
@@ -526,6 +548,12 @@ function searchKeys(field, box, rowSel, { opened = () => {}, leave }) {
 const searchBtn = $('chat-search-btn');
 const searchBox = $('chat-search');
 function setSearch(open) {
+  if (open && chatLock.status !== 'open') { // the padlock stands for the search as well
+    if (chatLock.status !== 'locked') return;
+    if (document.body.classList.contains('side-off')) document.dispatchEvent(new CustomEvent('jarvis:sidebar'));
+    sideLock.ask();
+    return;
+  }
   searchBox.hidden = !open;
   searchBtn.setAttribute('aria-pressed', String(open));
   if (open) searchBox.focus(); else { searchBox.value = ''; query = ''; paint(); }
@@ -534,13 +562,19 @@ const chatsPage = $('page-chats'); // the nodes design has a Chats page; the cla
 if (!chatsPage) searchBtn.addEventListener('click', () => setSearch(searchBox.hidden));
 searchBox.addEventListener('input', () => { query = searchBox.value; paint(); });
 const sideKeys = searchKeys(searchBox, list, '.chat-item', { opened: () => setSearch(false), leave: () => setSearch(false) });
-document.addEventListener('jarvis:search-chats', () => { if (chatsPage) { setPage('chats'); $('chats-q').focus(); } else setSearch(true); });
+document.addEventListener('jarvis:search-chats', () => { if (!chatsPage) { setSearch(true); return; } setPage('chats'); if (chatLock.status === 'locked') pageLock.ask(); else $('chats-q').focus(); });
 
 // --- the Chats page: every chat, newest first, with its summary when it has one ---------------------------------------------------
 function paintChats() {
   if (!chatsPage || document.body.dataset.page !== 'chats') return;
-  const q = $('chats-q').value.trim().toLowerCase();
   const box = $('chats-list');
+  $('chats-q').hidden = chatLock.status !== 'open';
+  if (chatLock.status !== 'open') {
+    if (chatLock.status !== 'locked') box.replaceChildren();
+    else if (box.firstChild !== pageLock) { pageLock.reset(); box.replaceChildren(pageLock); }
+    return;
+  }
+  const q = $('chats-q').value.trim().toLowerCase();
   const shown = sessions.filter((s) => !q || `${s.name ?? ''} ${s.summary ?? ''}`.toLowerCase().includes(q));
   if (!shown.length) { box.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty-note', textContent: q ? 'No chats match.' : 'No saved chats yet.' })); return; }
   box.replaceChildren(...shown.map((s) => {
@@ -557,6 +591,7 @@ function paintChats() {
   pageKeys.sync();
 }
 let pageKeys;
+const pageLock = chatsPage && chatLock.panel(icon);
 if (chatsPage) {
   let cameFrom = 'chat';
   $('chats-q').addEventListener('input', paintChats);
@@ -604,8 +639,9 @@ const openChat = () => sessions.find((x) => x.id === openId());
 let hist = [], pos = -1;
 function syncHead() {
   const s = openChat();
-  hBack.disabled = pos <= 0;
-  hFwd.disabled = pos >= hist.length - 1;
+  const shut = chatLock.status !== 'open'; // another chat is not reached from a locked window
+  hBack.disabled = shut || pos <= 0;
+  hFwd.disabled = shut || pos >= hist.length - 1;
   hPin.disabled = hExport.disabled = !s;
   hPin.setAttribute('aria-pressed', String(!!s?.pinned));
   hPin.title = s?.pinned ? 'Unpin this chat' : 'Pin this chat to the top';
@@ -639,7 +675,22 @@ registerContext('.folder-item', (el) => {
 document.addEventListener('jarvis:sessions-changed', refreshChats);
 onProjects(paint);
 // every save already announces itself (jarvis:sessions-changed); this only catches a change made elsewhere
-setInterval(() => { if (!document.hidden && !list.querySelector('.ci-edit')) refreshChats(); }, 30000);
+setInterval(() => {
+  if (document.hidden || list.querySelector('.ci-edit')) return;
+  if (chatLock.status === 'locked') chatLock.refresh(); // the PIN may have been removed on the PC
+  refreshChats();
+}, 30000);
+
+// Locked or open again: the trail of chats goes, and everything that lists chats draws itself anew.
+chatLock.onChange((status) => {
+  const had = list.contains(document.activeElement);
+  if (status !== 'open') {
+    hist = current ? [current] : []; pos = hist.length - 1;
+    typing = null; query = ''; picked.clear(); searchBox.value = ''; searchBox.hidden = true; searchBtn.setAttribute('aria-pressed', 'false');
+  }
+  document.dispatchEvent(new CustomEvent('jarvis:sessions-changed'));
+  if (had) refreshChats().then(() => list.querySelector('#chats-lock, .lock-btn')?.focus({ preventScroll: true }));
+});
 
 // The header shows the model's name for the chat once there is one; until then a short title from the first message.
 let named = false;

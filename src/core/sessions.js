@@ -1,10 +1,11 @@
 // Saving and resuming conversations. The files are written by Rust (sessions.rs, data/sessions);
 // this module holds the pure helpers (ids, slimming, titles, markdown export) and the one client.
 // Same pattern as memory-client.js: the only place that calls the session commands.
-import { serverMode, getConvId, serverFetch } from './server-link.js';
+import { serverMode, getConvId, serverFetch, chatLock, LOCKED_SAYS } from './server-link.js';
 // With the JARVIS server on, a saved chat is a conversation on the server: it keeps itself, so this window only lists, opens, renames and deletes.
 export const newSessionId = () => (serverMode() ? getConvId() : `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
-const api = async (path, init) => { const r = await serverFetch(path, init); if (!r.ok) throw new Error(`The server said ${r.status}.`); return r.json(); };
+const api = async (path, init) => { const r = await serverFetch(path, init); if (!r.ok) throw new Error(r.status === 423 ? LOCKED_SAYS : `The server said ${r.status}.`); return r.json(); };
+const listed = () => { if (chatLock.status !== 'open') throw new Error(LOCKED_SAYS); return api('/conversations'); };
 
 const textOf = (content) => (typeof content === 'string' ? content
   : Array.isArray(content) ? content.map((p) => (p.type === 'text' ? p.text : '[image]')).join('\n') : '');
@@ -42,7 +43,7 @@ async function call(command, args) {
 
 export const saveSession = (meta, history) => (serverMode() ? Promise.resolve() : call('session_save', { id: meta.id, meta: JSON.stringify(meta), history: JSON.stringify(slimHistory(history)) }));
 export const listSessions = async () => (serverMode()
-  ? (await api('/conversations')).conversations.map((c) => ({ id: c.id, name: c.title || 'Untitled', updated: Date.parse(c.updatedAt), created: Date.parse(c.updatedAt), messages: c.messages, pinned: c.pinned, project: c.project ?? undefined, mode: c.mode === 'code' ? 'code' : 'chat', manual: false, ...(c.private ? { private: true } : {}) }))
+  ? (await listed()).conversations.map((c) => ({ id: c.id, name: c.title || 'Untitled', updated: Date.parse(c.updatedAt), created: Date.parse(c.updatedAt), messages: c.messages, pinned: c.pinned, project: c.project ?? undefined, mode: c.mode === 'code' ? 'code' : 'chat', manual: false, ...(c.private ? { private: true } : {}) }))
   : call('session_list'));
 export const loadSession = async (id) => (serverMode() ? (await api(`/conversations/${id}`)).messages : JSON.parse(await call('session_load', { id })));
 export const deleteSession = (id) => (serverMode() ? api(`/conversations/${id}`, { method: 'DELETE' }) : call('session_delete', { id }));

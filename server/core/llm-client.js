@@ -105,6 +105,17 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   // The context to load the current model with. config.contextLength is what the history budget uses, and follows what is loaded.
   let wanted = config.contextLength;
   const flags = (use) => ({ thinking: config.thinking?.[use] ?? false });
+  // A profile with contextSteps loads only as much as the request needs: LM Studio reserves the whole context at load, about 1.3 GB of video
+  // memory for every 32K on the 27B (decision L-09). config.contextLength stays the most it may grow to, which is what the history is cut to.
+  // A size picked in the model menu stays as picked.
+  let pinned = false;
+  const stepsFor = () => { const s = profileFor(config.modelId).contextSteps; return pinned || !s ? null : [...s.filter((c) => c < config.contextLength), config.contextLength]; };
+  // ponytail: characters / 3.5 with a margin, not the tokenizer. Too small an answer here shows as LM Studio refusing a long prompt.
+  const sizeOf = (body) => {
+    let images = 0;
+    const text = JSON.stringify([body.messages, body.tools], (_k, v) => (typeof v === 'string' && v.startsWith('data:image/') ? (images += 1, '') : v));
+    return Math.ceil((text.length / 3.5) * 1.15) + images * 4096 + (body.max_tokens ?? config.maxOutputTokens ?? 4096) + 512;
+  };
 
   // Thinking switch, by the method in models.json (see docs/decisions.md D-07).
   // plan: { level, budget } for a profile whose thinking is "effort": the level is always sent, so nothing is left to the model's default.
@@ -207,7 +218,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
-  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false, format = null }) { // format: the JSON schema the answer must follow; quiet: not the last reply's numbers (the app shows those)
+  async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false, format = null, fresh = false }) { // format: the JSON schema the answer must follow; quiet: not the last reply's numbers (the app shows those)
     const plan = thinkPlan(use, effort, forceLevel, think);
     // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
     maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
@@ -221,7 +232,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       ...(plan && plan.level !== 'none' ? profileFor(config.modelId).thinkSampling : {}), // what the model's maker says for a reply it thinks about first
     }, use, plan);
     // What the wait before the first token is: LM Studio loading the model, or reading the prompt.
-    await ensureLoaded({ signal, onLoading: (model) => onDelta?.({ phase: 'loading', model }) });
+    await ensureLoaded({ signal, onLoading: (model) => onDelta?.({ phase: 'loading', model }), need: sizeOf(body), fresh });
     onDelta?.({ phase: forceLevel ? 'cut' : 'processing' }); // forced level: the second send after a thought was cut
     const t0 = now();
     let writing = ''; // the tool whose call is being written
@@ -343,8 +354,9 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     return applyThinking(body, 'agent');
   }
   async function raw(body, { signal } = {}) {
-    await ensureLoaded({ signal });
-    const { res, arm, done } = await open(prepareProxyBody(body), { signal });
+    const sent = prepareProxyBody(body);
+    await ensureLoaded({ signal, need: sizeOf(sent) });
+    const { res, arm, done } = await open(sent, { signal });
     return { res, arm, done }; // the caller calls arm() on every chunk (inactivity timeout) and done() at the end
   }
 
@@ -382,7 +394,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   async function listModels() {
     const models = logical(await rawModels());
     const mine = models.find((m) => sameModel(m.key, config.modelId));
-    if (mine?.loadedContext) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
+    if (mine?.loadedContext && !stepsFor()) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
     return { active: mine?.key ?? config.modelId, models };
   }
   // A model without a profile gets the safe request side: thinking off by the template switch, LM Studio's own sampling.
@@ -409,18 +421,22 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   // Before every request: the chosen model is loaded, with the context the app chose. LM Studio would otherwise load it on demand with its
   // own settings (or beside another model already on the card), and nobody would be told. One load at a time, shared by whoever waits.
   let loading = null;
-  async function ensureLoaded({ signal, onLoading } = {}) {
+  // need: the tokens this request takes; fresh: it opens a new chat, so a model grown for another chat goes back to a small one.
+  async function ensureLoaded({ signal, onLoading, need = 0, fresh = false } = {}) {
     if (loading) { onLoading?.(config.modelId); await abortable(loading.catch(() => {}), signal); } // left running by a stopped reply
     let all;
     try { all = await rawModels(); } catch { return; } // no model list (llama-server, or LM Studio is down: the request says which)
     const key = config.requestModel ?? config.modelId;
     if (!all.some((m) => sameModel(m.key, key))) return; // not installed: the server answers that itself
     const live = all.find((m) => m.loaded && sameModel(m.key, key));
-    if (live) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
+    const steps = stepsFor();
+    const size = steps ? steps.find((c) => c >= need) ?? steps.at(-1) : wanted;
+    if (live && !steps) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
+    if (live && live.loadedContext >= size && !(fresh && live.loadedContext > size)) return;
     onLoading?.(config.modelId);
-    loading ??= load(all, key, wanted).finally(() => { loading = null; });
+    loading ??= load(all, key, size).finally(() => { loading = null; });
     await abortable(loading, signal);
-    config.contextLength = wanted;
+    if (!steps) config.contextLength = size;
   }
   // Loads `key` with vision on or off and a context size. Anything not given comes from what was last chosen, then from the profile
   // (profiles[key].vision.context holds the size for each state: without the vision encoder there is room for more). Loaded as it is
@@ -434,11 +450,13 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const wantVision = model.vision?.available ? (vision ?? model.vision.on) : undefined; // undefined: this model has no switch
     const target = wantVision === false ? model.twinKey : model.key;
     const asked = Number(context);
-    const ctx = Number.isFinite(asked) && asked >= 2048 ? Math.min(Math.round(asked), model.maxContext ?? 1048576) : (p.vision?.context ? p.vision.context[wantVision === false ? 'off' : 'on'] : null) ?? p.contextLength ?? wanted;
+    const picked = Number.isFinite(asked) && asked >= 2048;
+    const ctx = picked ? Math.min(Math.round(asked), model.maxContext ?? 1048576) : p.contextSteps?.[0] ?? (p.vision?.context ? p.vision.context[wantVision === false ? 'off' : 'on'] : null) ?? p.contextLength ?? wanted;
     const live = all.find((m) => m.loaded && sameModel(m.key, target));
     const keep = !!live && live.loadedContext === ctx; // already loaded just so: nothing to reload
     await load(all, target, ctx, keep ? live : null);
-    applyProfile(model.key, { vision: wantVision, context: ctx });
+    pinned = picked;
+    applyProfile(model.key, { vision: wantVision, context: picked || !p.contextSteps ? ctx : undefined });
     return listModels();
   }
 

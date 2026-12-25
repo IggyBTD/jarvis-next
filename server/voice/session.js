@@ -94,7 +94,7 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
     send(c, { type: 'voice.turn', convId, text: heard.text }); // this window draws the turn in its chat from here
     setState(c, s, 'thinking');
     // half a minute of silence is no conversation: most spoken questions are answered without a think, a sum or a time gets a short one (thinkFor)
-    await speakWhile(c, s, epoch, (onText) => orchestrator.runTurn({ convId, text: heard.text, ...s.first, source: 'voice', voiceMode: true, effort: 'medium', onText }).catch((e) => { log(`voice turn failed: ${e.message}`); return { ok: false }; }));
+    await speakWhile(c, s, epoch, (onText) => orchestrator.runTurn({ convId, text: heard.text, ...s.first, source: 'voice', chatsLocked: !!c.chatsLocked?.(), voiceMode: true, effort: 'medium', onText }).catch((e) => { log(`voice turn failed: ${e.message}`); return { ok: false }; }));
   }
 
   return {

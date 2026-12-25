@@ -54,7 +54,7 @@ export function createHealth({ llm, queue, router, machines, contextLength = nul
 const readBytes = (req, max) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > max) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
 const readBody = async (req) => { const b = await readBytes(req, 20_000); try { return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { throw Object.assign(new Error('body must be JSON'), { status: 400 }); } };
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, chatLock = null, chatLockChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -67,7 +67,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       const cors = origin && (sameOrigin || starterOrigin || origins.includes(origin)) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {};
       if (req.method === 'OPTIONS') {
         if (!cors['access-control-allow-origin']) return json(res, 403, { error: 'origin not allowed' });
-        res.writeHead(204, { ...cors, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE', 'access-control-max-age': '600' });
+        res.writeHead(204, { ...cors, 'access-control-allow-headers': 'authorization, content-type, x-jarvis-window', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE', 'access-control-max-age': '600' });
         return res.end();
       }
       if (origin && !cors['access-control-allow-origin']) return json(res, 403, { error: 'origin not allowed' });
@@ -99,9 +99,24 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       // model menu and the device list; admin (settings plus the desktop on the PC or the PIN) for the trusted project folder.
       const may = (what, opts = {}) => (devices ? devices.can(verdict.principal, what, { ip, ...opts }) : { ok: true });
       const refused = (r) => json(res, 403, { error: r.reason || 'this device may not do that' }, cors);
-      const settingsRoute = /^\/api\/(audit|folders$|project\/|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal';
+      const settingsRoute = /^\/api\/(audit|folders$|project\/|browser\/|osint\/opensky|accounts\/|devices$)/.test(p) || (p === '/api/model' && req.method === 'POST') || p === '/api/prompt/personal' || p === '/api/chat-lock/pin';
       const scope = may(settingsRoute ? 'settings' : 'chat');
       if (!scope.ok) return refused(scope);
+      // The lock on the saved chats (server/core/chat-lock.js). Everything that gives away a title or a text of a saved chat asks it.
+      const who = chatLock?.who(verdict.principal, String(req.headers['x-jarvis-window'] ?? '').slice(0, 64));
+      const shut = () => !!chatLock?.locked(who);
+      const locked = () => json(res, 423, { locked: true, error: 'Chats are locked.' }, cors);
+      if (chatLock && p === '/api/chat-lock' && req.method === 'GET') return json(res, 200, chatLock.status(who), cors);
+      const lockOp = chatLock && req.method === 'POST' && p.match(/^\/api\/chat-lock\/(unlock|lock|touch|pin)$/)?.[1];
+      if (lockOp) {
+        const b = await readBody(req);
+        if (lockOp === 'lock') { if (typeof b.convId === 'string' && /^[\w-]{1,64}$/.test(b.convId) && !shut()) who.own = b.convId; chatLock.lock(who); return json(res, 200, chatLock.status(who), cors); }
+        if (lockOp === 'touch') { chatLock.touch(who); return json(res, 200, chatLock.status(who), cors); }
+        const out = lockOp === 'unlock' ? chatLock.unlock(who, b.pin) : chatLock.setPin(who, { current: b.current, pin: b.pin });
+        audit?.append({ component: 'chat-lock', source: 'user', action: lockOp === 'unlock' ? 'chat_unlock' : b.pin === null ? 'chat_lock_remove' : 'chat_lock_set', args: { by: verdict.principal.deviceId ?? null }, tier: 'T2', decision: out.ok ? 'approved' : 'deny', outcome: out.ok ? 'done' : 'refused', reason: out.ok ? undefined : out.reason }).catch(() => {});
+        if (out.ok && lockOp === 'pin') chatLockChanged();
+        return json(res, out.ok ? 200 : out.until ? 429 : 403, out.ok ? chatLock.status(who) : { error: out.reason, until: out.until || undefined }, cors);
+      }
       if (devices && p.startsWith('/api/devices/') && req.method === 'POST') {
         const b = await readBody(req);
         const by = verdict.principal;
@@ -121,10 +136,12 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       if (memory && /^\/api\/memory(\/|$)/.test(p)) { // the Memory page (memory-routes.js)
         const allowed = may(memoryScope(req.method, p));
         if (!allowed.ok) return refused(allowed);
+        // the Memory page shows the diary and quotes of chats; the greeting's follow-up is such a text too
+        if (shut()) return p === '/api/memory/greeting' ? json(res, 200, { thread: null }, cors) : locked();
         const out = await memory(req.method, p, () => readBody(req)).catch((e) => { if (e.status) return { status: e.status, body: { error: e.message } }; throw e; });
         return json(res, out?.status ?? 404, out?.body ?? { error: 'not found' }, cors);
       }
-      if (req.method === 'GET' && p === '/api/state') return json(res, 200, await buildState(), cors);
+      if (req.method === 'GET' && p === '/api/state') return json(res, 200, await buildState(undefined, who), cors);
       if (models && p === '/api/models' && req.method === 'GET') { try { return json(res, 200, await models.list(), cors); } catch { return json(res, 502, { error: 'the model server could not be reached' }, cors); } }
       if (models && p === '/api/model' && req.method === 'POST') { // the model menu: load the chosen model (the others are unloaded) and switch the request settings to its profile
         const b = await readBody(req);
@@ -139,6 +156,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       // the panel's Changes and Files tabs: the project folder, read only
       const proj = project && req.method === 'GET' && p.match(/^\/api\/project\/(changes|diff|list|file)$/);
       if (proj) { try { return json(res, 200, await project[proj[1]](url.searchParams.get('path') ?? '', url.searchParams.get('root')), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } }
+      if (req.method === 'GET' && p === '/api/audit' && shut()) return locked(); // arguments of actions hold words of chats (a coding task is the message itself)
       if (req.method === 'GET' && p === '/api/audit') return json(res, 200, { entries: audit.tail(Math.min(200, Number(url.searchParams.get('n')) || 50)), verify: url.searchParams.get('verify') === '1' ? audit.verify() : undefined }, cors);
       if (osint && p === '/api/osint/aircraft' && req.method === 'GET') { const q = url.searchParams; return json(res, 200, await osint.aircraft({ force: q.get('force') === '1', since: q.get('since') ?? 0, mine: q.get('watch') !== '0' }), cors); }
       if (osint && p === '/api/osint/watch' && req.method === 'GET') return json(res, 200, osint.watch(), cors);
@@ -180,15 +198,18 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       // An attached image travels on its own, as its bytes: far over the WebSocket frame limit. chat.send then names it.
       const img = p.match(/^\/api\/conversations\/([\w-]{1,64})\/images$/);
       if (img && req.method === 'POST') {
+        if (chatLock && !chatLock.claim(who, img[1], !!conversations.get(img[1]))) return locked();
         if ((await models?.canSee?.()) === false) return json(res, 409, { error: NO_VISION }, cors);
         if (Number(req.headers['content-length']) > MAX_IMAGE_BYTES) return json(res, 413, { error: 'The image is over 10 MB.' }, cors);
         try { return json(res, 200, { id: conversations.saveImage(img[1], await readBytes(req, MAX_IMAGE_BYTES)) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); }
       }
+      if (req.method === 'GET' && p === '/api/conversations' && shut()) return locked();
       if (req.method === 'GET' && p === '/api/conversations') return json(res, 200, { conversations: conversations.list() }, cors);
       const one = p.match(/^\/api\/conversations\/([\w-]{1,64})$/);
       if (one) {
         const c = conversations.get(one[1]);
         if (!c) return json(res, 404, { error: 'no such conversation' }, cors);
+        if (shut() && who.own !== c.id) return locked();
         if (req.method === 'GET') return json(res, 200, { id: c.id, title: c.title, pinned: !!c.pinned, ...(c.private ? { private: true } : {}), messages: conversations.transcript(c) }, cors);
         if (req.method === 'PATCH') { conversations.patch(c.id, await readBody(req)); return json(res, 200, { ok: true }, cors); }
         if (req.method === 'DELETE') { conversations.remove(c.id); return json(res, 200, { ok: true }, cors); }

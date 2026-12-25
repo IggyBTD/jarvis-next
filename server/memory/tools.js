@@ -5,6 +5,7 @@ import { stateOf, isTainted } from '../core/taint.js';
 import { stems } from './text.js';
 
 const LIST_MAX = 30;
+const LOCKED = 'The chats are locked. They can be opened with the padlock.'; // the sender's window is locked (core/chat-lock.js)
 const FOUND_MAX = 8;
 const FROM = { memory: 'what I know', diary: 'my diary', chat: 'an old chat' };
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
@@ -63,7 +64,8 @@ export function registerMemoryTools(router, { mind, conversations, bus = null })
   });
 
   // strongest first; private matters are only counted, because he does not bring those up himself
-  reg('list_memories', () => {
+  reg('list_memories', (_, ctx) => {
+    if (ctx?.chatsLocked) return { error: LOCKED };
     const live = store.items({ state: 'live' });
     const open = live.filter((i) => !i.sensitive).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.vivid - a.vivid);
     return {
@@ -77,6 +79,7 @@ export function registerMemoryTools(router, { mind, conversations, bus = null })
   // clean says whether this may go into a chat without tainting it (core/taint.js, MEM-04): only when every line is a memory, which holds
   // nothing but the person's own checked words, or comes from a chat that is still there and never read anything from outside.
   reg('recall', ({ query, from, to }, ctx) => {
+    if (ctx?.chatsLocked) return { error: LOCKED };
     if ([from, to].some((d) => d && !isDate(d))) return { error: 'from and to are dates like 2026-03-31' };
     const chat = (r) => (r.convId ? conversations.peek(r.convId) : null);
     const hits = recall.search(query, { limit: FOUND_MAX, from: from || null, to: to || null })

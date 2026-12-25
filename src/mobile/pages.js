@@ -1,7 +1,7 @@
 // The three pages behind the tab bar besides Chat. Projects: the server's project list and the chats in each. Code: the computers JARVIS
 // can work on (tap one to make it the target) and the coding agent's sessions. Artifacts: opened on the PC for now, the page says so.
 import { hydrateIcons, icon } from '../icons/index.js';
-import { state, onLink, isOnline, request, listChats, listProjects, saveProjects, patchChat, setTarget } from './link.js';
+import { state, onLink, isOnline, request, listChats, listProjects, saveProjects, patchChat, setTarget, chatLock } from './link.js';
 import { openSheet } from './sheets.js';
 import { mountMemory } from '../core/memory-book.js';
 import { ask } from '../core/ask.js';
@@ -15,6 +15,12 @@ let handlers = {};
 let projects = [];
 let chats = [];
 const queries = { projects: '', code: '' };
+const locked = () => chatLock.status !== 'open';
+// one padlock per place, kept, so a repaint does not take the PIN being typed away
+const panes = {};
+const pane = (name) => (chatLock.status === 'locked' ? (panes[name] ??= chatLock.panel(icon)) : el('span'));
+// the chats as far as this window may see them: none while locked
+const loadChats = async () => (locked() ? [] : listChats());
 
 const tile = (name) => { const t = el('span', 'm-ptile'); t.innerHTML = icon(name, { size: 24 }); return t; };
 const empty = (text) => el('p', 'm-empty-list', text);
@@ -29,7 +35,7 @@ function paintProjects() {
     const mine = chats.filter((c) => c.project === p.id);
     const b = el('button', 'm-prow'); b.type = 'button';
     const text = el('span', 'm-prow-text');
-    text.append(el('span', 'm-prow-title', p.name), el('span', 'm-prow-sub', `${mine.length} chat${mine.length === 1 ? '' : 's'}${p.instructions ? ` · ${p.instructions.replace(/\s+/g, ' ').slice(0, 60)}` : ''}`));
+    text.append(el('span', 'm-prow-title', p.name), el('span', 'm-prow-sub', [locked() ? '' : `${mine.length} chat${mine.length === 1 ? '' : 's'}`, p.instructions.replace(/\s+/g, ' ').slice(0, 60)].filter(Boolean).join(' · ')));
     b.append(tile('folder'), text);
     b.addEventListener('click', () => openProject(p));
     return b;
@@ -44,6 +50,8 @@ function openProject(p0) {
   const save = el('button', 'm-primary', 'Save'); save.type = 'button';
   const chatsBox = el('div', 'm-list');
   const paintChats = () => {
+    addBtn.hidden = locked();
+    if (locked()) { chatsBox.replaceChildren(el('div', 'm-dhead', 'Chats'), pane('project')); return; }
     const mine = chats.filter((c) => c.project === p.id);
     chatsBox.replaceChildren(el('div', 'm-dhead', `Chats (${mine.length})`), ...(mine.length ? mine.map((c) => {
       const r = el('div', 'm-row-wrap'); const o = el('button', 'm-row'); o.type = 'button';
@@ -82,6 +90,11 @@ function openProject(p0) {
   content.append(name, ins, save, chatsBox, addBtn, newBtn, del);
   paintChats();
   const sheet = openSheet({ title: 'Project', content, label: p.name });
+  const unwatch = chatLock.onChange(async () => {
+    if (!content.isConnected) { unwatch(); return; }
+    try { chats = await loadChats(); } catch { chats = []; }
+    paintChats();
+  });
 }
 function newProject() {
   const content = el('div', 'm-pad');
@@ -104,6 +117,7 @@ function newProject() {
 // ---- code ------------------------------------------------------------------------------------------------------------------------------
 function paintCode() {
   const box = $('m-code');
+  if (panes.code && box.contains(panes.code) && panes.code.contains(document.activeElement)) return; // the PIN is being typed
   const nodes = [el('div', 'm-dhead', 'Computers')];
   for (const [id, m] of Object.entries(state.machines ?? {})) {
     if (!match('code', m.label ?? id)) continue;
@@ -119,6 +133,7 @@ function paintCode() {
   }
   if (nodes.length === 1) nodes.push(empty('No computers yet. Connect to the JARVIS server first.'));
   nodes.push(el('div', 'm-dhead', 'Sessions'));
+  if (locked()) nodes.push(pane('code'));
   const codeChats = chats.filter((x) => x.mode === 'code' && match('code', x.title ?? ''));
   for (const c of codeChats) { // chats that are coding sessions
     const b = el('button', 'm-prow'); b.type = 'button';
@@ -129,7 +144,7 @@ function paintCode() {
     nodes.push(b);
   }
   const tasks = (state.agentTasks ?? []).filter((t) => match('code', t.prompt ?? '', t.taskId ?? '')).slice(-20).reverse();
-  if (!tasks.length && !codeChats.length) nodes.push(empty('No coding sessions yet. Start one to give JARVIS a coding task.'));
+  if (!locked() && !tasks.length && !codeChats.length) nodes.push(empty('No coding sessions yet. Start one to give JARVIS a coding task.'));
   for (const t of tasks) {
     const b = el('div', 'm-prow');
     const text = el('span', 'm-prow-text');
@@ -143,6 +158,7 @@ function paintCode() {
 // ---- artifacts -------------------------------------------------------------------------------------------------------------------------
 async function paintArtifacts() {
   const box = $('m-artifacts');
+  if (locked()) { box.replaceChildren(pane('artifacts')); return; } // what was made in chats, and their names
   const draw = (items, loading) => {
     if (!items.length) { box.replaceChildren(empty(loading ? 'Looking through your chats...' : 'No artifacts yet. Ask JARVIS for a chart, a page, a diagram or a document and it appears here.')); return; }
     box.replaceChildren(...items.map(({ a, from }) => {
@@ -155,13 +171,15 @@ async function paintArtifacts() {
     }));
   };
   draw(artifactList(), true);
-  draw(await scan(), false);
+  const all = await scan();
+  if (!locked()) draw(all, false);
 }
 
 // ---- memory -----------------------------------------------------------------------------------------------------------------------------
 let book = null;
 function paintMemory() {
-  book ??= mountMemory($('m-memory'), {
+  const box = $('m-memory');
+  book ??= mountMemory(box, {
     api: request,
     ask,
     blocked: () => (isOnline() ? null : { title: 'Not connected', text: 'What JARVIS remembers is kept on your PC. It shows here once the PC can be reached.' }),
@@ -169,7 +187,9 @@ function paintMemory() {
     openChat: handlers.openChat,
     say: handlers.toast,
   });
-  book.load();
+  box.classList.toggle('is-locked', locked());
+  panes.memory?.remove();
+  if (locked()) box.append(pane('memory')); else book.load();
 }
 export const leaveMemory = () => book?.leave();
 
@@ -177,9 +197,9 @@ export const leaveMemory = () => book?.leave();
 export async function showPage(page) {
   if (page === 'projects') {
     paintProjects();
-    try { [projects, chats] = await Promise.all([listProjects(), listChats()]); } catch { /* keep what is shown */ }
+    try { [projects, chats] = await Promise.all([listProjects(), loadChats()]); } catch { /* keep what is shown */ }
     paintProjects();
-  } else if (page === 'code') { paintCode(); try { chats = await listChats(); } catch { /* keep what is shown */ } paintCode(); }
+  } else if (page === 'code') { paintCode(); try { chats = await loadChats(); } catch { /* keep what is shown */ } paintCode(); }
   else if (page === 'artifacts') paintArtifacts();
   else if (page === 'memory') paintMemory();
 }
@@ -195,6 +215,12 @@ export function initPages(h) {
   for (const page of ['projects', 'code']) $(`m-q-${page}`).addEventListener('input', () => { queries[page] = $(`m-q-${page}`).value; if (page === 'projects') paintProjects(); else paintCode(); });
   $('m-fab-project').addEventListener('click', newProject);
   $('m-fab-session').addEventListener('click', () => h.newSession());
+  chatLock.onChange(() => {
+    for (const p of Object.values(panes)) p.reset();
+    if (locked()) chats = [];
+    const page = $('m-app').dataset.page;
+    if (page && page !== 'chat') showPage(page);
+  });
   let soon = 0;
   onLink((e) => {
     const page = $('m-app').dataset.page;

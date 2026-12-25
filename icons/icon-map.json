@@ -592,5 +592,14 @@
     "solar": "book",
     "lucide": "book-open",
     "ref": "tabler:book"
+  },
+  "lock": {
+    "phosphor": "lock",
+    "tabler": "lock",
+    "iconoir": "lock",
+    "remix": "lock",
+    "solar": "lock-keyhole",
+    "lucide": "lock",
+    "ref": "tabler:lock"
   }
 }

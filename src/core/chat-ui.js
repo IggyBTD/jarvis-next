@@ -36,7 +36,7 @@ import { restoreProject } from './agent-client.js';
 import { actionCard, approvalCard, planCard } from './tool-cards.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
 import { statsLine } from './reply-stats.js';
-import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction } from './server-link.js';
+import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
 import { opening, keepPrivate } from './private-chat.js';
 
@@ -1129,6 +1129,7 @@ onLink((e) => {
 });
 const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 let lastListing = [];
+chatLock.onChange(() => { lastListing = []; });
 
 async function sessionsCommand() {
   lastListing = (await listSessions()).filter((s) => s.id !== session.id || history.length);

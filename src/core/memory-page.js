@@ -1,6 +1,7 @@
 // The Memory page of the desktop app: memory-book.js in the app's own page, with the server's data.
+import { icon } from '../icons/index.js';
 import { mountMemory } from './memory-book.js';
-import { serverMode, serverFetch, onLink, isOnline } from './server-link.js';
+import { serverMode, serverFetch, onLink, isOnline, chatLock } from './server-link.js';
 import { currentPage, openSettings } from './whiteboard-mode.js';
 import { listSessions } from './sessions.js';
 import { openSession } from './chat-list.js';
@@ -24,8 +25,19 @@ const book = mountMemory(document.getElementById('memory-root'), {
   say: (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } })),
 });
 
+// The diary quotes the chats: while they are locked the page is its heading and the padlock.
+const lockPane = chatLock.panel(icon);
+const root = document.getElementById('memory-root');
+function show() {
+  const open = chatLock.status === 'open';
+  root.classList.toggle('is-locked', !open);
+  if (chatLock.status !== 'locked') lockPane.remove();
+  else if (!lockPane.isConnected) { lockPane.reset(); root.append(lockPane); }
+  if (open) book.load();
+}
+chatLock.onChange(() => { if (here()) show(); else root.classList.toggle('is-locked', chatLock.status !== 'open'); });
 let was = false;
-document.addEventListener('jarvis:page', () => { if (here()) book.load(); else if (was) book.leave(); was = here(); });
+document.addEventListener('jarvis:page', () => { if (here()) show(); else if (was) book.leave(); was = here(); });
 let timer = 0;
-const soon = () => { clearTimeout(timer); timer = setTimeout(() => { if (here()) book.load(); }, 300); };
+const soon = () => { clearTimeout(timer); timer = setTimeout(() => { if (here()) show(); }, 300); };
 onLink((e) => { if (['memory.changed', 'memory.added', 'memory.removed', 'settings'].includes(e.type) || (e.type === 'status' && isOnline())) soon(); });

@@ -38,6 +38,20 @@ const no = (reason) => ({ ok: false, reason });
 const newToken = () => crypto.randomBytes(32).toString('hex');
 const codeHash = (code) => sha256(`pair:${code}`);
 const view = (d) => ({ id: d.id, name: d.name, kind: d.kind, scopes: [...d.scopes], createdAt: d.createdAt ?? null, lastSeenAt: d.lastSeenAt ?? null, lastIp: d.lastIp ?? null, revokedAt: d.revokedAt ?? null });
+// ponytail: scryptSync blocks the server for about 60 ms per check; the lockout caps how often that can happen.
+export const pinHash = (pin, salt, N) => crypto.scryptSync(pin.normalize('NFKC'), Buffer.from(String(salt), 'hex'), 32, { N, r: 8, p: 1, maxmem: 2048 * N });
+// One try of a PIN against its record { salt, hash, N, fails, locks, lockedUntil }, which it updates (the caller saves it). Constant
+// time; 5 wrong PINs lock it (15 minutes, doubling up to a day), and while it is locked the right PIN is refused too. Also chat-lock.js.
+export function tryPin(P, pin, at) {
+  if (typeof pin !== 'string' || !pin || pin.length > 64) return no('wrong PIN');
+  if (P.lockedUntil > at) return { ok: false, reason: 'the PIN is locked', until: P.lockedUntil };
+  const want = Buffer.from(P.hash, 'hex');
+  const got = pinHash(pin, P.salt, P.N);
+  if (got.length === want.length && crypto.timingSafeEqual(got, want)) { P.fails = 0; P.locks = 0; P.lockedUntil = 0; return yes; }
+  P.fails = (P.fails ?? 0) + 1;
+  if (P.fails >= PIN_MAX_FAILS) { P.fails = 0; P.locks = (P.locks ?? 0) + 1; P.lockedUntil = at + Math.min(PIN_LOCK_MS * 2 ** (P.locks - 1), PIN_LOCK_MAX_MS); }
+  return no('wrong PIN');
+}
 const obj = (x) => (x && typeof x === 'object' ? x : {}); // options from a caller: anything that is not an object is no options
 const sleepCell = new Int32Array(new SharedArrayBuffer(4));
 
@@ -116,25 +130,12 @@ export function createDevices({ dataDir, now = Date.now, legacyToken = () => nul
     } catch { return null; }
   }
 
-  // Driver: called by can(); also by a CLI "pin check". Constant time; 5 wrong PINs lock it (15 minutes, doubling up to a day),
-  // and while it is locked the right PIN is refused too.
+  // Driver: called by can(); also by a CLI "pin check". The try itself and its limits are tryPin above.
   function checkPin(pin) {
     if (typeof pin !== 'string' || !pin || pin.length > 64) return no('wrong PIN');
-    const out = mutate((s) => {
-      const P = s.pin;
-      if (!P || typeof P.hash !== 'string') return no('no PIN is set');
-      if (P.lockedUntil > now()) return { ok: false, reason: 'the PIN is locked', until: P.lockedUntil };
-      const want = Buffer.from(P.hash, 'hex');
-      const got = pinHash(pin, P.salt, P.N);
-      if (got.length === want.length && crypto.timingSafeEqual(got, want)) { P.fails = 0; P.locks = 0; P.lockedUntil = 0; return yes; }
-      P.fails = (P.fails ?? 0) + 1;
-      if (P.fails >= PIN_MAX_FAILS) { P.fails = 0; P.locks = (P.locks ?? 0) + 1; P.lockedUntil = now() + Math.min(PIN_LOCK_MS * 2 ** (P.locks - 1), PIN_LOCK_MAX_MS); }
-      return no('wrong PIN');
-    });
+    const out = mutate((s) => (s.pin && typeof s.pin.hash === 'string' ? tryPin(s.pin, pin, now()) : no('no PIN is set')));
     return out?.error ? no(out.error) : out;
   }
-  // ponytail: scryptSync blocks the server for about 60 ms per check; the lockout caps how often that can happen.
-  const pinHash = (pin, salt, N) => crypto.scryptSync(pin.normalize('NFKC'), Buffer.from(String(salt), 'hex'), 32, { N, r: 8, p: 1, maxmem: 2048 * N });
 
   const stepUp = (d, pin, ip) => {
     if (d.kind === 'desktop' && isLoopback(ip)) return yes;

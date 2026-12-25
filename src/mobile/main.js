@@ -9,7 +9,7 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { mountLogos } from '../core/node-mesh.js';
 import { prettyModelName } from '../core/model-name.js';
-import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft, isPrivate, setPrivate, followUp, followUpSeen } from './link.js';
+import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft, isPrivate, setPrivate, followUp, followUpSeen, chatLock } from './link.js';
 import * as chat from './chat.js';
 import { openChats, openSettings, openApproval, openAttach, openModels } from './panels.js';
 import { sheetOpen } from './sheets.js';
@@ -273,6 +273,7 @@ input.addEventListener('focus', () => { app.dataset.typing = 'true'; });
 // (a beat later, so a tap on the conversation that ended the typing is not moved out from under the finger by the bar coming back)
 input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) delete app.dataset.typing; }, 250));
 
+chatLock.onChange(() => renderBar()); // the greeting can be a line about an earlier chat
 initDrawer({ onOpen: goChat, onNew: () => startChat(), onSettings: () => { if (!sheetOpen()) openSettings(); }, onViewAll: openList, onMemory: () => setPage('memory') });
 let pendingProject = null; // a "New chat in this project": the first message files it
 initPages({ toast, openChat: goChat, newSession: () => startChat({ code: true }), newChatIn: (p) => { startChat(); pendingProject = p.id; } });

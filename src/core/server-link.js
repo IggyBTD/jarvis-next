@@ -6,6 +6,7 @@ import { ingestTelemetry, useTelemetrySource } from './telemetry-view.js';
 import { getEffort, getThinking } from './effort-ui.js';
 import { chatStates as chatStatesOf } from './chat-states.js';
 import { createOutbox } from './outbox.js';
+import { createChatLock } from './chat-lock.js';
 
 const KEY = 'jarvis.server';
 const CONV_KEY = 'jarvis.server.conv';
@@ -17,6 +18,7 @@ let settings = read();
 // (http://pc:7410/#token=...) is taken once, saved, and removed from the address bar. The fragment is never sent anywhere.
 // The page's CSP (server/api/http.js) only lets it reach its own host, so a page the server served always talks to that host,
 // whatever address was saved before (a saved Tailscale or LAN address here is blocked and the app stays offline).
+export const LOCKED_SAYS = 'Chats are locked. Click the padlock to type the PIN.';
 const servedHere = !window.__TAURI_INTERNALS__ && /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.port === '7410';
 const ownUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 if (servedHere) {
@@ -32,7 +34,9 @@ export const getSettings = () => ({ ...settings });
 export function saveSettings(next) {
   settings = { ...settings, ...next };
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* storage blocked: lasts until the window closes */ }
+  chatLock.forget();
   reconnect();
+  if (!serverMode()) chatLock.refresh();
   emit({ type: 'settings' });
 }
 
@@ -54,18 +58,23 @@ export function setConvId(id) {
   unseen.delete(id);
   try { localStorage.setItem(CONV_KEY, convId); } catch { /* storage blocked */ }
   state.conversation = { id: convId, title: '', messages: [], streaming: null };
+  showing();
 }
+// The server is told which chat is on screen: the one a locked window keeps (server/core/chat-lock.js).
+const showing = () => { if (chatLock.supported) send({ type: 'chat.open', convId }); };
 // Asks for the open chat as it is now: all of it, and the reply being written. What follows on the socket fits on to the answer (a `state`).
 export const askConversation = () => send({ type: 'hello', convId, clientId: `app-${reqId()}`, version: '1' });
 // An authenticated call to the server's HTTP API (saved chats, the globe's data).
 export function serverFetch(path, init = {}) {
   const base = savedOrLocal().trim().replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '');
-  return fetch(`${base}/api${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers ?? {}), authorization: `Bearer ${settings.token}` } });
+  return fetch(`${base}/api${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers ?? {}), ...chatLock.headers(), authorization: `Bearer ${settings.token}` } })
+    .then((r) => { if (r.status === 423) chatLock.refresh(); return r; });
 }
 export function newConversation() {
   convId = newConv();
   try { localStorage.setItem(CONV_KEY, convId); } catch { /* storage blocked */ }
   state.conversation = { id: convId, title: '', messages: [], streaming: null };
+  showing();
   emit({ type: 'conversation' });
   return convId;
 }
@@ -87,6 +96,7 @@ function emit(event) { for (const cb of [...listeners]) { try { cb(event, state)
 
 export const serverMode = () => settings.enabled && !!settings.token && !!settings.url;
 export const isOnline = () => state.status === 'online';
+export const chatLock = createChatLock({ call: serverFetch, applies: () => serverMode(), chatId: () => convId });
 
 let ws = null;
 let timer = 0;
@@ -114,6 +124,7 @@ function setStatus(status, lastError = '') {
   state.status = status;
   state.lastError = lastError;
   if (status !== 'online') state.health = null; // what the server last said about the model is not true any more
+  if (status === 'online') chatLock.refresh(); else if (status !== 'off') chatLock.away();
   emit({ type: 'status' });
 }
 
@@ -124,7 +135,7 @@ export function connect() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   if (!attempts) setStatus('connecting'); // later tries keep saying offline or refused until one works
   let socket;
-  try { socket = new WebSocket(wsUrl(), ['jarvis.v1', `bearer.${settings.token}`]); } catch (e) { setStatus('refused', 'The server address is not valid.'); return; }
+  try { socket = new WebSocket(wsUrl(), ['jarvis.v1', `bearer.${settings.token}`, `win.${chatLock.key}`]); } catch (e) { setStatus('refused', 'The server address is not valid.'); return; }
   ws = socket;
   socket.binaryType = 'arraybuffer';
   const openedAt = { t: 0 };
@@ -229,6 +240,7 @@ function handle(m) {
       listTimer = setTimeout(() => document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')), 400);
       emit({ type: 'conversations.changed', id: m.id });
       return;
+    case 'chat-lock.changed': chatLock.refresh(); return;
     case 'clipboard.result': answer(m.id, m); return;
     case 'term.opened': case 'term.data': case 'term.exit': case 'term.refused': emit(m); return;
     case 'error': if (answer(m.id, { ok: false, message: m.reason })) return; emit({ type: 'server-error', reason: m.reason }); return;
@@ -306,9 +318,8 @@ export const termSend = (what, body) => send({ type: `term.${what}`, ...body });
 export const dismissReminder = (reminderId) => send({ type: 'reminder.dismiss', reminderId });
 
 export async function fetchAudit(n = 15) {
-  const base = savedOrLocal().trim().replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '');
   try {
-    const res = await fetch(`${base}/api/audit?n=${n}`, { headers: { authorization: `Bearer ${settings.token}` } });
+    const res = await serverFetch(`/audit?n=${n}`);
     if (!res.ok) return [];
     state.audit = (await res.json()).entries ?? [];
     emit({ type: 'audit' });
@@ -343,7 +354,7 @@ export async function wakePc() {
   } catch (e) { return { ok: false, message: String(e) }; }
 }
 
-if (serverMode()) { useTelemetrySource('server'); connect(); }
+if (serverMode()) { useTelemetrySource('server'); connect(); } else chatLock.refresh();
 // Coming back from a different network (leaving the house, a VPN switching): reconnect at once instead of waiting out the backoff.
 window.addEventListener('online', () => { if (wanted && serverMode() && !ws) { attempts = 0; connect(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && wanted && serverMode() && !ws) { attempts = 0; connect(); } });

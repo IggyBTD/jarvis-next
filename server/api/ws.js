@@ -14,10 +14,10 @@ const MAX_BUFFER = 8 * 1024 * 1024;
 // T3 and admin step-up), and sockets whose token was revoked or rotated are closed. Without it (test harnesses) nothing is checked.
 const NEED = {
   'chat.send': 'chat', 'chat.abort': 'chat', 'agent.task': 'chat', 'agent.abort': 'chat', 'digest.get': 'chat', 'digest.run': 'chat', 'voice.start': 'chat', 'voice.stop': 'chat',
-  'voice.barge_in': 'chat', 'action.invoke': 'chat', 'wake.pc': 'chat', 'reminder.dismiss': 'chat', 'target.set': 'target', 'backend.set': 'settings',
+  'voice.barge_in': 'chat', 'chat.open': 'chat', 'action.invoke': 'chat', 'wake.pc': 'chat', 'reminder.dismiss': 'chat', 'target.set': 'target', 'backend.set': 'settings',
 };
 
-export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, terminals = null, devices = null, log = () => {} }) {
+export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, terminals = null, devices = null, chatLock = null, log = () => {} }) {
   const may = (c, what, opts = {}) => (devices ? devices.can(c.principal, what, { ip: c.ip, ...opts }) : { ok: true });
   // The tier of an approval is the gate's own, never the client's. A pin travels only with gate.reply and mode.set.
   const permission = (c, m) => {
@@ -35,12 +35,15 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   const origins = cfg.machines.server.origins ?? [];
   const machines = cfg.machines.machines;
 
+  // The lock on the saved chats (server/core/chat-lock.js): a locked window hears of its own chat only.
+  const who = (c) => chatLock?.who(c.principal, c.win);
+  const mine = (c, convId, first) => !chatLock || chatLock.claim(who(c), convId, !!conversations.get(convId), first);
   const send = (c, obj) => {
     if (c.ws.readyState !== 1) return;
     if (c.ws.bufferedAmount > MAX_BUFFER) { c.ws.close(1013, 'too slow'); return; }
     c.ws.send(JSON.stringify(obj));
   };
-  const broadcast = (obj) => { for (const c of clients) send(c, obj); };
+  const broadcast = (obj) => { for (const c of clients) { const o = chatLock ? chatLock.redact(who(c), obj) : obj; if (o) send(c, o); } };
   // A refused chat message is answered as that chat's error: the app is waiting for a reply to it, and would wait for ever. unsent: it is
   // saved nowhere, so the app puts the words back into the message field.
   const unsent = (c, m, reason) => send(c, { type: 'chat.error', convId: typeof m.convId === 'string' ? m.convId : DEFAULT_CONV, id: typeof m.id === 'string' ? m.id : undefined, unsent: true, reason });
@@ -51,15 +54,18 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   });
   bus.subscribe((m) => { if (m.type === 'target.changed') prompts.refresh(m.to).catch(() => {}); });
 
-  async function buildState(convId = DEFAULT_CONV) {
+  async function buildState(convId = DEFAULT_CONV, w = null) { // w: the asking window (chat-lock.js)
     const h = await health();
-    const conv = conversations.get(convId);
-    const busy = !!orchestrator.isBusy?.(convId); // then all of it: the app draws the open chat from this snapshot, and what follows it on the socket fits on
+    const shut = !!chatLock?.locked(w ?? undefined);
+    const hidden = shut && w?.own !== convId;
+    const conv = hidden ? null : conversations.get(convId);
+    const own = (id) => !shut || !id || id === w?.own;
+    const busy = !hidden && !!orchestrator.isBusy?.(convId); // then all of it: the app draws the open chat from this snapshot, and what follows it on the socket fits on
     return {
       type: 'state', target: targetState.get(), machines: Object.fromEntries(Object.entries(machines).map(([id, m]) => [id, { label: m.label, os: m.os, online: h.machines[id]?.online ?? false }])),
       health: h, pendingApprovals: gate.pending(), telemetry: telemetry?.snapshot() ?? {}, digest: digest?.latestMeta?.() ?? null,
-      conversation: { id: convId, title: conv?.title ?? '', ...(conv?.private ? { private: true } : {}), messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
-      running: orchestrator.busyIds?.() ?? [], permissionMode: modes?.get() ?? 'auto', codeBackend: backend?.get() ?? 'local', agentTasks: agentTasks?.list?.() ?? [], reminders: reminders?.missedFor?.() ?? [], voice: voice ? { enabled: true } : { enabled: false },
+      conversation: { id: convId, title: conv?.title ?? '', ...(conv?.private ? { private: true } : {}), ...(hidden ? { locked: true } : {}), messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
+      running: (orchestrator.busyIds?.() ?? []).filter(own), permissionMode: modes?.get() ?? 'auto', codeBackend: backend?.get() ?? 'local', agentTasks: (agentTasks?.list?.() ?? []).filter((t) => own(t.convId)), reminders: reminders?.missedFor?.() ?? [], voice: voice ? { enabled: true } : { enabled: false },
     };
   }
 
@@ -80,13 +86,22 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   }
 
   const handlers = {
-    async hello(c, m) { c.hello = true; send(c, await buildState(/^[\w-]{1,64}$/.test(m?.convId ?? '') ? m.convId : undefined)); await reminders?.deliverMissed?.(); },
+    async hello(c, m) {
+      c.hello = true;
+      const id = /^[\w-]{1,64}$/.test(m?.convId ?? '') ? m.convId : undefined;
+      if (id) mine(c, id, true); // a window that has no chat yet gets this one as its own; refused, the state comes without it
+      send(c, await buildState(id, who(c)));
+      await reminders?.deliverMissed?.();
+    },
+    'chat.open'(c, m) { mine(c, m.convId); }, // the window shows another chat now
     ping(c, m) { send(c, { type: 'pong', id: m.id }); },
     'chat.send'(c, m) {
       const convId = m.convId ?? DEFAULT_CONV;
+      if (!mine(c, convId)) return unsent(c, m, 'Not sent: chats are locked.');
+      chatLock?.touch(who(c));
       if (orchestrator.isBusy(convId)) return unsent(c, m, 'The last message is still being answered.');
       if (m.code && backend?.get() === 'claude') return m.images?.length ? unsent(c, m, 'Not sent: Claude Code takes text only. Remove the image.') : codeTurn(c, convId, m).catch((e) => { log(`code message: ${e.stack ?? e}`); if (!conversations.get(convId)?.messages.some((x) => x.id && x.id === m.id)) unsent(c, m, `Not sent: ${e.message}`); else send(c, { type: 'chat.error', convId, reason: 'the coding task did not start' }); });
-      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, private: m.private, thread: m.thread, source: 'user', effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
+      const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, private: m.private, thread: m.thread, source: 'user', chatsLocked: c.chatsLocked(), effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
       const turn = m.speak && voice ? voice.reply(c, run) : run();
       turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); unsent(c, m, `Not sent: ${e.message}`); } }); // runTurn throws only before anything is saved
     },
@@ -105,6 +120,8 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     async 'digest.get'(c, m) { send(c, { type: 'digest.data', id: m.id, digest: digest?.get(m.date) ?? null }); },
     async 'digest.run'(c, m) { if (!digest) return send(c, { type: 'error', id: m.id, reason: 'digest is not available' }); digest.run({ manual: true }).catch(() => {}); },
     async 'action.invoke'(c, m) {
+      // these two read the memory back, quotes of chats included
+      if ((m.name === 'recall' || m.name === 'list_memories') && chatLock?.locked(who(c))) return send(c, { type: 'action.result', id: m.id, name: m.name, ok: false, content: 'Chats are locked.' });
       const out = await router.invoke({ name: m.name, args: m.args ?? {} }, { target: targetState.bind().target, source: 'user' });
       send(c, { type: 'action.result', id: m.id, name: m.name, ok: out.ok, target: out.target, content: out.content });
     },
@@ -130,7 +147,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     'term.resize'(c, m) { terminals?.resize(c, m); },
     'term.close'(c, m) { terminals?.close(c, m); },
     'reminder.dismiss'(c, m) { reminders?.dismiss?.(m.reminderId); },
-    'voice.start'(c, m) { voice ? voice.start(c, m) : send(c, { type: 'error', id: m.id, reason: 'voice is off' }); },
+    'voice.start'(c, m) { if (!mine(c, m.convId ?? 'voice')) return send(c, { type: 'error', id: m.id, reason: 'Chats are locked.' }); voice ? voice.start(c, m) : send(c, { type: 'error', id: m.id, reason: 'voice is off' }); },
     'voice.stop'(c, m) { voice?.stop(c, m); },
     'voice.barge_in'(c) { voice?.bargeIn(c); },
   };
@@ -149,7 +166,10 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     if (!verdict.ok) return refuse(verdict.status === 429 ? 429 : verdict.status === 403 ? 403 : 401, 'Unauthorized');
     wss.handleUpgrade(req, socket, head, (ws) => {
       // the bearer is kept in memory so sweep() can ask the device store whether it still holds (revoked or rotated: closed)
-      const c = { ws, id: `ui-${Math.random().toString(36).slice(2, 10)}`, hello: false, principal: verdict.principal, ip, bearer: String(header ?? '').replace(/^Bearer\s+/, '') };
+      const id = `ui-${Math.random().toString(36).slice(2, 10)}`;
+      // the window's key, a secret of this page load: the same one goes with its HTTP requests (x-jarvis-window)
+      const c = { ws, id, win: proto.find((p) => p.startsWith('win.'))?.slice(4, 68) || id, hello: false, principal: verdict.principal, ip, bearer: String(header ?? '').replace(/^Bearer\s+/, '') };
+      c.chatsLocked = () => !!chatLock?.locked(who(c)); // asked when a turn starts (voice too): then JARVIS gives away no other chat
       clients.add(c);
       ws.isAlive = true;
       ws.on('pong', () => { ws.isAlive = true; });

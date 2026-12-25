@@ -1,0 +1,13 @@
+/* The padlock where the saved chats would be, and its PIN field (src/core/chat-lock.js). Both designs and the phone. */
+.lock-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); margin: auto; padding: var(--s-4); width: 100%; box-sizing: border-box; }
+.lock-btn { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); min-width: 44px; min-height: 44px; padding: var(--s-3) var(--s-4); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.lock-btn:hover { background: var(--surface-3); color: var(--text); }
+.lock-mark { display: flex; color: var(--text-3); }
+.lock-pin { width: 160px; height: var(--h-lg); box-sizing: border-box; padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: 400 16px/1 var(--mono); text-align: center; }
+.lock-says { min-height: var(--lh-sm); margin: 0; color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); text-align: center; }
+#chat-list .list-acts { display: flex; gap: var(--s-1); }
+
+/* the Memory page keeps its heading and nothing else */
+.mem.is-locked > :not(.mem-head, .lock-panel), .mem.is-locked .mem-head button { display: none; }
+
+.lock-form { display: flex; flex-direction: column; }

@@ -6,6 +6,7 @@
 // that was still being written comes back in the first `state` message (`conversation.streaming`).
 import { DEFAULT_EFFORT, EFFORTS } from '../../shared/effort.js';
 import { createOutbox } from '../core/outbox.js';
+import { createChatLock } from '../core/chat-lock.js';
 
 const KEY = 'jarvis.phone';
 const CONV_KEY = 'jarvis.phone.conv';
@@ -70,13 +71,18 @@ function setStatus(status, lastError = '') {
   if (state.status === status && state.lastError === lastError) return;
   state.status = status;
   state.lastError = lastError;
+  if (status === 'online') chatLock.refresh(); else chatLock.away();
   emit({ type: 'status' });
 }
 
 const origin = () => location.origin;
 const wsUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+// Every request carries the window's key, so the server knows whether the chats are open here (core/chat-lock.js).
+const call = (path, init = {}) => fetch(`${origin()}/api${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers ?? {}), ...chatLock.headers(), authorization: `Bearer ${token}` } })
+  .then((r) => { if (r.status === 423) chatLock.refresh(); return r; });
+export const chatLock = createChatLock({ call, applies: () => !!token, chatId: () => convId });
 export async function api(path, init = {}) {
-  const res = await fetch(`${origin()}/api${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers ?? {}), authorization: `Bearer ${token}` } });
+  const res = await call(path, init);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -84,7 +90,7 @@ export async function api(path, init = {}) {
 // The same, with the PC's own sentence when it says no.
 export async function request(path, init = {}) {
   let res;
-  try { res = await fetch(`${origin()}/api${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` } }); } catch { throw new Error('The PC did not answer.'); }
+  try { res = await call(path, init); } catch { throw new Error('The PC did not answer.'); }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `The PC said ${res.status}.`);
   return body;
@@ -125,7 +131,7 @@ export function connect() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   setStatus(attempts ? 'offline' : 'connecting');
   let socket;
-  try { socket = new WebSocket(wsUrl(), ['jarvis.v1', `bearer.${token}`]); } catch { setStatus('refused', 'The address is not valid.'); return; }
+  try { socket = new WebSocket(wsUrl(), ['jarvis.v1', `bearer.${token}`, `win.${chatLock.key}`]); } catch { setStatus('refused', 'The address is not valid.'); return; }
   ws = socket;
   let opened = 0;
   const stall = setTimeout(() => { if (!opened) try { socket.close(); } catch { /* closed */ } }, 5000); // a silent address is given up on after 5 s
@@ -190,6 +196,7 @@ function handle(m) {
       if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
       return;
     case 'error': emit({ type: 'server-error', reason: m.reason }); return;
+    case 'chat-lock.changed': chatLock.refresh(); return;
     case 'memory.changed': askThread(); checkThread(); emit(m); return;
     default: emit(m);
   }
@@ -240,7 +247,7 @@ async function askThread() {
   if (!isNew() || shownThread()) return;
   try { const { thread } = await api('/memory/greeting'); next = thread?.id && thread.text ? thread : null; if (next) emit({ type: 'follow-up' }); } catch { /* the usual greeting stands */ }
 }
-export const followUp = () => (isNew() && !isPrivate() ? shownThread() ?? heldThread() ?? next : null)?.text ?? null;
+export const followUp = () => (isNew() && !isPrivate() && chatLock.status === 'open' ? shownThread() ?? heldThread() ?? next : null)?.text ?? null;
 export function followUpSeen() {
   if (!isNew() || isPrivate() || shownThread()) return;
   const held = heldThread(), t = held ?? next;
@@ -270,6 +277,7 @@ export function newChat() {
   store.set(NEW_KEY, convId);
   store.set(CONV_KEY, convId);
   state.conv = { id: convId, title: '', messages: [], streaming: null };
+  if (chatLock.supported) send({ type: 'chat.open', convId });
   emit({ type: 'conversation' });
   askThread();
 }

@@ -1,11 +1,11 @@
 // What the sheets hold: the chat list, the chat settings (computer, effort, model, connection) and the approval prompt.
 import { openSheet } from './sheets.js';
-import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, getThinking, setThinking, forget, replyGate, getConvId, isOnline, listModels, chooseModel, getPrompt, savePersonal } from './link.js';
+import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, getThinking, setThinking, forget, replyGate, getConvId, isOnline, listModels, chooseModel, getPrompt, savePersonal, chatLock } from './link.js';
 import { EFFORTS, EFFORT_LABELS, EFFORT_HINTS } from '../../shared/effort.js';
 import { describeCall } from '../../shared/steps.js';
 import { prettyModelName } from '../core/model-name.js';
 import { DEFAULT_SHOWN, sameKey, shownOrder } from '../../shared/shown-models.js';
-import { hydrateIcons } from '../icons/index.js';
+import { icon, hydrateIcons } from '../icons/index.js';
 import { revealHidden, hasHidden, previewLines } from '../../shared/reveal.js';
 import { MODES, MODE_LABELS, MODE_HINTS } from '../../shared/permission-modes.js';
 
@@ -58,8 +58,16 @@ export function openChats({ onOpen, onNew }) {
   };
   sheet.root.addEventListener('click', (e) => { if (e.target !== armed) disarm(); }, true);
 
+  const lockPane = chatLock.panel(icon);
   const draw = () => {
     disarm();
+    search.hidden = edit.hidden = chatLock.status !== 'open';
+    if (chatLock.status !== 'open') {
+      items = [];
+      if (chatLock.status !== 'locked') list.replaceChildren();
+      else if (list.firstChild !== lockPane) { lockPane.reset(); list.replaceChildren(lockPane); }
+      return;
+    }
     const q = search.value.trim().toLowerCase();
     list.replaceChildren();
     const shown = items.filter((c) => !q || (c.title || 'New chat').toLowerCase().includes(q));
@@ -105,15 +113,17 @@ export function openChats({ onOpen, onNew }) {
   edit.addEventListener('click', () => { editing = !editing; edit.textContent = editing ? 'Done' : 'Edit'; content.dataset.editing = String(editing); draw(); });
   add.addEventListener('click', () => { sheet.close(); onNew(); });
 
+  const load = () => (chatLock.status !== 'open' ? Promise.resolve(draw()) : listChats().then((c) => { items = c; draw(); }));
   list.append(el('p', 'm-empty-list', 'Loading...'));
-  listChats().then((c) => { items = c; draw(); }).catch(() => { list.replaceChildren(el('p', 'm-empty-list', 'The chat list could not be loaded.')); });
+  load().catch(() => { list.replaceChildren(el('p', 'm-empty-list', 'The chat list could not be loaded.')); });
+  const unwatch = chatLock.onChange(() => { if (!sheet.root.isConnected) { unwatch(); return; } draw(); load().catch(() => {}); });
   // another device saved, renamed, pinned or deleted a chat: the open list follows (the server announces it)
   let refresh = 0;
   const off = onLink((e) => {
     if (!sheet.root.isConnected) { off(); clearTimeout(refresh); return; }
     if (e.type !== 'conversations.changed') return;
     clearTimeout(refresh);
-    refresh = setTimeout(() => listChats().then((c) => { items = c; draw(); }).catch(() => {}), 400);
+    refresh = setTimeout(() => load().catch(() => {}), 400);
   });
   return sheet;
 }

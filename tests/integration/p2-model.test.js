@@ -479,7 +479,7 @@ test('health says loaded only when LM Studio has it loaded, not because it is do
 });
 
 test('a request loads the chosen model first, with the app\'s context, and says so', async () => {
-  const r = await rig({ modelId: 'ternary-bonsai-2.5-27b', contextLength: 65536 });
+  const r = await rig({ modelId: 'ternary-bonsai-2.5-27b', contextLength: 65536, profiles: {} }); // no contextSteps: one fixed size
   try {
     const seen = [];
     const log = () => r.fake.native.log.map((x) => `${x.path.split('/').pop()} ${x.body.model ?? x.body.instance_id} ${x.body.context_length ?? ''}`.trim());
@@ -523,5 +523,33 @@ test('a cut-off tool call in the history goes out as {}, so the chat keeps worki
     const page = '<!DOCTYPE html><html><body><pre>Internal Server Error</pre></body></html>';
     const html = createLlmClient({ config: r.config, sleepFn: noSleep, fetchImpl: async (url, o) => (String(url).endsWith('/chat/completions') ? new Response(page, { status: 500 }) : fetch(url, o)) });
     await assert.rejects(html.chat({ messages: [{ role: 'user', content: 'x' }] }), { message: 'model server answered 500: Internal Server Error' });
+  } finally { await r.close(); }
+});
+
+test('a model with context steps loads small, grows when a chat needs it, and goes back for a new chat', async () => {
+  const thinking = { chat: false, tools: false, digest: false, agent: false };
+  const profiles = { 'ternary-bonsai-2.5-27b': { thinkingMethod: 'request_field', thinking, sampling: { temperature: 0.3 }, contextLength: 98304, contextSteps: [32768, 65536] } };
+  const r = await rig({ modelId: 'ternary-bonsai-2.5-27b', contextLength: 98304, profiles });
+  try {
+    const log = () => r.fake.native.log.splice(0).filter((x) => x.path.endsWith('/load')).map((x) => x.body.context_length);
+    const big = (tokens) => user('word '.repeat(tokens * 0.6));
+    await r.llm.chat({ messages: user('hi') });
+    assert.deepEqual(log(), [32768]);
+    assert.equal(r.llm.contextLength, 98304, 'the history is still cut to what it can grow to');
+    await r.llm.chat({ messages: big(40000) });
+    assert.deepEqual(log(), [65536]);
+    await r.llm.chat({ messages: user('short again, same chat') });
+    assert.deepEqual(log(), [], 'no reload back inside a chat');
+    await r.llm.chat({ messages: big(80000) });
+    assert.deepEqual(log(), [98304]);
+    await r.llm.chat({ messages: user('a new chat'), fresh: true });
+    assert.deepEqual(log(), [32768]);
+    await r.llm.listModels();
+    assert.equal(r.llm.contextLength, 98304);
+    // a size picked in the menu stays
+    await r.llm.selectModel('ternary-bonsai-2.5-27b', { context: 65536 });
+    log();
+    await r.llm.chat({ messages: user('hi'), fresh: true });
+    assert.deepEqual([log(), r.llm.contextLength], [[], 65536]);
   } finally { await r.close(); }
 });

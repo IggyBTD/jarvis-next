@@ -19,7 +19,7 @@ export function createOutbox(key) {
     async settle({ load, arrived, lost }) {
       for (const m of read().filter((x) => !waiting.has(x.id))) {
         let messages;
-        try { messages = await load(m.convId); } catch { return; } // the next connection asks again
+        try { messages = await load(m.convId); } catch (e) { if (String(e?.message).includes('423')) continue; return; } // a locked chat, or no answer: the next connection asks again
         if (!take(m.id)) continue; // settled meanwhile
         if (messages?.some((x) => x.id === m.id)) arrived(m.id); else lost(m, !!messages?.length);
       }
