@@ -45,6 +45,7 @@ export function createScheduler({ schedules, dataDir, run, now = Date.now, tickM
         const due = atMin(job.at);
         if (s.date === date) { if (s.nextTry && t >= s.nextTry) { s.nextTry = null; runJob(name, false); } continue; }
         if (minutes < due) continue;
+        s.attempts = 0; s.nextTry = null; // a new day has its own retries, however yesterday ended
         s.date = date; // mark the day first: even a run that is skipped as too old is not retried all day
         save();
         const late = minutes - due;
