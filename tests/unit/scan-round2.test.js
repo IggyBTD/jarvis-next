@@ -254,3 +254,13 @@ test('files tab: a project that is the top of a drive opens its own folders', ()
   assert.equal(files.read(top, path.join(rel, 'note.txt')).text, 'hello');
   assert.throws(() => files.read(dir, path.join('..', path.basename(dir), 'note.txt')), /not a path/);
 }));
+
+test('chat lock: an unlocked window in use stays unlocked however many others come and go', () => inDir(async (dir) => {
+  const { createChatLock } = await import('../../server/core/chat-lock.js');
+  const lock = createChatLock({ dataDir: dir, scryptN: 1024 });
+  lock.setByOwner('4711');
+  const key = 'a'.repeat(32);
+  assert.equal(lock.unlock(lock.who(null, key), '4711').ok, true);
+  for (let i = 0; i < 600; i++) { lock.who(null, `w${i}`); lock.who(null, key); }
+  assert.equal(lock.locked(lock.who(null, key)), false);
+}));
