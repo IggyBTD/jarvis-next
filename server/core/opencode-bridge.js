@@ -3,7 +3,7 @@
 // gate request with the exact command and the bound target. The answer goes back as "once" or "reject" and nothing else: never
 // "always", and OpenCode's direct shell route is never called (the agent client does not even allow the path). Pending permissions
 // do not survive an OpenCode restart, so a restart voids every in-flight approval and fails the running task.
-import { parsePermission, replyRequest, discoverRoutes } from '../../shared/opencode-routes.js';
+import { parsePermission, discoverRoutes } from '../../shared/opencode-routes.js';
 import { classifyCommand, createPolicy, modeAnswer, pathsOutside, pathsProtected, resolveRequestPath } from './policy.js';
 import { resolveLexical, pathsOf, within, systemFolders } from '../../shared/command-scope.js';
 import { clip } from '../../shared/util.js';
@@ -56,7 +56,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     if (!paths.length) return { outside: false, own: false, arm: false };
     if (list.length > 200) return no;
     let r;
-    try { r = await router.capabilities(machine).call('resolve_paths', { paths: list }, { timeoutMs: 5000 }); } catch { return no; }
+    try { r = await router.bridge.resolvePaths(machine, list); } catch { return no; }
     const got = r?.ok && Array.isArray(r.data?.paths) && r.data.paths.length === list.length && typeof r.data.workspace === 'string' ? r.data.paths : null;
     if (!got) return no;
     const real = got.slice(0, paths.length);
@@ -81,16 +81,22 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     return { own, armed: own || real.arm || arming(paths, sc), tier: own || unresolved || real.unchecked ? 'T3' : 'T2', wide };
   }
 
-  async function respond(machine, p, answer) {
+  // router.bridge.reply writes the answer to the audit log before it goes out, and signs it (the agent takes answers from this server only)
+  async function respond(machine, p, answer, taskId) {
     const s = get(machine);
     try {
-      const req = replyRequest(s.routes ?? discoverRoutes(null), p, answer);
       (s.replied ??= new Set()).add(p.id); // only answers in this set are ours; any other answer OpenCode reports trips the alarm (onEvent)
       if (s.replied.size > 500) s.replied.delete(s.replied.values().next().value);
-      const r = await router.capabilities(machine).opencode(req.method, req.path, req.body);
-      if (r.status >= 300) log(`OpenCode refused the permission reply (${r.status})`);
+      const r = await router.bridge.reply(machine, { routes: s.routes ?? discoverRoutes(null), permission: p, answer, taskId });
+      if (r.status >= 300) log(`the permission reply was refused (${r.status}): ${clip(r.json?.error ?? '', 300)}`);
+      // the agent does not take this server's answers (no key there, another key, a wrong clock): OpenCode would wait until the timeout, so
+      // the task ends now and says what to do
+      if (r.status === 403) tasks?.failRunning(machine, `the approval did not reach the coding agent: ${clip(r.json?.error ?? 'refused', 300)}`);
       return r.status < 300;
-    } catch (e) { log(`permission reply failed: ${e.message}`); return false; }
+    } catch (e) {
+      log(`permission reply failed: ${e.message}`);
+      return e.name === 'NotRecorded' && answer === 'once' ? respond(machine, p, 'reject', taskId) : false;
+    }
   }
 
   async function handle(machine, props) {
@@ -150,7 +156,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
       const once = verdict.mode === 'auto';
       // nothing is answered 'once' unless it is on record first (F1-5): a failed audit write turns the answer into a reject
       const recorded = await audit.append({ ...base, action, args, tier, decision: once ? 'auto' : 'deny', outcome: once ? 'approved' : 'rejected', reason: cls?.class === 'allow' && once ? `${verdict.reason}, ${cls.reason}` : verdict.reason }).then(() => true, () => false);
-      await respond(machine, p, once && recorded ? 'once' : 'reject');
+      await respond(machine, p, once && recorded ? 'once' : 'reject', task?.id);
       return;
     }
     const ctl = new AbortController();
@@ -159,7 +165,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     const voided = ctl.signal.aborted;
     s.inflight.delete(p.id);
     if (voided) return; // OpenCode restarted: the id is stale, and a reply to a stale id would do nothing anyway
-    await respond(machine, p, answer.approved ? 'once' : 'reject');
+    await respond(machine, p, answer.approved ? 'once' : 'reject', task?.id);
   }
 
   function tripwire(machine, id, reply) {
@@ -179,16 +185,15 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
   }
 
   async function onConnected(machine) {
-    const caps = router.capabilities(machine);
     router.info?.(machine).then((i) => {
       if (typeof i?.home === 'string' && i.home) homes.set(machine, i.home);
       if (Array.isArray(i?.jarvis_dirs)) reported.set(machine, i.jarvis_dirs.filter((d) => typeof d === 'string' && d));
     }).catch(() => {});
     try {
-      const doc = await caps.opencode('GET', '/doc');
+      const doc = await router.bridge.doc(machine);
       if (doc.status === 200 && doc.json) get(machine).routes = discoverRoutes(doc.json);
       if (get(machine).routes?.permissionList) {
-        const list = await caps.opencode('GET', '/permission');
+        const list = await router.bridge.pending(machine);
         for (const props of Array.isArray(list.json) ? list.json : []) handle(machine, props).catch((e) => log(`permission failed: ${e.message}`));
       }
     } catch { /* OpenCode is not running on that machine; events will say when it is */ }
@@ -221,7 +226,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
   return {
     start() {
       for (const machine of Object.keys(machines)) {
-        router.capabilities(machine).events((ev) => onEvent(machine, ev), {
+        router.bridge.events(machine, (ev) => onEvent(machine, ev), {
           signal: stop.signal,
           onState: ({ connected }) => { if (connected) onConnected(machine); else { voidInFlight(machine, 'lost the connection to the agent'); } },
         }).catch(() => {});

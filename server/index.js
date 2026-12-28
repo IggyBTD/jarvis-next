@@ -1,7 +1,6 @@
 // The JARVIS server (runs on the PC): composes the model path, the chokepoint (router, policy, gate, audit), the chat loop, the
 // coding-agent and browser tools, telemetry, the scheduler and digest, voice, and the HTTP/WebSocket API. Start: npm run server
 import http from 'node:http';
-import crypto from 'node:crypto';
 import os from 'node:os';
 import { cleanLatex } from '../shared/latex.js';
 import { buildMacBundle } from '../scripts/make-mac-bundle.js';
@@ -30,6 +29,7 @@ import { createOpencodeBridge } from './core/opencode-bridge.js';
 import { createPermissionMode } from './core/permission-mode.js';
 import { createCodeBackend } from './core/code-backend.js';
 import { registerBrowserTools } from './core/browser-tools.js';
+import { createBrowserView } from './core/browser-view.js';
 import { registerGoogleTools } from './core/google-tools.js';
 import { createReminders, registerTimeTools } from './core/reminders.js';
 import { createMind } from './memory/index.js';
@@ -63,6 +63,7 @@ import { createProjectFiles } from './core/project-files.js';
 import { createProjectFolder } from './core/project-folder.js';
 import { resolveBind, guardHost } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
+import { ensureServerKey } from '../shared/server-proof.js';
 
 // The git branch of a folder on this PC, read from .git/HEAD (the server never starts programs). Null when it is not a repository.
 function gitInfo(folder) {
@@ -80,6 +81,10 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   let tokens = loadTokens(cfg);
   const reload = () => { tokens = loadTokens(cfg); return tokens; };
 
+  // the server's signing key (F4-1): only what it signs may start coding work, answer a permission or open a terminal on a machine
+  const serverKey = ensureServerKey(cfg.dataDir);
+  if (serverKey.made) log('created the server key: the Mac takes it with its next update (on the Mac: node scripts/update.js)');
+
   const bus = createBus();
   // the audit key and mark (data/tokens): every line is an HMAC and the log's length is recorded outside data/audit (F1-5)
   const auditKey = auditKeyFor(cfg.dataDir, { create: true });
@@ -89,7 +94,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const gate = createGate({ audit, bus, clientCount, dataDir: cfg.dataDir, timeoutMs: cfg.policy.approvalTimeoutMs, expiryMs: cfg.policy.pendingExpiryMs, key: auditKey.key });
   const modes = createPermissionMode({ dataDir: cfg.dataDir, bus }); // the mode under the message box; the policy reads it for the model's own tool calls too
   const policy = createPolicy(cfg.policy, { getMode: () => modes.get() });
-  const router = createToolRouter({ cfg, policy, gate, audit, tokens: (id) => tokens.machines[id]?.[0] ?? '' });
+  const router = createToolRouter({ cfg, policy, gate, audit, tokens: (id) => tokens.machines[id]?.[0] ?? '', sign: serverKey.sign });
   const targetState = createTargetState({ dataDir: cfg.dataDir, machines: ids, bus });
   const conversations = createConversations({ dir: dataPath(cfg, 'conversations'), onChange: (id) => bus.publish('conversations.changed', { id }) });
   const projects = createProjects({ dir: cfg.dataDir, onChange: () => bus.publish('projects.changed') });
@@ -115,7 +120,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
 
   // The head of the audit chain, sent to the Mac (system action audit_anchor; an old Mac agent without it is skipped). A PC-side rewrite
   // of the whole log cannot match anchors kept on another machine.
-  const anchorOffBox = async () => { const h = audit.head(); if (h.count) await router.capabilities('mac').call('audit_anchor', { count: h.count, hash: h.hash }).catch(() => null); };
+  const anchorOffBox = () => router.anchors.store('mac').catch(() => null);
   setTimeout(() => { anchorOffBox().catch(() => {}); }, 60_000).unref?.();
 
   const reminders = createReminders({ dataDir: cfg.dataDir, bus, clientCount, timezone: cfg.schedules.timezone });
@@ -125,7 +130,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     if (name === 'audit-verify') {
       // the chain itself, then the anchors kept on the Mac (a rewrite of the whole log cannot match them), then a new anchor there
       const v = audit.verify();
-      const anchors = await router.capabilities('mac').call('audit_anchors', {}).catch(() => null);
+      const anchors = await router.anchors.read('mac').catch(() => null);
       const errors = [...v.errors, ...(anchors?.ok ? audit.checkAnchors(anchors.data?.anchors) : [])];
       if (errors.length) { bus.publish('digest.error', { reason: `audit log check failed: ${errors[0]}` }); throw new Error(errors[0]); }
       await anchorOffBox();
@@ -160,37 +165,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const health = createHealth({ llm, queue, router, machines, contextLength: cfg.models.contextLength });
   const server = http.createServer();
   wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, chatLock, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
-  // The Intel page's browser view: the person's own page in the guarded browser of the active target (its own context, apart from the model's, F4-3). Reaches the
-  // agent only through router.capabilities (allowlisted routes). Everything but looking is audited; typed text is never logged.
-  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', stop: 'view_stop', window: 'view_window', lent: 'view_lent', input: 'view_input' };
-  const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy', 'window', 'lent']); // the mouse and the keys: what the person types is not written down
-  const browserView = {
-    // the live picture of the active computer's browser (sidecars/browser-guard/view.js), for as long as the signal lasts
-    async stream(signal) { const r = await router.capabilities(targetState.get()).browserStream({ signal }); if (r.status !== 200) throw Object.assign(new Error(r.status === 503 ? 'The browser is not running on this computer.' : 'The helper on this computer is older than this app. Restart it.'), { status: 409 }); return r.body; },
-    // the site JARVIS's own tab is on, with the site's icon unless the asker has it (have: a host); for the app only, the model never gets it
-    async site(have) { const r = await router.capabilities(targetState.get()).browser('GET', '/view_site').catch(() => null); const s = r?.status === 200 ? r.json : null; return { host: s?.host ?? null, icon: s?.host && s.host !== have ? s.icon ?? null : null, loading: !!s?.loading }; },
-    async shot(ifNoneMatch) {
-      const target = targetState.get();
-      const caps = router.capabilities(target);
-      const st = await caps.browser('GET', '/view_state').catch(() => null);
-      if (!st?.json?.running) return null;
-      const r = await caps.browser('GET', '/view_screenshot');
-      if (!r.json?.jpeg) return null;
-      const jpeg = Buffer.from(r.json.jpeg, 'base64');
-      const etag = `"${target}-${crypto.createHash('sha1').update(jpeg).digest('hex')}"`;
-      return ifNoneMatch === etag ? { unchanged: true, etag } : { jpeg, etag, url: st.json.url, target };
-    },
-    async act(body) {
-      const route = Object.hasOwn(VIEW, body?.type) ? VIEW[body.type] : null;
-      if (!route) return { status: 'refused', reason: 'unknown action' };
-      const target = targetState.get();
-      const { type, ...args } = body;
-      const noted = type === 'type' ? { characters: String(args.text ?? '').length } : type === 'upload' ? { files: (args.files ?? []).map((f) => String(f?.name ?? '').slice(0, 100)) } : type === 'dialog' ? { accept: args.accept === true } : args;
-      if (!QUIET_VIEW.has(type)) audit.append({ component: 'browser-view', source: 'user', target, action: `view_${type}`, args: noted, tier: 'T1', decision: 'auto', outcome: 'sent' }).catch(() => {});
-      const r = await router.capabilities(target).browser('POST', `/${route}`, args).catch((e) => ({ json: { status: 'error', reason: e.message } }));
-      return r.json ?? { status: 'error', reason: 'the browser did not answer' };
-    },
-  };
+  const browserView = createBrowserView({ view: router.view, target: () => targetState.get() });
   // The LaTeX pad (Ctrl+L) asks here when what was typed is words, not symbols: one short model call, bare LaTeX back.
   const latex = async (text) => {
     if (!text.trim()) return { latex: '' };
@@ -201,21 +176,19 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const bundle = async () => {
     if (bundleCache.zip && Date.now() - bundleCache.at < 60_000) return bundleCache.zip;
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-bundle-'));
-    try { const b = await buildMacBundle({ root: cfg.root, outDir: out }); bundleCache = { at: Date.now(), zip: fs.readFileSync(b.zip) }; } finally { fs.rmSync(out, { recursive: true, force: true }); }
+    try { const b = await buildMacBundle({ root: cfg.root, outDir: out, serverKey: serverKey.publicPem }); bundleCache = { at: Date.now(), zip: fs.readFileSync(b.zip) }; } finally { fs.rmSync(out, { recursive: true, force: true }); }
     return bundleCache.zip;
   };
   // the panel's Changes tab asks the computer's agent (it runs git), the Files tab reads the PC's folder here
   const projectFiles = createProjectFiles({ dataDir: cfg.dataDir });
-  const fromAgent = async (name, args) => { const r = await router.capabilities(targetState.get()).call(name, args); if (!r.ok) throw Object.assign(new Error(/unknown action/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 }); return r.data; };
+  const fromAgent = async (asked) => { const r = await asked; if (!r.ok) throw Object.assign(new Error(/unknown action/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 }); return r.data; };
   const onPc = async () => { if (targetState.get() !== 'pc') throw Object.assign(new Error('The files of the Mac cannot be shown from here yet. Switch to the PC.'), { status: 409 }); return pcProject(); };
   // the Files tab's other roots: only a folder the person added to this project, named exactly as it is stored
   const rootOf = (main, root) => { if (!root) return main; if (folders.extras(main).includes(root)) return root; throw Object.assign(new Error('that folder is not part of this project'), { status: 404 }); };
-  const projectView = { changes: () => fromAgent('project_changes', {}), diff: (file) => fromAgent('project_diff', { file }), list: async (p, root) => { const main = await onPc(); const r = projectFiles.list(rootOf(main, root), p); return p || root ? r : { ...r, also: folders.extras(main) }; }, file: async (p, root) => projectFiles.read(rootOf(await onPc(), root), p) };
+  const projectView = { changes: () => fromAgent(router.project.changes(targetState.get())), diff: (file) => fromAgent(router.project.diff(targetState.get(), file)), list: async (p, root) => { const main = await onPc(); const r = projectFiles.list(rootOf(main, root), p); return p || root ? r : { ...r, also: folders.extras(main) }; }, file: async (p, root) => projectFiles.read(rootOf(await onPc(), root), p) };
   // Show in Explorer or Finder, the person's own press: the computer's agent finds its project folder itself (no path goes to it)
   const reveal = async () => {
-    const target = targetState.get();
-    const r = await router.capabilities(target).call('project_reveal', {}).catch((e) => ({ ok: false, error: e.message }));
-    audit.append({ component: 'project', source: 'user', target, action: 'project_reveal', args: {}, tier: 'T1', decision: 'auto', outcome: r.ok ? 'ok' : 'error' }).catch(() => {});
+    const r = await router.project.reveal(targetState.get());
     if (!r.ok) throw Object.assign(new Error(/unknown action|unsupported/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 });
     return {};
   };

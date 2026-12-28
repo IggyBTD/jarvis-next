@@ -5,6 +5,7 @@
 import { SseParser } from './llm-client.js';
 import { sleep } from '../../shared/util.js';
 import { checkPath, checkProxy, isReplyRoute, replyBodyOk } from '../../shared/proxy-routes.js';
+import { PROOF_HEADER, needsProof } from '../../shared/server-proof.js';
 
 export class AgentUnreachable extends Error {
   constructor(machine, label, cause) { super(`${label} is not reachable (${cause}). Nothing was run, and no other computer was tried.`); this.name = 'AgentUnreachable'; this.machine = machine; }
@@ -23,7 +24,8 @@ const toSidecar = (sidecar, method, sub, body) => {
   return `/${sidecar}${p}`;
 };
 
-export function createAgentClient({ machines, tokens, fetchImpl = fetch, sleepFn = sleep }) {
+// sign: the server's signature for what makes something run on a machine (shared/server-proof.js); without it the agent refuses those
+export function createAgentClient({ machines, tokens, sign = null, fetchImpl = fetch, sleepFn = sleep }) {
   const base = (id) => {
     const m = machines[id];
     if (!m) throw new Error(`unknown machine ${id}`);
@@ -34,17 +36,19 @@ export function createAgentClient({ machines, tokens, fetchImpl = fetch, sleepFn
   async function req(id, method, path, { body, signal, timeoutMs = 30_000, raw = false } = {}) {
     const ctl = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)]);
     let res;
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    const proof = sign && needsProof(method, path) ? { [PROOF_HEADER]: sign(id, method, path, text) } : {};
     try {
-      res = await fetchImpl(`${base(id)}${path}`, { method, headers: headers(id, body !== undefined ? { 'content-type': 'application/json' } : {}), body: body === undefined ? undefined : JSON.stringify(body), signal: ctl });
+      res = await fetchImpl(`${base(id)}${path}`, { method, headers: headers(id, { ...(text !== undefined ? { 'content-type': 'application/json' } : {}), ...proof }), body: text, signal: ctl });
     } catch (e) {
       if (signal?.aborted) throw e;
       throw new AgentUnreachable(id, machines[id].label, e.cause?.code ?? e.name ?? e.message);
     }
     if (raw) return res;
-    const text = await res.text();
+    const answer = await res.text();
     let json = null;
-    try { json = JSON.parse(text); } catch { /* not json */ }
-    return { status: res.status, json, text };
+    try { json = JSON.parse(answer); } catch { /* not json */ }
+    return { status: res.status, json, text: answer };
   }
 
   return {

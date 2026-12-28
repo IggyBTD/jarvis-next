@@ -4,7 +4,8 @@
 //   node scripts/make-mac-bundle.js [--out dist-mac]
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from '../server/core/config.js';
+import { ROOT, loadConfig } from '../server/core/config.js';
+import { PUBLIC_KEY_NAME, publicKeyPath } from '../shared/server-proof.js';
 import { isMain } from '../shared/util.js';
 import zlib from 'node:zlib';
 
@@ -67,7 +68,7 @@ exec node scripts/open-mac.js
 `,
 };
 
-export async function buildMacBundle({ root = ROOT, outDir = path.join(root, 'dist-mac'), withTokens = false } = {}) {
+export async function buildMacBundle({ root = ROOT, outDir = path.join(root, 'dist-mac'), withTokens = false, serverKey = null } = {}) { // serverKey: the server's public key (shared/server-proof.js), no secret
   const inDirs = WHOLE_DIRS.filter((d) => d !== 'config/server').flatMap((d) => walk(path.join(root, d)).filter((f) => /.js$/.test(f)).map((f) => path.relative(root, f)));
   const files = new Set(closure(root, [...ENTRIES, ...inDirs]));
   for (const dir of WHOLE_DIRS) for (const f of walk(path.join(root, dir))) files.add(path.relative(root, f).split(path.sep).join('/'));
@@ -79,6 +80,7 @@ export async function buildMacBundle({ root = ROOT, outDir = path.join(root, 'di
   const icns = path.join(root, 'src-tauri', 'icons', 'icon.icns'); // the mesh logo (scripts/make-icon.js)
   if (fs.existsSync(icns)) { const dest = 'JARVIS.app/Contents/Resources/AppIcon.icns'; fs.mkdirSync(path.dirname(path.join(stage, dest)), { recursive: true }); fs.copyFileSync(icns, path.join(stage, dest)); extra.push(dest); }
   for (const [rel, text] of Object.entries(APP)) { fs.mkdirSync(path.dirname(path.join(stage, rel)), { recursive: true }); fs.writeFileSync(path.join(stage, rel), text); }
+  if (serverKey) { fs.mkdirSync(path.dirname(path.join(stage, PUBLIC_KEY_NAME)), { recursive: true }); fs.writeFileSync(path.join(stage, PUBLIC_KEY_NAME), serverKey); extra.push(PUBLIC_KEY_NAME); }
   // Machine tokens are opt-in: the zip then holds secrets, so move it by AirDrop or USB only, and delete it afterwards. The UI token is
   // never in it: the Mac's browser and open-mac.js are paired with a code (node scripts/client-link.js browser).
   if (withTokens) for (const rel of ['data/tokens/mac.token', 'data/tokens/wake.token', 'data/wake.json']) if (fs.existsSync(path.join(root, rel))) { fs.mkdirSync(path.dirname(path.join(stage, rel)), { recursive: true }); fs.copyFileSync(path.join(root, rel), path.join(stage, rel)); extra.push(rel); }
@@ -94,7 +96,9 @@ export async function buildMacBundle({ root = ROOT, outDir = path.join(root, 'di
 
 if (isMain(import.meta.url)) {
   const i = process.argv.indexOf('--out');
-  const r = await buildMacBundle({ ...(i === -1 ? {} : { outDir: path.resolve(process.argv[i + 1]) }), withTokens: process.argv.includes('--with-tokens') });
+  let serverKey = null;
+  try { serverKey = fs.readFileSync(publicKeyPath(loadConfig({ only: ['machines.json'] }).dataDir), 'utf8'); } catch { console.log('No server key yet, so the Mac will refuse coding work and terminals: run npm run gen-tokens, then this again (or node scripts/update.js on the Mac later).'); }
+  const r = await buildMacBundle({ serverKey, ...(i === -1 ? {} : { outDir: path.resolve(process.argv[i + 1]) }), withTokens: process.argv.includes('--with-tokens') });
   console.log(`${r.files.length} files, ${(r.bytes / 1024).toFixed(0)} KB: ${r.zip}`);
   if (process.argv.includes('--with-tokens')) console.log('WARNING: this zip holds the Mac machine token. Move it by AirDrop or USB only and delete it on both computers as soon as it is unpacked.');
 }

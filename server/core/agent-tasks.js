@@ -1,7 +1,7 @@
 // Coding-agent tasks: one OpenCode task per computer at a time (others wait their turn). A task records a snapshot of the
 // workspace repository first (a ref, no file touched), runs in an OpenCode session on the bound target, times out, can be
 // aborted, and ends with a summary and the list of changed files. If OpenCode restarts, the task fails cleanly.
-// Reaches the agents only through router.capabilities() (allowlisted proxy routes plus system actions).
+// Reaches the agents only through router.tasks (one narrow, audited call per step, tool-router.js).
 import path from 'node:path';
 import { readJson, writeJsonAtomic, newId, clip, wrapUntrusted } from '../../shared/util.js';
 import { describeAgentTool, clipText } from '../../shared/steps.js';
@@ -29,8 +29,8 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
   const byId = (id) => tasks.find((t) => t.id === id);
   save();
 
-  async function routesFor(caps) {
-    const doc = await caps.opencode('GET', '/doc');
+  async function routesFor(target) {
+    const doc = await router.tasks.doc(target);
     if (doc.status !== 200) throw new Error(`OpenCode is not available (${doc.json?.error ?? doc.status})`);
     return discoverRoutes(doc.json ?? JSON.parse(doc.text));
   }
@@ -47,15 +47,16 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     if (running.get(t.target) === t.id) running.delete(t.target);
     if (t.snapshot) {
       try {
-        const r = await router.capabilities(t.target).call('git_changes', { path: t.workspace ?? '.', name: t.id });
+        const r = await router.tasks.changes(t.target, { path: t.workspace ?? '.', taskId: t.id });
         if (r.ok) t.files = r.data.files;
       } catch { /* the list is a courtesy */ }
     }
+    // on record before anyone is told it ended; a failed write does not keep a finished task running
+    await audit.append({ component: 'agent-tasks', target: t.target, source: 'agent', action: 'agent_task', args: { taskId: t.id, state }, tier: 'T1', decision: 'auto', outcome: state, reason: error ?? undefined, taskId: t.id }).catch(() => {});
     t.state = state;
     finishing.delete(t.id);
     save();
     publish(t);
-    audit.append({ component: 'agent-tasks', target: t.target, source: 'agent', action: 'agent_task', args: { taskId: t.id, state }, tier: 'T1', decision: 'auto', outcome: state, reason: error ?? undefined, taskId: t.id }).catch(() => {});
     const conv = t.convId ? conversations?.get(t.convId) : null;
     // what the coding agent reports is someone else's text (the repository, the tools it ran): the chat is tainted from here on
     if (conv) conv.taint = markTainted(stateOf(conv), 'agent task note', t.endedAt);
@@ -88,52 +89,50 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     t.startedAt = now().toISOString();
     save();
     publish(t);
-    const caps = router.capabilities(t.target);
     try {
-      if (t.engine === 'claude') return await runClaude(t, caps);
-      const routes = await routesFor(caps);
-      const snap = await caps.call('git_snapshot', { path: t.workspace ?? '.', name: t.id }).catch(() => null);
+      if (t.engine === 'claude') return await runClaude(t);
+      const routes = await routesFor(t.target);
+      const snap = await router.tasks.snapshot(t.target, { path: t.workspace ?? '.', taskId: t.id }).catch(() => null);
       t.snapshot = !!(snap?.ok && snap.data?.snapshot);
-      const made = await caps.opencode('POST', '/session', { title: clip(t.prompt, 60) });
+      const made = await router.tasks.createSession(t.target, { title: clip(t.prompt, 60), taskId: t.id });
       if (made.status !== 200 || !made.json?.id) throw new Error(`could not create a session (${made.json?.error ?? made.status})`);
       t.sessionID = made.json.id;
       save();
       timers.set(t.id, setTimer(() => { abort(t.id, 'timeout').catch(() => {}); }, taskTimeoutMs));
       timers.get(t.id)?.unref?.();
       const text = `${modes?.get?.() === 'plan' ? `${PLAN_NOTE}\n\n` : ''}${t.workspace ? `Work in the subfolder "${t.workspace}" of the workspace.\n\n` : ''}${t.prompt}`;
-      const body = { parts: [{ type: 'text', text }] };
       if (routes.promptAsync) {
-        const r = await caps.opencode('POST', `/session/${t.sessionID}/prompt_async`, body);
+        const r = await router.tasks.prompt(t.target, { sessionID: t.sessionID, text, taskId: t.id });
         if (r.status >= 300) throw new Error(`OpenCode refused the prompt (${r.status})`);
       } else {
-        caps.opencode('POST', `/session/${t.sessionID}/message`, body, { timeoutMs: taskTimeoutMs }).then((r) => { if (r.status >= 300) finish(t, 'failed', { error: `OpenCode refused the prompt (${r.status})` }); }).catch((e) => finish(t, 'failed', { error: e.message }));
+        router.tasks.prompt(t.target, { sessionID: t.sessionID, text, taskId: t.id, wait: true, timeoutMs: taskTimeoutMs }).then((r) => { if (r.status >= 300) finish(t, 'failed', { error: `OpenCode refused the prompt (${r.status})` }); }).catch((e) => finish(t, 'failed', { error: e.message }));
       }
     } catch (e) { await finish(t, 'failed', { error: e.message }); }
   }
 
   // The Claude Code backend: the agent starts the official program for this run and reports through events (claude.text, claude.done).
-  async function runClaude(t, caps) {
-    const snap = await caps.call('git_snapshot', { path: t.workspace ?? '.', name: t.id }).catch(() => null);
+  async function runClaude(t) {
+    const snap = await router.tasks.snapshot(t.target, { path: t.workspace ?? '.', taskId: t.id }).catch(() => null);
     t.snapshot = !!(snap?.ok && snap.data?.snapshot);
     t.sessionID = `claude-${t.id}`;
     save();
     timers.set(t.id, setTimer(() => { abort(t.id, 'timeout').catch(() => {}); }, taskTimeoutMs));
     timers.get(t.id)?.unref?.();
-    const r = await caps.claude('POST', '/run', { runId: t.id, prompt: t.prompt, mode: modes?.get?.() ?? 'auto', ...(t.workspace ? { folder: t.workspace } : {}) });
+    const r = await router.tasks.runClaude(t.target, { taskId: t.id, prompt: t.prompt, mode: modes?.get?.() ?? 'auto', folder: t.workspace ?? undefined });
     if (r.status !== 200) throw new Error(`Claude Code did not start (${r.json?.error ?? r.status})`);
   }
 
   function next(target) {
     if (running.has(target)) return;
-    const waiting = tasks.find((t) => t.target === target && t.state === 'queued');
+    const waiting = tasks.find((t) => t.target === target && t.state === 'queued' && !finishing.has(t.id));
     if (waiting) run(waiting);
   }
 
   async function abort(id, why = 'aborted') {
     const t = byId(id);
     if (!t || !ACTIVE.has(t.state)) return false;
-    if (t.state === 'running' && t.engine === 'claude') await router.capabilities(t.target).claude('POST', '/abort', { runId: t.id }).catch(() => {});
-    else if (t.state === 'running' && t.sessionID) await router.capabilities(t.target).opencode('POST', `/session/${t.sessionID}/abort`, {}).catch(() => {});
+    if (t.state === 'running' && t.engine === 'claude') await router.tasks.abortClaude(t.target, { taskId: t.id }).catch(() => {});
+    else if (t.state === 'running' && t.sessionID) await router.tasks.abortSession(t.target, { sessionID: t.sessionID, taskId: t.id }).catch(() => {});
     await finish(t, why === 'timeout' ? 'timeout' : 'aborted', { error: why === 'timeout' ? `stopped after ${Math.round(taskTimeoutMs / 60000)} minutes` : null });
     return true;
   }

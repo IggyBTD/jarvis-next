@@ -4,31 +4,10 @@ import { makeRig, settle } from '../rig.js';
 import { request } from '../helpers.js';
 import { createHttpHandler } from '../../server/api/http.js';
 import http from 'node:http';
-import crypto from 'node:crypto';
+import { createBrowserView } from '../../server/core/browser-view.js';
 
-// The view wiring lives in server/index.js; here the same object is built over the rig's router to test the routes and the audit.
-function viewFor(r) {
-  const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'close' };
-  return {
-    async shot(ifNoneMatch) {
-      const target = r.target.get();
-      const caps = r.router.capabilities(target);
-      const st = await caps.browser('GET', '/state').catch(() => null);
-      if (!st?.json?.running) return null;
-      const s = await caps.browser('GET', '/screenshot');
-      const jpeg = Buffer.from(s.json.jpeg, 'base64');
-      const etag = `"${target}-${crypto.createHash('sha1').update(jpeg).digest('hex')}"`;
-      return ifNoneMatch === etag ? { unchanged: true, etag } : { jpeg, etag, url: st.json.url, target };
-    },
-    async act(body) {
-      const route = Object.hasOwn(VIEW, body?.type) ? VIEW[body.type] : null;
-      if (!route) return { status: 'refused', reason: 'unknown action' };
-      const { type, ...args } = body;
-      await r.audit.append({ component: 'browser-view', source: 'user', target: r.target.get(), action: `view_${type}`, args: type === 'type' ? { characters: String(args.text ?? '').length } : args, tier: 'T1', decision: 'auto', outcome: 'sent' });
-      return (await r.router.capabilities(r.target.get()).browser('POST', `/${route}`, args)).json;
-    },
-  };
-}
+// The server's own object (server/core/browser-view.js) over the rig's router: tests the routes and the audit.
+const viewFor = (r) => createBrowserView({ view: r.router.view, target: () => r.target.get() });
 
 test('browser view routes: picture with etag, 304 when unchanged, 204 when closed, actions mapped, typed text never logged, follows the target', async () => {
   const r = await makeRig();
@@ -36,8 +15,8 @@ test('browser view routes: picture with etag, 304 when unchanged, 204 when close
     let running = true;
     const jpeg = Buffer.from('fake-jpeg-bytes').toString('base64');
     for (const m of [r.pc, r.mac]) {
-      m.route('GET browser/state', () => ({ status: 200, json: { running, url: `https://${m === r.pc ? 'pc' : 'mac'}.example/` } }));
-      m.route('GET browser/screenshot', () => ({ status: 200, json: { status: 'ok', jpeg: m === r.pc ? jpeg : Buffer.from('mac-picture').toString('base64') } }));
+      m.route('GET browser/view_state', () => ({ status: 200, json: { running, url: `https://${m === r.pc ? 'pc' : 'mac'}.example/` } }));
+      m.route('GET browser/view_screenshot', () => ({ status: 200, json: { status: 'ok', jpeg: m === r.pc ? jpeg : Buffer.from('mac-picture').toString('base64') } }));
       m.route('POST browser/view_click', (b) => ({ status: 200, json: { status: 'ok', got: b } }));
       m.route('POST browser/view_type', () => ({ status: 200, json: { status: 'ok' } }));
     }
@@ -68,7 +47,7 @@ test('browser view routes: picture with etag, 304 when unchanged, 204 when close
       r.target.set('mac', { by: 'ui' });
       const b = await request(`${url}/api/browser/shot`, { headers: ui });
       assert.equal(b.text, 'mac-picture');
-      assert.equal(r.mac.proxied.filter((p) => p.path === '/screenshot').length, 1);
+      assert.equal(r.mac.proxied.filter((p) => p.path === '/view_screenshot').length, 1);
       running = false;
       assert.equal((await request(`${url}/api/browser/shot`, { headers: ui })).status, 204);
     } finally { server.closeAllConnections?.(); server.close(); }

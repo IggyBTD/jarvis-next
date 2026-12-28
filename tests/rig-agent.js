@@ -9,6 +9,7 @@ import { createRegistry } from '../agent/registry/mod.js';
 import { createAgent } from '../agent/index.js';
 import { createOpencodeManager } from '../agent/sidecars/opencode-manager.js';
 import { generateTokens, loadTokens } from '../server/core/auth.js';
+import { ensureServerKey } from '../shared/server-proof.js';
 import { createAuditLog } from '../server/core/audit-log.js';
 import { createPolicy } from '../server/core/policy.js';
 import { createGate } from '../server/core/gate.js';
@@ -32,19 +33,20 @@ export function stubSpawn() {
   return fn;
 }
 
-export async function makeAgentStack({ edit = () => {}, taskTimeoutMs, variant = 'new', clients = 1, mode = 'manual' } = {}) {
+export async function makeAgentStack({ edit = () => {}, taskTimeoutMs, variant = 'new', clients = 1, mode = 'manual', os = null } = {}) { // os: 'darwin' runs the whole path on a Linux machine too (the actions exist for win32 and darwin only)
   const root = tmpDir('stack');
   const fake = await createFakeOpencode({ variant });
   const t = testConfig((f) => {
     f['files.json'].roots = { win32: [root], darwin: [root] };
     f['machines.json'].machines.pc.workspaceDir = path.join(root, 'ws');
+    if (os) f['machines.json'].machines.pc.os = os;
     if (taskTimeoutMs) f['policy.json'].opencode.taskTimeoutMs = taskTimeoutMs;
     edit(f);
   });
   const { cfg } = t;
   generateTokens(cfg);
   const tokens = loadTokens(cfg);
-  const registry = createRegistry({ cfg, machineId: 'pc' });
+  const registry = createRegistry({ cfg, machineId: 'pc', ...(os ? { os } : {}) });
   const wsDir = registry.ensureWorkspace();
   const spawnFn = stubSpawn();
   const manager = createOpencodeManager({ workspaceDir: wsDir, serverUrl: 'http://127.0.0.1:7410', modelToken: 'm'.repeat(64), version: '1.19.1', command: process.execPath, spawnFn, port: fake.port, runProgram: async () => ({ code: 0, stdout: '1.19.1', stderr: '' }), backoff: { min: 20, max: 40, stable: 60000 }, env: {} });
@@ -56,7 +58,7 @@ export async function makeAgentStack({ edit = () => {}, taskTimeoutMs, variant =
   bus.subscribe((m) => events.push(m));
   const audit = createAuditLog({ dir: path.join(t.dataDir, 'audit') });
   const gate = createGate({ audit, bus, clientCount: () => clients, dataDir: t.dataDir, timeoutMs: 5000 });
-  const router = createToolRouter({ cfg, policy: createPolicy(cfg.policy), gate, audit, tokens: () => loadTokens(cfg).machines.pc[0] });
+  const router = createToolRouter({ cfg, policy: createPolicy(cfg.policy), gate, audit, tokens: () => loadTokens(cfg).machines.pc[0], sign: ensureServerKey(cfg.dataDir).sign });
   const conversations = createConversations({ dir: path.join(t.dataDir, 'conversations') });
   const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: t.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs });
   registerAgentTaskTool(router, tasks);

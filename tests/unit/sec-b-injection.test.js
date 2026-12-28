@@ -1,6 +1,7 @@
 // Security fixes, stage B: exfiltration and injection (docs/security/fix-run.md). One block per finding.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { agentOps } from '../../server/core/tool-router.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeRig, startApi } from '../rig.js';
@@ -156,7 +157,7 @@ test('F2-3: changed file names and the failure reason sit only inside the untrus
   };
   const conversations = createConversations({ dir: path.join(dir, 'conv') });
   const conv = conversations.create('c-task');
-  const tasks = createAgentTasks({ router: { capabilities: () => caps }, bus: createBus(), audit: { append: async () => {} }, conversations, dataDir: dir, taskTimeoutMs: 60_000, modes: { get: () => 'auto' }, backend: { get: () => 'local' } });
+  const tasks = createAgentTasks({ router: agentOps({ capabilities: () => caps, audit: { append: async () => {} } }), bus: createBus(), audit: { append: async () => {} }, conversations, dataDir: dir, taskTimeoutMs: 60_000, modes: { get: () => 'auto' }, backend: { get: () => 'local' } });
   try {
     tasks.start({ prompt: 'do it' }, { target: 'pc', convId: conv.id });
     for (let i = 0; i < 50 && !tasks.list().at(-1).state.match(/running/); i++) await new Promise((r) => setTimeout(r, 10));
@@ -187,7 +188,7 @@ test('F2-7: a Claude Code reply is shown as is but reaches the local model wrapp
   const conversations = createConversations({ dir: path.join(dir, 'conv') });
   const conv = conversations.create('c-claude');
   conversations.append(conv, { role: 'user', content: 'fix the bug' });
-  const tasks = createAgentTasks({ router: { capabilities: () => caps }, bus: createBus(), audit: { append: async () => {} }, conversations, dataDir: dir, taskTimeoutMs: 60_000, modes: { get: () => 'auto' }, backend: { get: () => 'claude' } });
+  const tasks = createAgentTasks({ router: agentOps({ capabilities: () => caps, audit: { append: async () => {} } }), bus: createBus(), audit: { append: async () => {} }, conversations, dataDir: dir, taskTimeoutMs: 60_000, modes: { get: () => 'auto' }, backend: { get: () => 'claude' } });
   try {
     const { taskId } = tasks.start({ prompt: 'fix the bug' }, { target: 'pc', convId: conv.id, direct: true });
     for (let i = 0; i < 50 && tasks.get(taskId).state !== 'running'; i++) await new Promise((r) => setTimeout(r, 10));
