@@ -151,7 +151,7 @@ test('a background program that is not there is an error, not a success without 
 
 test('queue: finished jobs leave nothing on the signal, and aborting a waiting one still works', async () => {
   const { createQueue } = await import('../../server/core/llm-queue.js');
-  const { getEventListeners, setImmediate: _ } = await import('node:events');
+  const { getEventListeners } = await import('node:events');
   const q = createQueue();
   const ctl = new AbortController();
   for (let i = 0; i < 20; i++) await q.run('idle', async () => i, { signal: ctl.signal });
@@ -164,4 +164,36 @@ test('queue: finished jobs leave nothing on the signal, and aborting a waiting o
   await assert.rejects(second, /stop/);
   free('done');
   assert.equal(await first, 'done');
+});
+
+test('chat lock: forgetting by a common word does not list memories in a locked window; by id it still works', async () => {
+  const { makeRig, startApi, wsClient } = await import('../rig.js');
+  const { createChatLock } = await import('../../server/core/chat-lock.js');
+  const rig = await makeRig({ memory: true, announce: true });
+  const lock = createChatLock({ dataDir: rig.cfg.dataDir, scryptN: 1024 });
+  const api = await startApi(rig, { chatLock: lock });
+  let c;
+  try {
+    const { store } = rig.mind;
+    const one = store.put({ kind: 'fact', text: 'Plays the cello on Tuesdays', by: 'user' });
+    store.put({ kind: 'fact', text: 'Hides the spare key from Marta', by: 'user' });
+    lock.setByOwner('4711');
+    c = wsClient(api.wsUrl, { protocols: ['jarvis.v1', `bearer.${api.uiToken}`, `win.${'z'.repeat(32)}`] });
+    await c.opened;
+    c.send({ type: 'hello', clientId: 't' });
+    await c.next((m) => m.type === 'state');
+    const forget = async (id, note) => { c.send({ type: 'action.invoke', id, name: 'forget', args: { note } }); return c.next((m) => m.type === 'action.result' && m.id === id); };
+    const many = await forget('f1', 'the');
+    assert.equal(many.ok, false);
+    assert.doesNotMatch(JSON.stringify(many), /cello|Marta/);
+    const word = await forget('f2', 'spare');
+    assert.equal(word.ok, true);
+    assert.doesNotMatch(JSON.stringify(word), /Marta/);
+    assert.equal((await forget('f3', one.id)).ok, true);
+    assert.equal(store.items().length, 0);
+    lock.setByOwner(null);
+    store.put({ kind: 'fact', text: 'Likes the sea', by: 'user' });
+    store.put({ kind: 'fact', text: 'Likes the hills', by: 'user' });
+    assert.match(JSON.stringify(await forget('f4', 'the')), /sea/, 'open: listed as before');
+  } finally { await c?.close(); await api.close(); await rig.close(); }
 });
