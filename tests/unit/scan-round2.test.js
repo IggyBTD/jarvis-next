@@ -31,3 +31,14 @@ test('a daily job that failed all day is retried again on the next day', () => i
   t = Date.parse('2026-12-02T07:00:00Z');
   assert.equal(await morning(), 3);
 }));
+
+test('digest: only today and tomorrow, each under its own name', () => inDir(async (dir) => {
+  const { createDigest } = await import('../../server/digest/pipeline.js');
+  const events = [
+    { start: '2026-12-26', end: '2026-12-31', allDay: true, summary: 'Trip' }, { start: '2026-12-28T10:00:00Z', summary: 'Dentist' }, { start: '2026-12-28T23:30:00Z', summary: 'Late call' },
+    { start: '2026-12-29', end: '2026-12-30', allDay: true, summary: 'Holiday' }, { start: '2026-12-30', end: '2026-12-31', allDay: true, summary: 'Exam' }, { start: '2026-12-30T05:30:00Z', summary: 'Flight' },
+  ];
+  const d = await createDigest({ llm: null, queue: null, google: { calendar: async () => events }, cfg: { calendar: true }, dataDir: dir, bus: { publish() {} }, timezone: 'Europe/Madrid', now: () => Date.parse('2026-12-28T06:00:00Z') }).run({ manual: true });
+  const rows = d.sections.calendar.markdown.split('\n').slice(2).map((l) => l.split('|').map((x) => x.trim())).map((c) => `${c[1]}: ${c[3]}`);
+  assert.deepEqual(rows, ['Today: Trip', 'Today: Dentist', 'Tomorrow: Late call', 'Tomorrow: Holiday']);
+}));

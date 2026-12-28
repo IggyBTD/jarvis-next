@@ -35,9 +35,12 @@ export function createDigest({ llm, queue, google, summarizeTelemetry, cfg, data
 
     if (cfg.calendar) {
       try {
-        const events = await google.calendar(new Date(t).toISOString(), new Date(t + 2 * 86_400_000).toISOString());
+        // asked for 48 hours, which reaches into the day after tomorrow: those are left out, and what began earlier and still goes on is today's
         const today = localParts(t, timezone).date;
-        const rows = events.map((e) => `| ${localParts(Date.parse(e.start) || t, timezone).date === today ? 'Today' : 'Tomorrow'} | ${fmtTime(e.start, e.allDay)} | ${e.summary.replace(/\|/g, '/')} |`);
+        const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+        const dayOf = (e) => (e.allDay ? String(e.start).slice(0, 10) : localParts(Date.parse(e.start) || t, timezone).date);
+        const events = (await google.calendar(new Date(t).toISOString(), new Date(t + 2 * 86_400_000).toISOString())).filter((e) => dayOf(e) <= tomorrow);
+        const rows = events.map((e) => `| ${dayOf(e) <= today ? 'Today' : 'Tomorrow'} | ${fmtTime(e.start, e.allDay)} | ${e.summary.replace(/\|/g, '/')} |`);
         sections.calendar = { ok: true, events, markdown: rows.length ? `| Day | Time | Event |\n|---|---|---|\n${rows.join('\n')}` : 'Nothing scheduled today or tomorrow.' };
       } catch (e) { fail('calendar', e); }
     }
