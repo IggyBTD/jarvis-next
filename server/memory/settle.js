@@ -72,6 +72,7 @@ const RE = {
   dayMonth: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th|er)?\\s+(?:of |de |d )?(${any(MONTH)})\\b(?:\\s+(?:de |del )?(\\d{4}))?`), monthDay: new RegExp(`\\b(${any(MONTH)})\\s+(?:the )?(\\d{1,2})(?:st|nd|rd|th)?\\b(?:\\s+(\\d{4}))?`),
   weekday: new RegExp(`\\b(${any(DAYS)})\\b`), weekAfter: /\b(?:next week|semana (?:que viene|proxima)|proxima semana|semaine prochaine)\b/, last: /\b(?:last|pasad[oa]|derni[a-z]+)\b/, next: /\bnext\b/,
 };
+const CLOCK = /(?<![\p{L}\p{N}])(?:at|a las?|[àa])\s+\d{1,2}\.\d{2}(?![\d./])|(?<![\d./])\d{1,2}\.\d{2}\s*(?:[ap]\.?m|h)(?![\p{L}\p{N}])/giu;
 /**
  * The day that words like "on Friday", "el 14 de enero" or "demain" mean when they were written at `ts`: 'YYYY-MM-DD', or null when they
  * name none for certain ("next Friday" can be two days in English, "next week" is none).
@@ -89,9 +90,11 @@ export function resolveDay(words, ts, timezone) {
   let m;
   let n = null;
   const written = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(words);
-  const slashed = /\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}))?\b/.exec(words);
+  // "at 9.05" is a time of day, not the 9th of May; "Friday 9.45" has no such month and leaves the day to the other words
+  const slashed = /\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}))?\b/.exec(String(words).replace(CLOCK, ' '));
+  const onDay = slashed && near(slashed[2] - 1, +slashed[1], slashed[3]); // day first, as in Europe
   if (written) n = real(+written[1], written[2] - 1, +written[3]);
-  else if (slashed) n = near(slashed[2] - 1, +slashed[1], slashed[3]); // day first, as in Europe
+  else if (slashed && (onDay !== null || slashed[3] || slashed[0].includes('/'))) n = onDay;
   else if ((m = RE.dayMonth.exec(w))) n = near(MONTH.get(m[2]), +m[1], m[3]);
   else if ((m = RE.monthDay.exec(w))) n = near(MONTH.get(m[1]), +m[2], m[3]);
   else if (RE.after.test(w)) n = said + 2;

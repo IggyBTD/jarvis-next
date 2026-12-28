@@ -133,3 +133,10 @@ test('outbox: full storage does not lose the message that is on its way', async 
     box.take(c);
   } finally { globalThis.localStorage = had; }
 });
+
+test('memory: "tomorrow at 9.05" is tomorrow, not the 9th of May; real dates still count', async () => {
+  const { resolveDay } = await import('../../server/memory/settle.js');
+  const on = (w) => resolveDay(w, '2026-12-28T10:00:00Z', 'Europe/Madrid'); // a Monday
+  for (const [w, day] of [['tomorrow at 9.05', '2026-12-29'], ['tomorrow at 5.30', '2026-12-29'], ['mañana a las 8.05', '2026-12-29'], ['demain à 8.05', '2026-12-29'], ['Friday 9.45', '2027-01-01'], ['tomorrow, 9.05 am', '2026-12-29'], ['at 9.05', null],
+    ['on 14/1', '2027-01-14'], ['14.1', '2027-01-14'], ['the 14.01.2027', '2027-01-14'], ['10.12', '2026-12-10'], ['tomorrow, 31/2', null]]) assert.equal(on(w), day, w);
+});
