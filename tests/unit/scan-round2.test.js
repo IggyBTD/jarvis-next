@@ -85,3 +85,30 @@ test('audit: a last entry that lost only its line end stays an entry', () => inD
   await log.append({ action: 'two' });
   assert.deepEqual(log.verify(), { ok: true, entries: 2, errors: [] });
 }));
+
+test('a damaged reminders file is set aside before the next reminder is saved', () => inDir(async (dir) => {
+  const { createReminders } = await import('../../server/core/reminders.js');
+  const file = path.join(dir, 'reminders.json');
+  fs.writeFileSync(file, '[{"id":"r-1","text":"exam","at":9000000000000,"state":"pending"},');
+  createReminders({ dataDir: dir, bus: { publish() {} }, clientCount: () => 0, timezone: 'UTC' }).add({ text: 'other', at: 9e12 });
+  assert.match(fs.readFileSync(`${file}.damaged`, 'utf8'), /exam/);
+  assert.match(fs.readFileSync(file, 'utf8'), /other/);
+}));
+
+test('connecting an account while the list is locked for a moment keeps the others; while it stays locked nothing is written', () => inDir(async (dir) => {
+  process.env.JARVIS_TOKEN_KEY = 'test-key-at-least-16-chars';
+  const { createTokenAccounts } = await import('../../server/accounts/token-accounts.js');
+  const acc = createTokenAccounts({ provider: 'github', dataDir: dir, check: async () => ({ email: 'a@example.com' }), tidy: (t) => t });
+  await acc.connect({ name: 'one', token: 't' });
+  const file = path.join(dir, 'accounts-github.json');
+  const real = fs.readFileSync;
+  let locked = 0;
+  fs.readFileSync = (f, ...more) => { if (f === file && locked-- > 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real(f, ...more); };
+  try {
+    locked = 3;
+    await acc.connect({ name: 'two', token: 't' });
+    locked = 100;
+    await assert.rejects(acc.connect({ name: 'three', token: 't' }), /busy/);
+  } finally { fs.readFileSync = real; }
+  assert.deepEqual(acc.list().map((a) => a.name), ['one', 'two']);
+}));

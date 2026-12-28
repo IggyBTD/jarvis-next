@@ -46,6 +46,22 @@ export function readJson(file, fallback = null) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+// A list that is about to be changed and written back. Only a file that is not there is an empty list: one that stays locked throws (writing
+// back an empty list would wipe it), and a damaged one is set aside as <file>.damaged first.
+export function readListToChange(file) {
+  let text;
+  for (let left = 6; ; left -= 1) {
+    try { text = fs.readFileSync(file, 'utf8'); break; } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try { const list = JSON.parse(text); if (Array.isArray(list)) return list; } catch { /* damaged */ }
+  fs.copyFileSync(file, `${file}.damaged`);
+  return [];
+}
+
 // Anything that came from a web page, an email, a file or a tool is data. It goes into model context inside a marked
 // block whose id is random per block: it ends only at </untrusted id="<same id>">, which text inside cannot guess.
 export function wrapUntrusted(source, text, { max = 8000 } = {}) {

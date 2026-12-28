@@ -1,7 +1,7 @@
 // Timers and reminders, kept on the server (so they survive the client closing) in data/reminders.json. A reminder that fires
 // while no client is connected is kept and delivered at the next hello. Times are whole minutes.
 import path from 'node:path';
-import { readJson, writeJsonAtomic, newId, clip } from '../../shared/util.js';
+import { readListToChange, writeJsonAtomic, newId, clip } from '../../shared/util.js';
 import { localParts } from './scheduler.js';
 
 // "2026-10-18 21:30" in the schedule timezone -> epoch ms (null if it is not a real time). Works across DST by searching
@@ -24,7 +24,7 @@ export function localToMs(text, timeZone) {
 
 export function createReminders({ dataDir, bus, clientCount, timezone, now = Date.now }) {
   const file = path.join(dataDir, 'reminders.json');
-  let items = readJson(file, []);
+  let items = readListToChange(file);
   const save = () => { try { writeJsonAtomic(file, items); } catch (e) { console.error(`[reminders] cannot save: ${e.message}`); } };
   const fire = (r) => { bus.publish('reminder.fire', { id: r.id, text: r.text, when: new Date(r.at).toISOString(), kind: r.kind }); };
 

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { saveToken, loadToken } from '../digest/google.js';
-import { readJson, writeFileAtomic } from '../../shared/util.js';
+import { readJson, readListToChange, writeFileAtomic } from '../../shared/util.js';
 
 const G = 'https://www.googleapis.com/auth/';
 const READ = `${G}gmail.readonly ${G}calendar.readonly ${G}drive.readonly`;
@@ -25,7 +25,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
   const tokenFor = (id) => path.join(dataDir, 'tokens', `google-${id}.enc`);
   const read = () => { const v = readJson(listFile, []); return Array.isArray(v) ? v : []; };
   const write = (l) => writeFileAtomic(listFile, JSON.stringify(l, null, 2), 0o600);
-  const patch = (id, p) => write(read().map((a) => (a.id === id ? { ...a, ...p } : a)));
+  const patch = (id, p) => write(readListToChange(listFile).map((a) => (a.id === id ? { ...a, ...p } : a)));
   const listeners = new Map(); // id -> server, so a restart-free retry or remove can close it
   const flows = new Map(); // id -> { state, handle(params) }: a sign-in waiting for Google's answer, from the listener or a pasted address
 
@@ -114,7 +114,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
       setTimeout(() => { if (listeners.get(id) === server) finish(id, { status: 'error', error: 'Sign-in was not finished. Try again.' }); }, WAIT_MS).unref();
       const q = new URLSearchParams({ client_id: c.client_id, redirect_uri: `http://127.0.0.1:${server.address().port}`, response_type: 'code', access_type: 'offline', prompt: 'consent', state, scope: wants ? WRITE : READ, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
       if (old) patch(id, { status: 'pending', was: old.status === 'connected' || old.was || undefined, write: wants, error: undefined, added: now() });
-      else write([...read(), { id, provider: 'google', kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', email: '', status: 'pending', write: wants, added: now() }]);
+      else write([...readListToChange(listFile), { id, provider: 'google', kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', email: '', status: 'pending', write: wants, added: now() }]);
       return { id, url: `${authUrl}?${q}` };
     },
     // The browser that signed in is not always on this PC (the Mac's is not): Google's redirect then lands on the Mac's own localhost and
@@ -136,7 +136,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
         if (t?.refresh_token) await fetchImpl(`${endpoints.revoke}?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST' }).catch(() => {});
       } catch { /* unreadable token: still remove the account */ }
       fs.rmSync(tokenFor(id), { force: true });
-      write(read().filter((x) => x.id !== id));
+      write(readListToChange(listFile).filter((x) => x.id !== id));
       return true;
     },
   };

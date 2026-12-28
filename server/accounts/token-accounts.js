@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { saveToken, loadToken, AuthError } from '../digest/google.js';
-import { readJson, writeFileAtomic } from '../../shared/util.js';
+import { readJson, readListToChange, writeFileAtomic } from '../../shared/util.js';
 
 const KINDS = ['Personal', 'School', 'Work'];
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -16,7 +16,7 @@ export function createTokenAccounts({ provider, dataDir, check, tidy, now = Date
   const tokenFor = (id) => path.join(dataDir, 'tokens', `${provider}-${id}.enc`);
   const read = () => { const v = readJson(listFile, []); return Array.isArray(v) ? v : []; };
   const write = (l) => writeFileAtomic(listFile, JSON.stringify(l, null, 2), 0o600);
-  const patch = (id, p) => write(read().map((a) => (a.id === id ? { ...a, ...p } : a)));
+  const patch = (id, p) => write(readListToChange(listFile).map((a) => (a.id === id ? { ...a, ...p } : a)));
 
   return {
     connected: () => read().filter((a) => a.status === 'connected').map((a) => ({ id: a.id, name: a.name, kind: a.kind, email: a.email, tokenFile: tokenFor(a.id) })),
@@ -44,14 +44,14 @@ export function createTokenAccounts({ provider, dataDir, check, tidy, now = Date
       saveToken(tokenFor(id), { ...given, ...r.keep });
       const now_ = { email: r.email ?? '', note: r.note, status: 'connected', error: undefined, added: now() };
       if (old) patch(id, now_);
-      else write([...read(), { id, provider, kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', ...now_ }]);
+      else write([...readListToChange(listFile), { id, provider, kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', ...now_ }]);
       return { id };
     },
     // the token itself stays valid until the person deletes it on the service's site; the page says so
     async remove(id) {
       if (!read().some((x) => x.id === id)) return false;
       fs.rmSync(tokenFor(id), { force: true });
-      write(read().filter((x) => x.id !== id));
+      write(readListToChange(listFile).filter((x) => x.id !== id));
       return true;
     },
   };
