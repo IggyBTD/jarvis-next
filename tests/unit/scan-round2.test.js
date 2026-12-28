@@ -112,3 +112,24 @@ test('connecting an account while the list is locked for a moment keeps the othe
   } finally { fs.readFileSync = real; }
   assert.deepEqual(acc.list().map((a) => a.name), ['one', 'two']);
 }));
+
+test('outbox: full storage does not lose the message that is on its way', async () => {
+  const { createOutbox } = await import('../../src/core/outbox.js');
+  const kept = new Map();
+  let full = false;
+  const had = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem(k, v) { if (full) throw new Error('QuotaExceededError'); kept.set(k, v); }, removeItem: (k) => kept.delete(k) };
+  try {
+    const box = createOutbox('box');
+    const a = box.hold({ text: 'short' });
+    full = true;
+    const b = box.hold({ text: 'a long one' });
+    assert.equal(box.take(b)?.text, 'a long one');
+    full = false;
+    assert.equal(box.take(a)?.text, 'short');
+    assert.equal(kept.size, 0);
+    const c = box.hold({ text: 'after' });
+    assert.match(kept.get('box'), /after/);
+    box.take(c);
+  } finally { globalThis.localStorage = had; }
+});
