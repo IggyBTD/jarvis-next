@@ -113,12 +113,14 @@ export function createOpencodeManager({
     return false;
   }
 
-  async function follow() {
+  // connected: called once the stream is open; what OpenCode says before that is said to nobody
+  async function follow(connected = () => {}) {
     sseAbort = new AbortController();
     const signal = sseAbort.signal;
     while (!signal.aborted && st.running) {
       try {
         const res = await fetchImpl(`${base}/event`, { headers: { authorization: auth() }, signal });
+        connected();
         const sse = new SseParser();
         const dec = new TextDecoder();
         for await (const chunk of res.body) for (const data of sse.push(dec.decode(chunk, { stream: true }))) {
@@ -165,7 +167,7 @@ export function createOpencodeManager({
     st.running = true;
     st.error = null;
     try { const doc = await get('/doc'); st.routes = discoverRoutes(JSON.parse(doc.text)); } catch { st.routes = null; }
-    follow();
+    await new Promise((ok) => { setTimeout(ok, 2000).unref?.(); follow(ok); }); // ready means heard: a permission asked at once must not be missed
     // a server that came back after a crash: everything that was pending is gone
     events.emit('event', { type: st.restarts ? 'opencode.restarted' : 'opencode.ready', properties: { version: st.version } });
     return true;

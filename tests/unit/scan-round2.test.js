@@ -347,3 +347,20 @@ test('projects: what was changed while the server was away, or just before its l
     link.disconnect();
   } finally { globalThis.WebSocket = socket; globalThis.fetch = fetched; if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
 });
+
+test('opencode: start waits until the event stream is open', async () => {
+  const { createOpencodeManager } = await import('../../agent/sidecars/opencode-manager.js');
+  const { EventEmitter } = await import('node:events');
+  const http = await import('node:http');
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(req.url === '/doc' ? '{"paths":{}}' : '{}'); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = tmpDir('oc');
+  let open = false;
+  const child = Object.assign(new EventEmitter(), { pid: 1, exitCode: null, stdout: new EventEmitter(), stderr: new EventEmitter(), kill() { child.exitCode = 0; child.emit('exit', 0); } });
+  const m = createOpencodeManager({ workspaceDir: dir, serverUrl: 'http://127.0.0.1:1', modelToken: 'm', version: '1.19.1', command: 'x', port: server.address().port, runProgram: async () => ({ code: 0, stdout: '1.19.1', stderr: '' }), spawnFn: () => child,
+    fetchImpl: async (_u, { signal }) => { await new Promise((r) => setTimeout(r, 120)); open = true; return { body: (async function* () { await new Promise((r) => signal.addEventListener('abort', r)); }()) }; } });
+  try {
+    assert.equal(await m.start(), true);
+    assert.equal(open, true);
+  } finally { await m.stop(); server.close(); server.closeAllConnections(); rmDir(dir); }
+});
