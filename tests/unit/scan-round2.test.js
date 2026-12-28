@@ -219,3 +219,27 @@ test('accounts: the browser loading the sign-in answer twice does not end the lo
     assert.equal(codes, 1);
   }
 }));
+
+test('server link: a new digest replaces the date of the last one', async () => {
+  const put = (k, v) => { if (!(k in globalThis)) globalThis[k] = v; };
+  const store = new Map([['jarvis.server', JSON.stringify({ enabled: true, url: 'ws://127.0.0.1:1', token: 't'.repeat(20) })]]);
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), socket = globalThis.WebSocket;
+  let ws;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) } });
+  globalThis.WebSocket = class { constructor() { this.readyState = 0; ws = this; } send() {} close() {} };
+  const el = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === Symbol.iterator ? [][Symbol.iterator] : el()), set: () => true, apply: () => el() });
+  put('window', globalThis);
+  put('document', { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {}, createElement: el, body: el(), documentElement: el() });
+  put('addEventListener', () => {});
+  put('matchMedia', () => ({ matches: false, addEventListener() {} }));
+  put('location', { href: 'http://localhost/', protocol: 'http:', host: 'localhost', hostname: 'localhost', port: '', search: '', hash: '' });
+  put('CustomEvent', class { constructor(type, init) { this.type = type; this.detail = init?.detail; } });
+  try {
+    const link = await import('../../src/core/server-link.js');
+    const say = (m) => ws.onmessage({ data: JSON.stringify(m) });
+    say({ type: 'state', target: 'pc', machines: {}, digest: { date: '2026-12-27', authError: false }, conversation: null });
+    say({ type: 'digest.ready', date: '2026-12-28' });
+    assert.equal(link.state.digest.date, '2026-12-28');
+    link.disconnect();
+  } finally { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; globalThis.WebSocket = socket; }
+});
