@@ -79,6 +79,7 @@ export function createAuditLog({ dir, key = null, markFile = null, now = () => n
   let head = null; // { hash, count }
   let chain = Promise.resolve();
   const notes = [];
+  let cut = null; // a torn line that was cut off, until the log itself says so
 
   const files = () => fs.readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort();
   const readLines = (file) => fs.readFileSync(path.join(dir, file), 'utf8').split('\n');
@@ -96,7 +97,6 @@ export function createAuditLog({ dir, key = null, markFile = null, now = () => n
     if (head) return;
     let hash = GENESIS;
     let count = 0;
-    let cut = null;
     const list = files();
     for (const f of list) count += readLines(f).filter(Boolean).length;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -107,13 +107,15 @@ export function createAuditLog({ dir, key = null, markFile = null, now = () => n
         hash = JSON.parse(lastNonEmpty[0]).hash;
       } catch {
         const kept = lines.slice(0, lastNonEmpty[1]).filter(Boolean);
-        fs.writeFileSync(path.join(dir, list[i]), kept.length ? `${kept.join('\n')}\n` : '');
+        // shortened in place: writing the file again could lose all of it on a full disk
+        fs.truncateSync(path.join(dir, list[i]), Buffer.byteLength(lines.slice(0, lastNonEmpty[1]).map((l) => `${l}\n`).join('')));
         notes.push(`cut a torn last line from ${list[i]}`);
         cut = { file: list[i], characters: lastNonEmpty[0].length };
         count -= 1;
         hash = kept.length ? JSON.parse(kept.at(-1)).hash : GENESIS;
         if (!kept.length) continue;
       }
+      if (lines.at(-1) !== '' && lastNonEmpty[1] === lines.length - 1 && !cut) fs.appendFileSync(path.join(dir, list[i]), '\n'); // whole but for its line end: the next entry must not run on in it
       break;
     }
     head = { hash, count };
@@ -123,7 +125,7 @@ export function createAuditLog({ dir, key = null, markFile = null, now = () => n
       const prevOfLast = (() => { for (let i = list.length - 1; i >= 0; i--) { const l = readLines(list[i]).filter(Boolean); if (l.length) return JSON.parse(l.at(-1)).prevHash; } return null; })();
       if (a.hash === prevOfLast) { notes.push('anchor was one entry behind: repaired'); writeHead(list.at(-1)); }
     }
-    if (cut) writeLine({ component: 'audit', action: 'repair', args: cut, outcome: 'cut a torn last line (a write was interrupted)' });
+    if (cut) { writeLine({ component: 'audit', action: 'repair', args: cut, outcome: 'cut a torn last line (a write was interrupted)' }); cut = null; }
   }
 
   function writeLine(entry) {
@@ -150,7 +152,8 @@ export function createAuditLog({ dir, key = null, markFile = null, now = () => n
     writeHead(`${day}.jsonl`);
     return line;
   }
-  const write = (entry) => { init(); return writeLine(entry); };
+  // A write that failed can have left half a line (a full disk): the next one looks at the file again and repairs it first.
+  const write = (entry) => { try { init(); return writeLine(entry); } catch (e) { head = null; throw e; } };
 
   // Every entry in order as { e, where } ("file:line"), and the places of lines that are not JSON.
   function entries() {

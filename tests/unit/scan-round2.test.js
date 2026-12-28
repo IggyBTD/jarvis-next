@@ -60,3 +60,28 @@ test('the prompt gets the facts of a computer that only answered later', async (
   assert.match(text, /real-name/);
   assert.doesNotMatch(text, /could not be reached/);
 });
+
+test('audit: half a line left by a full disk is repaired before the next entry, and noted', () => inDir(async (dir) => {
+  const { createAuditLog } = await import('../../server/core/audit-log.js');
+  const log = createAuditLog({ dir });
+  await log.append({ action: 'one' });
+  const real = fs.appendFileSync;
+  let full = true;
+  fs.appendFileSync = (f, text, ...more) => { if (!full) return real(f, text, ...more); full = false; real(f, String(text).slice(0, 40)); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
+  try {
+    await assert.rejects(log.append({ action: 'two' }), /no space/);
+    await log.append({ action: 'three' });
+  } finally { fs.appendFileSync = real; }
+  assert.deepEqual(log.verify(), { ok: true, entries: 3, errors: [] });
+  assert.deepEqual(log.tail().map((e) => e.action), ['one', 'repair', 'three']);
+}));
+
+test('audit: a last entry that lost only its line end stays an entry', () => inDir(async (dir) => {
+  const { createAuditLog } = await import('../../server/core/audit-log.js');
+  await createAuditLog({ dir }).append({ action: 'one' });
+  const file = path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.jsonl')));
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').trimEnd());
+  const log = createAuditLog({ dir });
+  await log.append({ action: 'two' });
+  assert.deepEqual(log.verify(), { ok: true, entries: 2, errors: [] });
+}));
