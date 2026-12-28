@@ -264,3 +264,20 @@ test('chat lock: an unlocked window in use stays unlocked however many others co
   for (let i = 0; i < 600; i++) { lock.who(null, `w${i}`); lock.who(null, key); }
   assert.equal(lock.locked(lock.who(null, key)), false);
 }));
+
+test('day facts: a read that failed for every calendar is tried again after a minute', async () => {
+  const { createDayFacts } = await import('../../server/core/day-facts.js');
+  let t = Date.parse('2026-12-28T10:00:00Z');
+  let up = false;
+  let reads = 0;
+  const facts = createDayFacts({ timeZone: 'UTC', now: () => t, readers: () => [{ id: 'a', read: async () => { reads += 1; if (!up) throw new Error('no network'); return []; } }] });
+  assert.equal(await facts(), null);
+  assert.equal(await facts(), null);
+  assert.equal(reads, 1, 'not at every asking');
+  up = true;
+  t += 61_000;
+  assert.equal((await facts())?.busy, 0);
+  t += 61_000;
+  await facts();
+  assert.equal(reads, 2, 'what was read is kept as before');
+});

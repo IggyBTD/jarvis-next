@@ -6,7 +6,7 @@ import { createMicrosoft } from './microsoft-tools.js';
 import { appleLogin, events as appleEvents } from './apple-tools.js';
 import { localParts } from './scheduler.js';
 
-const BACK = 21, AHEAD = 22, DAY = 86_400_000, TTL = 15 * 60_000;
+const BACK = 21, AHEAD = 22, DAY = 86_400_000, TTL = 15 * 60_000, AGAIN = 60_000;
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const cleanTitle = (s) => [...String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim();
 
@@ -128,7 +128,10 @@ export function createDayFacts({ readers, timeZone, enabled = true, now = Date.n
     try { list = enabled ? readers() : []; } catch { /* an unreadable account list: no facts */ }
     if (!list.length) return null;
     const t = now(), key = list.map((r) => r.id).join();
-    if (!cache || cache.key !== key || t - cache.at >= TTL) cache = { key, at: t, data: load(list, t) };
+    if (!cache || cache.key !== key || t - cache.at >= TTL) {
+      const mine = cache = { key, at: t, data: load(list, t) };
+      mine.data.then((d) => { if (!d) mine.at = t - TTL + AGAIN; }); // nobody answered (the network was not up yet): asked again in a minute, not in 15
+    }
     const data = await cache.data;
     try { return data && findFacts(data.events, { now: t, timeZone, partial: data.partial }); } catch { return null; }
   };
