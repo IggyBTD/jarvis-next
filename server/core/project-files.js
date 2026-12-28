@@ -9,7 +9,7 @@ const HIDE = new Set(['.git']);
 const SECRET = /^(\.env(\..+)?|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|ed25519).*|credentials(\..+)?|.*\.(pem|key|pfx|p12|token|enc|jks|keystore|kdbx))$/i;
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const same = process.platform === 'win32' || process.platform === 'darwin' ? (s) => s.toLowerCase() : (s) => s;
-const inside = (p, root) => same(p) === same(root) || same(p).startsWith(same(root) + path.sep);
+const inside = (p, root) => same(p) === same(root) || same(p).startsWith(root.endsWith(path.sep) ? same(root) : same(root) + path.sep); // a whole drive (D:\) ends in the separator already
 
 export function createProjectFiles({ dataDir }) {
   const data = () => { try { return fs.realpathSync.native(dataDir); } catch { return path.resolve(dataDir); } };

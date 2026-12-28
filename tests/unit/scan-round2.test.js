@@ -243,3 +243,14 @@ test('server link: a new digest replaces the date of the last one', async () => 
     link.disconnect();
   } finally { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; globalThis.WebSocket = socket; }
 });
+
+test('files tab: a project that is the top of a drive opens its own folders', () => inDir(async (dir) => {
+  const { createProjectFiles } = await import('../../server/core/project-files.js');
+  const files = createProjectFiles({ dataDir: path.join(dir, 'data') });
+  fs.writeFileSync(path.join(dir, 'note.txt'), 'hello');
+  const top = path.parse(fs.realpathSync.native(dir)).root;
+  const rel = path.relative(top, fs.realpathSync.native(dir));
+  assert.deepEqual(files.list(top, rel).entries.map((e) => e.name), ['note.txt']);
+  assert.equal(files.read(top, path.join(rel, 'note.txt')).text, 'hello');
+  assert.throws(() => files.read(dir, path.join('..', path.basename(dir), 'note.txt')), /not a path/);
+}));
