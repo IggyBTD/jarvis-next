@@ -30,6 +30,7 @@ export function createQueue({ concurrency = 1, agingMs = 60_000, preempt = false
     job.ctl = ctl;
     const onAbort = () => ctl.abort(job.signal.reason);
     job.signal?.addEventListener('abort', onAbort, { once: true });
+    job.signal?.removeEventListener('abort', job.giveUp); // the keeper's signal lives as long as the server (memory/settle.js): nothing may stay on it
     Promise.resolve().then(() => job.fn(ctl.signal)).then(job.resolve, job.reject).finally(() => {
       job.signal?.removeEventListener('abort', onAbort);
       running.delete(job);
@@ -43,12 +44,13 @@ export function createQueue({ concurrency = 1, agingMs = 60_000, preempt = false
       if (!(priority in PRIORITY)) return Promise.reject(new Error(`unknown priority ${priority}`));
       if (signal?.aborted) return Promise.reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
       return new Promise((resolve, reject) => {
-        const job = { priority, fn, signal, resolve, reject, queuedAt: now(), seq: seq++ };
-        waiting.push(job);
-        signal?.addEventListener('abort', () => {
+        const giveUp = () => {
           const i = waiting.indexOf(job);
           if (i !== -1) { waiting.splice(i, 1); reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' })); }
-        }, { once: true });
+        };
+        const job = { priority, fn, signal, resolve, reject, queuedAt: now(), seq: seq++, giveUp };
+        waiting.push(job);
+        signal?.addEventListener('abort', giveUp, { once: true });
         if (preempt && priority === 'interactive' && running.size >= concurrency) {
           const victim = [...running].filter((j) => j.priority !== 'interactive').sort((a, b) => PRIORITY[b.priority] - PRIORITY[a.priority])[0];
           victim?.ctl.abort(new PreemptedError());

@@ -148,3 +148,20 @@ test('a background program that is not there is an error, not a success without 
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(running.size, 0);
 });
+
+test('queue: finished jobs leave nothing on the signal, and aborting a waiting one still works', async () => {
+  const { createQueue } = await import('../../server/core/llm-queue.js');
+  const { getEventListeners, setImmediate: _ } = await import('node:events');
+  const q = createQueue();
+  const ctl = new AbortController();
+  for (let i = 0; i < 20; i++) await q.run('idle', async () => i, { signal: ctl.signal });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(getEventListeners(ctl.signal, 'abort').length, 0);
+  let free;
+  const first = q.run('interactive', () => new Promise((r) => { free = r; }));
+  const second = q.run('agent', async () => 'never', { signal: ctl.signal });
+  ctl.abort(Object.assign(new Error('stop'), { name: 'AbortError' }));
+  await assert.rejects(second, /stop/);
+  free('done');
+  assert.equal(await first, 'done');
+});
