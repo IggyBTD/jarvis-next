@@ -308,3 +308,42 @@ test('claude code: a letter cut in two by the stream arrives whole, and a closed
   assert.equal(seen.find((e) => e.type === 'claude.done').result, 'mañana');
   child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
 });
+
+test('projects: what was changed while the server was away, or just before its list came in, survives', async () => {
+  const socket = globalThis.WebSocket, had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), fetched = globalThis.fetch;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
+  let ws;
+  globalThis.WebSocket = class { constructor() { this.readyState = 0; ws = this; } send() {} close() {} };
+  let remote = [{ id: 'p-a', name: 'A', instructions: '', created: 1 }, { id: 'p-b', name: 'B', instructions: '', created: 1 }];
+  let up = true;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!up) throw new Error('offline');
+    if (init.method === 'PUT') remote = JSON.parse(init.body).projects;
+    return { ok: true, status: 200, json: async () => ({ projects: remote }) };
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const link = await import('../../src/core/server-link.js'); // set up by the test above: server mode is on
+    link.connect();
+    const p = await import('../../src/core/projects.js');
+    const changed = async () => { ws.onmessage({ data: JSON.stringify({ type: 'projects.changed' }) }); await wait(20); };
+    await changed();
+    assert.deepEqual(p.listProjects().map((x) => x.id), ['p-a', 'p-b']);
+    up = false;
+    const made = p.createProject('Made offline');
+    p.updateProject('p-a', { instructions: 'new words' });
+    p.deleteProject('p-b');
+    await wait(350); // the push fails
+    up = true;
+    remote = [...remote, { id: 'p-c', name: 'From the phone', instructions: '', created: 2 }];
+    await changed();
+    assert.deepEqual(p.listProjects().map((x) => x.id), ['p-a', 'p-c', made.id]);
+    assert.equal(p.getProjectById('p-a').instructions, 'new words');
+    await wait(20);
+    assert.deepEqual(remote.map((x) => x.id), ['p-a', 'p-c', made.id], 'and the server has it all');
+    remote = remote.filter((x) => x.id !== 'p-a');
+    await changed();
+    assert.deepEqual(p.listProjects().map((x) => x.id), ['p-c', made.id], 'once sent, the server\'s list wins again');
+    link.disconnect();
+  } finally { globalThis.WebSocket = socket; globalThis.fetch = fetched; if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
+});
