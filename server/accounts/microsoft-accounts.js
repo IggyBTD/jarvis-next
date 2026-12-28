@@ -83,9 +83,11 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
       const state = crypto.randomBytes(16).toString('hex');
       const verifier = crypto.randomBytes(32).toString('base64url');
       let server;
-      const handle = async (params) => {
-        const reply = (s, t) => ({ status: s, text: t });
-        if (params.get('state') !== state) return reply(400, 'Wrong state.');
+      const reply = (s, t) => ({ status: s, text: t });
+      // once only: a browser that loads the address twice would have its second code refused, and that would undo the sign-in that worked
+      let answered = null;
+      const handle = async (params) => (params.get('state') !== state ? reply(400, 'Wrong state.') : (answered ??= take(params)));
+      const take = async (params) => {
         const code = params.get('code');
         if (!code) {
           const why = params.get('error_description') || 'Sign-in was cancelled.';

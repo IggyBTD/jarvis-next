@@ -84,9 +84,11 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
       const verifier = crypto.randomBytes(32).toString('base64url');
       let server;
       // Google's answer (the query of the redirect), whoever brings it: -> { status, text }
-      const handle = async (params) => {
-        const reply = (s, t) => ({ status: s, text: t });
-        if (params.get('state') !== state) return reply(400, 'Wrong state.');
+      const reply = (s, t) => ({ status: s, text: t });
+      // once only: a browser that loads the address twice would have its second code refused, and that would undo the sign-in that worked
+      let answered = null;
+      const handle = async (params) => (params.get('state') !== state ? reply(400, 'Wrong state.') : (answered ??= take(params)));
+      const take = async (params) => {
         const code = params.get('code');
         if (!code) { finish(id, { status: 'error', error: 'Sign-in was cancelled.' }); return reply(200, 'Sign-in was cancelled. You can close this tab.'); }
         try {

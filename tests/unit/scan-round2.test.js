@@ -197,3 +197,25 @@ test('chat lock: forgetting by a common word does not list memories in a locked 
     assert.match(JSON.stringify(await forget('f4', 'the')), /sea/, 'open: listed as before');
   } finally { await c?.close(); await api.close(); await rig.close(); }
 });
+
+test('accounts: the browser loading the sign-in answer twice does not end the login that worked', () => inDir(async (dir) => {
+  process.env.JARVIS_TOKEN_KEY = 'test-key-at-least-16-chars';
+  const { createGoogleAccounts } = await import('../../server/accounts/google-accounts.js');
+  const { createMicrosoftAccounts } = await import('../../server/accounts/microsoft-accounts.js');
+  const clientFile = path.join(dir, 'client.json');
+  fs.writeFileSync(clientFile, JSON.stringify({ client_id: 'cid', installed: { client_id: 'cid', client_secret: 'sec' } }));
+  for (const create of [createGoogleAccounts, createMicrosoftAccounts]) {
+    let codes = 0;
+    const fetchImpl = async (url) => {
+      const json = !/token/.test(String(url)) ? { emailAddress: 'me@example.com', mail: 'me@example.com' } : ++codes === 1 ? { access_token: 'a', refresh_token: 'r' } : { error: 'invalid_grant' };
+      await new Promise((r) => setTimeout(r, codes > 1 ? 40 : 10));
+      return { ok: !json.error, json: async () => json };
+    };
+    const acc = create({ dataDir: dir, clientFile, fetchImpl, endpoints: { token: 'http://x/token', profile: 'http://x/profile' }, loginBase: () => 'http://x/token' });
+    const q = new URL((await acc.start({ name: 'Me' })).url).searchParams;
+    const answer = `${q.get('redirect_uri')}/?state=${q.get('state')}&code=c`;
+    await Promise.all([acc.complete(answer), acc.complete(answer)]);
+    assert.equal(acc.list()[0].status, 'connected');
+    assert.equal(codes, 1);
+  }
+}));
