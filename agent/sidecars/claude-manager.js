@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { StringDecoder } from 'node:string_decoder';
 import { claudeArgs } from '../../shared/claude-args.js';
 import { MODES, PLAN_NOTE } from '../../shared/permission-modes.js';
 import { cleanEnv } from './opencode-manager.js';
@@ -42,10 +43,12 @@ export function createClaudeManager({ workspaceDir, policy = {}, protect = [], e
         else if (part.type === 'tool_use') emit({ type: 'claude.tool', runId, name: part.name, input: pick(part.input) }); // a few short fields, to say what it is doing; never file contents
       } else if (m.type === 'result') finish({ ok: !m.is_error, result: String(m.result ?? ''), denied: (m.permission_denials ?? []).length, sessionId: m.session_id, costUsd: m.total_cost_usd ?? null });
     };
-    child.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } });
+    const text8 = new StringDecoder('utf8'); // a letter such as "ñ" can lie across two pieces of the stream
+    child.stdout.on('data', (d) => { buf += typeof d === 'string' ? d : text8.write(d); let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i)); buf = buf.slice(i + 1); } });
     child.stderr.on('data', (d) => { errTail = (errTail + d).slice(-500); });
     child.on('error', (e) => finish({ ok: false, error: `cannot start claude: ${e.code ?? e.message}` }));
     child.on('close', (code) => finish({ ok: false, error: `claude stopped (exit ${code})${errTail ? `: ${errTail.trim().slice(-200)}` : ''}` }));
+    child.stdin.on?.('error', () => {}); // it ended before it had read the task: 'close' says so, and the agent must not fall over it
     child.stdin.end(text);
   }
 

@@ -290,3 +290,21 @@ test('outlook: an all-day event told as 23:00 UTC of the evening before is on it
     assert.deepEqual([ev.start, ev.end], ['2027-02-10', '2027-02-11'], s);
   }
 });
+
+test('claude code: a letter cut in two by the stream arrives whole, and a closed input is no uncaught error', async () => {
+  const { createClaudeManager } = await import('../../agent/sidecars/claude-manager.js');
+  const { EventEmitter } = await import('node:events');
+  const { Readable } = await import('node:stream');
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: Object.assign(new EventEmitter(), { end() {} }), kill() {} });
+  const m = createClaudeManager({ workspaceDir: '/tmp', policy: { opencode: {} }, spawnFn: () => child, command: 'claude' });
+  const seen = [];
+  m.events.on('event', (e) => seen.push(e));
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ runId: 'r1', prompt: 'x', mode: 'auto' }))]), { method: 'POST' });
+  await m.proxy(req, { writeHead() {}, end() {} }, '/run');
+  const line = Buffer.from(`${JSON.stringify({ type: 'result', result: 'mañana' })}\n`);
+  const cut = line.indexOf(0xc3) + 1;
+  child.stdout.emit('data', line.subarray(0, cut));
+  child.stdout.emit('data', line.subarray(cut));
+  assert.equal(seen.find((e) => e.type === 'claude.done').result, 'mañana');
+  child.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+});
