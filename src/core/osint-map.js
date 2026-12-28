@@ -6,7 +6,6 @@
 // Between position reports every icon is moved along its speed and course once a second (dead reckoning, geo.js), so the
 // map is alive without asking for anything. The globe is only drawn while you move it or something moved: when nothing
 // does, the render loop is asleep.
-import * as THREE from 'three';
 import { aircraft as fetchAircraft, osintLogin, osintLoginStatus, osintWatch } from './browser-client.js';
 import { activeIntelTab } from './intel-tabs.js';
 import { advance, iconBasis } from './geo.js';
@@ -20,6 +19,7 @@ const GLOBE_R = 100;
 const CAP = { plane: 20000, tanker: 20000, boat: 45000 };
 const VESSEL_CAP = 60000;
 
+let THREE = null; // three.js comes with the globe, the first time the globe is opened (build)
 let globe = null;
 let loading = null;
 let watch = { airlines: [], companies: [] };
@@ -294,7 +294,8 @@ const disconnectShips = () => { socket?.close(); socket = null; };
 
 // --- the globe ----------------------------------------------------------------------------------------------------
 async function build() {
-  const [{ default: Globe }, topo, atlas] = await Promise.all([import('globe.gl'), import('topojson-client'), import('world-atlas/countries-110m.json')]);
+  let Globe, topo, atlas;
+  [THREE, { default: Globe }, topo, atlas] = await Promise.all([import('three'), import('globe.gl'), import('topojson-client'), import('world-atlas/countries-110m.json')]);
   const countries = topo.feature(atlas.default, atlas.default.objects.countries).features;
   readColours();
   globe = Globe()(host)

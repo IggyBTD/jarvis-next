@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { ipAllowed, callerIp } from '../../shared/net.js';
 import { memoryScope } from './memory-routes.js';
 import { NO_VISION, MAX_IMAGE_BYTES } from '../core/conversations.js';
@@ -22,9 +24,29 @@ export function pageCsp(host) {
   ].join('; ');
 }
 
+// Vite puts a hash of the content in the names under assets/, so a browser may keep those files for good.
+const HASHED = /[\\/]assets[\\/].+-[\w-]{8}\.\w+$/;
+// The app's text files, packed for a device over the network (the phone's first load goes from about 740 KB to 250 KB). Packed once per
+// file and kept; not for this PC's own app, where the network costs nothing.
+const PACKS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.webmanifest']);
+const gzip = promisify(zlib.gzip);
+const packed = new Map(); // file -> { stamp, body }
+async function pack(file, stat) {
+  const stamp = `${stat.mtimeMs} ${stat.size}`;
+  const kept = packed.get(file);
+  if (kept?.stamp === stamp) return kept.body;
+  const body = await gzip(await fs.promises.readFile(file));
+  packed.delete(file);
+  if (packed.size >= 200) packed.delete(packed.keys().next().value); // files of older builds go first
+  packed.set(file, { stamp, body });
+  return body;
+}
+const wantsPacked = (req, file, stat) => req.method === 'GET' && stat.size > 1400 && PACKS.has(path.extname(file).toLowerCase()) && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')
+  && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '');
+
 // The built app (dist/) is served to browsers, so a Mac needs nothing installed: open the server's address. It holds no secrets
 // (the token is typed in or passed in the #fragment, which a browser never sends); every data route below still needs a token.
-function serveStatic(req, res, root, pathname) {
+async function serveStatic(req, res, root, pathname) {
   let rel;
   try { rel = decodeURIComponent(pathname); } catch { res.writeHead(400); return res.end(); }
   if (rel.includes('\0') || rel.split(/[\\/]/).includes('..')) { res.writeHead(400); return res.end(); }
@@ -32,7 +54,14 @@ function serveStatic(req, res, root, pathname) {
   if (!file.startsWith(root + path.sep) && file !== root) { res.writeHead(400); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
   if (!fs.existsSync(file)) { res.writeHead(503, { 'content-type': 'text/plain' }); return res.end('The app is not built yet: run npm run build on the PC.'); }
-  res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=3600', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'permissions-policy': 'microphone=(self), camera=(), geolocation=()', ...(file.endsWith('.html') ? { 'content-security-policy': pageCsp(req.headers.host) } : {}) });
+  const headers = { 'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': file.endsWith('.html') ? 'no-cache' : HASHED.test(file) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600', vary: 'accept-encoding', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'permissions-policy': 'microphone=(self), camera=(), geolocation=()', ...(file.endsWith('.html') ? { 'content-security-policy': pageCsp(req.headers.host) } : {}) };
+  const stat = fs.statSync(file);
+  if (wantsPacked(req, file, stat)) {
+    const body = await pack(file, stat);
+    res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': body.length });
+    return res.end(body);
+  }
+  res.writeHead(200, headers);
   return req.method === 'HEAD' ? res.end() : fs.createReadStream(file).pipe(res);
 }
 
@@ -74,7 +103,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
 
       const url = new URL(req.url, 'http://server');
       const p = url.pathname;
-      if ((req.method === 'GET' || req.method === 'HEAD') && !/^\/(api|v1|health|ws)(\/|$)/.test(p)) return serveStatic(req, res, path.join(cfg.root, 'dist'), p);
+      if ((req.method === 'GET' || req.method === 'HEAD') && !/^\/(api|v1|health|ws)(\/|$)/.test(p)) return await serveStatic(req, res, path.join(cfg.root, 'dist'), p);
       // Pairing: the one route that needs no token. The short code (typed in the app) is checked, limited and single use in the devices
       // module; the new device's token comes back once, in the body, never in an address.
       if (devices && p === '/api/devices/pair' && req.method === 'POST') {
