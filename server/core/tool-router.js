@@ -159,9 +159,10 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
   // first and do not count.
   function toolDefs(target, { text = '', recent = [], unlocked = new Set(), max = cfg.actions.maxToolsPerRequest, kept = {}, turn = 0, hold = [] } = {}) {
     const os = osOf(target);
-    const scripts = cfg.scripts.scripts.filter((s) => s.platform === os).map((s) => `${s.name} (${s.description ?? ''} Arguments: ${Object.keys(s.params.properties ?? {}).join(', ') || 'none'}.)`).join('; ');
+    // one line for each script, name(needed, optional?): what it does. The same text on every request, or the prompt would be read again (L-08)
+    const scripts = cfg.scripts.scripts.filter((s) => s.platform === os).map((s) => `${s.name}(${Object.keys(s.params.properties ?? {}).map((k) => (s.params.required?.includes(k) ? k : `${k}?`)).join(', ')}): ${s.description ?? ''}`).join('\n');
     const regDefs = cfg.actions.actions.filter((a) => offerable(a, os))
-      .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} Listed now: ${scripts}. args is a JSON object written as text.` } : { ...a }));
+      .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} They are ready-made and exact: when one fits, run it instead of working the answer out yourself. args is a JSON object written as text. Listed now:\n${scripts}` } : { ...a }));
     const { tools, categories } = selectTools({ defs: [...regDefs, ...browserDefs()], text, recent, unlocked, max, kept: kept[target] ??= {}, turn, hold });
     const always = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.alwaysOn);
     const list = [...always, listCategoriesDef, ...tools];

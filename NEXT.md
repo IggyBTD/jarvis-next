@@ -1,14 +1,16 @@
 # Next things to do
 
-Saved 2026-12-24. Ideas only: nothing here has been started.
+Saved 2026-12-24. Ideas; item 1 is built, the rest has not been started.
 
 ## 1. Ready-made scripts for JARVIS, designed by Claude Opus
 
-Opus builds deterministic scripts or small frameworks in advance, so JARVIS runs something finished instead of working it out each time. Faster, and better quality than the local model making it up on the spot.
+Built 2026-12-28: eleven scripts that JARVIS picks and fills in, so the answer is computed and not made up (docs/decisions.md S-04 to S-07): `calc`, `solve`, `stats`, `probability`, `convert`, `dates`, `option_price`, `ib_points`, `dj_mix`, `number_base`, `count_text`.
 
-- As many as possible, but only for things JARVIS does again and again.
-- Deterministic whenever possible: same input, same result, the model only picks the script and fills in the inputs.
-- First step: list what JARVIS is really asked to do repeatedly, and choose from that.
+Still to do:
+
+- Try them with the real model on the PC: does it pick the right one, and does it use one where it used to work the sum out itself? Stop the server and the agent once first, they read the list at start.
+- Decide whether a second script in the same chat may run without asking (S-05). Now it asks, because every script answer marks the chat as holding outside content.
+- Look through the real chats (they are only on the PC) for what else comes back often. Next in line: vectors, systems of equations, truth tables, a word count of a whole file.
 
 ## 2. Find out why Ternary (Bonsai 2.5 27B) takes so much space
 
