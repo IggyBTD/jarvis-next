@@ -83,6 +83,9 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     next(t.target);
   }
 
+  // Stop can come while a task is still starting: every wait below looks again before it goes on, and what was made meanwhile is stopped too.
+  const over = (t) => t.state !== 'running' || finishing.has(t.id);
+
   async function run(t) {
     running.set(t.target, t.id);
     t.state = 'running';
@@ -92,10 +95,13 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     try {
       if (t.engine === 'claude') return await runClaude(t);
       const routes = await routesFor(t.target);
+      if (over(t)) return;
       const snap = await router.tasks.snapshot(t.target, { path: t.workspace ?? '.', taskId: t.id }).catch(() => null);
       t.snapshot = !!(snap?.ok && snap.data?.snapshot);
+      if (over(t)) return;
       const made = await router.tasks.createSession(t.target, { title: clip(t.prompt, 60), taskId: t.id });
       if (made.status !== 200 || !made.json?.id) throw new Error(`could not create a session (${made.json?.error ?? made.status})`);
+      if (over(t)) { await router.tasks.abortSession(t.target, { sessionID: made.json.id, taskId: t.id }).catch(() => {}); return; }
       t.sessionID = made.json.id;
       save();
       timers.set(t.id, setTimer(() => { abort(t.id, 'timeout').catch(() => {}); }, taskTimeoutMs));
@@ -103,6 +109,7 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
       const text = `${modes?.get?.() === 'plan' ? `${PLAN_NOTE}\n\n` : ''}${t.workspace ? `Work in the subfolder "${t.workspace}" of the workspace.\n\n` : ''}${t.prompt}`;
       if (routes.promptAsync) {
         const r = await router.tasks.prompt(t.target, { sessionID: t.sessionID, text, taskId: t.id });
+        if (over(t)) { await router.tasks.abortSession(t.target, { sessionID: t.sessionID, taskId: t.id }).catch(() => {}); return; } // the stop may have come there before the prompt
         if (r.status >= 300) throw new Error(`OpenCode refused the prompt (${r.status})`);
       } else {
         router.tasks.prompt(t.target, { sessionID: t.sessionID, text, taskId: t.id, wait: true, timeoutMs: taskTimeoutMs }).then((r) => { if (r.status >= 300) finish(t, 'failed', { error: `OpenCode refused the prompt (${r.status})` }); }).catch((e) => finish(t, 'failed', { error: e.message }));
@@ -114,11 +121,13 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
   async function runClaude(t) {
     const snap = await router.tasks.snapshot(t.target, { path: t.workspace ?? '.', taskId: t.id }).catch(() => null);
     t.snapshot = !!(snap?.ok && snap.data?.snapshot);
+    if (over(t)) return;
     t.sessionID = `claude-${t.id}`;
     save();
     timers.set(t.id, setTimer(() => { abort(t.id, 'timeout').catch(() => {}); }, taskTimeoutMs));
     timers.get(t.id)?.unref?.();
     const r = await router.tasks.runClaude(t.target, { taskId: t.id, prompt: t.prompt, mode: modes?.get?.() ?? 'auto', folder: t.workspace ?? undefined });
+    if (over(t)) { await router.tasks.abortClaude(t.target, { taskId: t.id }).catch(() => {}); return; }
     if (r.status !== 200) throw new Error(`Claude Code did not start (${r.json?.error ?? r.status})`);
   }
 
