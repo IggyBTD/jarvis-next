@@ -76,4 +76,4 @@ Commits are per phase (see decisions.md D-01), not per step.
 - [x] P11.3 Expiry, rotation, backup
 
 ## P12 Scan
-- [~] P12.1 Self review done (docs/scan/round1-self.md); an independent scan is still to be run
+- [~] P12.1 Self review (docs/scan/round1-self.md) and an independent scan (docs/scan/round2-independent.md, 2026-12-28) done: 20 findings fixed, 1 high (Stop while a coding task starts, server/core/agent-tasks.js) and 3 smaller ones open
