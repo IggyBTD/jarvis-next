@@ -10,6 +10,7 @@ import { createOpencodeManager, buildConfig, cleanEnv, ARMING_PATTERNS, agentsMd
 import { discoverRoutes, replyRequest, parsePermission } from '../../shared/opencode-routes.js';
 import { runProgram } from '../../agent/registry/common.js';
 import { createLlmClient } from '../../server/core/llm-client.js';
+import { createAgentClient } from '../../server/core/agent-client.js';
 
 const BIN = path.resolve('tests/mocks/fake-opencode-bin.js');
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -271,7 +272,7 @@ test('the agent never proxies the shell route and the repo never builds a path t
     const auth = { authorization: `Bearer ${s.tokens.machines.pc[0]}` };
     const base = `http://127.0.0.1:${s.cfg.machines.machines.pc.agentPort}`;
     for (const p of ['/opencode/session/ses_1/shell', '/opencode/session/ses_1/shell/', '/opencode/session/ses_1%2Fshell']) assert.ok([403, 404].includes((await request(`${base}${p}`, { method: 'POST', headers: auth, body: '{}' })).status), p);
-    await assert.rejects(s.router.capabilities('pc').opencode('POST', '/session/ses_1/shell', {}), /shell route|allowlist/);
+    await assert.rejects(createAgentClient({ machines: s.cfg.machines.machines, tokens: () => s.tokens.machines.pc[0] }).opencode('pc', 'POST', '/session/ses_1/shell', {}), /shell route|allowlist/);
     assert.equal(s.fake.rec.shellCalls.length, 0);
   } finally { await s.close(); }
   const allowed = new Set(['server/core/agent-client.js', 'agent/index.js', 'shared/opencode-routes.js']);

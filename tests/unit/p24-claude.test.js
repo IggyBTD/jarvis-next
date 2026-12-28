@@ -2,6 +2,7 @@
 // run through it ends with the result as its summary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { agentOps } from '../../server/core/tool-router.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { claudeArgs, bashRule } from '../../shared/claude-args.js';
@@ -77,7 +78,7 @@ test('a task on the Claude backend finishes with the run result', async () => {
   const sent = [];
   const caps = { call: async () => ({ ok: false }), claude: async (m, p, b) => { sent.push([p, b.mode]); return { status: 200, json: { ok: true } }; } };
   const published = [];
-  const tasks = createAgentTasks({ router: { capabilities: () => caps }, bus: { publish: (t, p) => published.push([t, p]) }, audit: { append: async () => {} }, conversations: null, dataDir: process.env.TEMP, taskTimeoutMs: 60_000, modes: { get: () => 'plan' }, backend: { get: () => 'claude' } });
+  const tasks = createAgentTasks({ router: agentOps({ capabilities: () => caps, audit: { append: async () => {} } }), bus: { publish: (t, p) => published.push([t, p]) }, audit: { append: async () => {} }, conversations: null, dataDir: process.env.TEMP, taskTimeoutMs: 60_000, modes: { get: () => 'plan' }, backend: { get: () => 'claude' } });
   const r = tasks.start({ prompt: 'add a test' }, { target: 'pc' });
   await new Promise((res) => setTimeout(res, 20));
   assert.deepEqual(sent, [['/run', 'plan']]);

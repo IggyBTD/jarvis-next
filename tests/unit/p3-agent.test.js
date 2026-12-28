@@ -9,6 +9,7 @@ import { testConfig, tmpDir, rmDir, request, waitFor } from '../helpers.js';
 import { createRegistry } from '../../agent/registry/mod.js';
 import { createAgent } from '../../agent/index.js';
 import { generateTokens, loadTokens } from '../../server/core/auth.js';
+import { ensureServerKey } from '../../shared/server-proof.js';
 import { runProgram } from '../../agent/registry/common.js';
 import { gitRun, dangerousKeys } from '../../agent/registry/git.js';
 import { ipAllowed, resolveBind } from '../../shared/net.js';
@@ -313,7 +314,10 @@ test('agent HTTP: auth, caller allowlist, origin, other machine token, shell rou
     }
     assert.deepEqual(opencodeSeen, []);
     // only the server's own routes, each with its method, are forwarded (F4-1)
-    assert.equal((await request(`${url}/opencode/session`, { method: 'POST', headers: auth, body: '{}' })).text, 'proxied');
+    // (F4-1: and what starts work only with the server's signature; the machine token alone is refused)
+    assert.equal((await request(`${url}/opencode/session`, { method: 'POST', headers: auth, body: '{}' })).status, 403);
+    const signed = { ...auth, 'x-jarvis-proof': ensureServerKey(r.cfg.dataDir).sign('pc', 'POST', '/opencode/session', '{}') };
+    assert.equal((await request(`${url}/opencode/session`, { method: 'POST', headers: signed, body: '{}' })).text, 'proxied');
     assert.equal((await request(`${url}/opencode/session`, { headers: auth })).status, 403);
     assert.equal((await request(`${url}/browser/state`, { headers: auth })).status, 503);
     assert.equal((await request(`${url}/browser/x`, { headers: auth })).status, 403);

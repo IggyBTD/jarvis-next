@@ -1,5 +1,5 @@
 // Updates this machine's JARVIS helper from the server (no AirDrop): downloads the current bundle with this machine's own token,
-// unpacks it over this folder, and keeps what is local: data/ (tokens, logs) and config/server/machines.json (your addresses).
+// unpacks it over this folder, and keeps what is local: data/ (tokens, logs; only server-key.pub is replaced) and config/server/machines.json (your addresses).
 // If package.json changed it runs npm install, then restarts the agent's LaunchAgent on a Mac.
 //   node scripts/update.js
 import fs from 'node:fs';
@@ -8,8 +8,10 @@ import { loadConfig, tokenPath, ROOT } from '../server/core/config.js';
 import { readZip } from '../shared/zip.js';
 import { isMain } from '../shared/util.js';
 import { runProgram } from '../agent/registry/common.js';
+import { PUBLIC_KEY_NAME } from '../shared/server-proof.js';
 
-const KEEP = (name) => name.startsWith('data/') || name === 'config/server/machines.json';
+// the server's public key is the one file in data/ that comes with an update (it is no secret, and a new one must replace the old)
+const KEEP = (name) => (name.startsWith('data/') && name !== PUBLIC_KEY_NAME) || name === 'config/server/machines.json';
 
 export function applyBundle(zipBytes, root) {
   const files = readZip(zipBytes);

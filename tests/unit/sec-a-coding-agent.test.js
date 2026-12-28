@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { classifyCommand } from '../../server/core/policy.js';
 import { createOpencodeBridge, modeAnswer } from '../../server/core/opencode-bridge.js';
 import { createPolicy } from '../../server/core/policy.js';
-import { createToolRouter } from '../../server/core/tool-router.js';
+import { createToolRouter, agentOps } from '../../server/core/tool-router.js';
 import { registerAgentTaskTool } from '../../server/core/agent-tasks.js';
 import { testConfig } from '../helpers.js';
 import { makeRig } from '../rig.js';
@@ -20,11 +20,11 @@ function bridge({ trusted = () => [], protect = () => [], mode = 'auto', policy 
   const audit = { append: async () => {} };
   const gate = { requestApproval: async (r) => { asked.push(`${r.action}:${r.tier}`); return { approved: false, decision: 'deny' }; } };
   const ws = machines.pc.workspaceDir;
-  const router = { capabilities: () => ({
+  const router = agentOps({ capabilities: () => ({
     opencode: async (_m, _p, body) => { replies.push(body.reply ?? body.response); return { status: 200, json: {} }; },
     // an agent with no links on its disk: real paths are the lexical ones
     call: async (_n, { paths }) => ({ ok: true, data: { workspace: ws, paths: paths.map((x) => resolveLexical(x, { os: 'win32', cwd: ws })) } }),
-  }) };
+  }), audit: { append: async () => {} } });
   const b = createOpencodeBridge({ router, gate, audit, policyCfg: policy, machines, modes: { get: () => mode }, trusted, protect });
   b.state.set('pc', { routes: { permissionReply: 'new' }, inflight: new Map(), seen: new Set() });
   let n = 0;
@@ -207,7 +207,9 @@ test('F4-1: the agent forwards only the server\'s own routes and methods; no enc
   const { generateTokens, loadTokens } = await import('../../server/core/auth.js');
   const { request } = await import('../helpers.js');
   const { EventEmitter } = await import('node:events');
+  const { ensureServerKey } = await import('../../shared/server-proof.js');
   const t = testConfig();
+  const { sign } = ensureServerKey(t.cfg.dataDir);
   generateTokens(t.cfg);
   const tokens = loadTokens(t.cfg);
   const seen = [];
@@ -216,7 +218,8 @@ test('F4-1: the agent forwards only the server\'s own routes and methods; no enc
   const addr = await agent.listen(0, '127.0.0.1');
   const url = `http://127.0.0.1:${addr.port}`;
   const headers = { authorization: `Bearer ${tokens.machines.pc[0]}`, 'content-type': 'application/json' };
-  const send = (method, p, body) => request(`${url}${p}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  // signed as the server signs, so what is refused here is refused for the route or the answer itself (without a signature: sec-e-server-proof)
+  const send = (method, p, body) => { const text = body === undefined ? undefined : JSON.stringify(body); return request(`${url}${p}`, { method, headers: { ...headers, 'x-jarvis-proof': sign('pc', method, p, text) }, body: text }); };
   try {
     for (const [method, p, body] of [
       ['GET', '/opencode/pty'], ['POST', '/opencode/pty', {}], ['POST', '/opencode/session/abc%2573hell', {}], ['POST', '/opencode/session/abc%73hell', {}],
@@ -267,10 +270,10 @@ async function realAgentBridge(mode = 'auto') {
   const asked = [];
   const replies = [];
   const gate = { requestApproval: async (r) => { asked.push(`${r.action}:${r.tier}`); return { approved: false, decision: 'deny' }; } };
-  const router = { capabilities: () => ({
+  const router = agentOps({ capabilities: () => ({
     opencode: async (_m, _p, body) => { replies.push(body.reply); return { status: 200, json: {} }; },
     call: (name, args) => registry.execute(name, { args }),
-  }) };
+  }), audit: { append: async () => {} } });
   const machines = { [machineId]: { label: 'here', os: process.platform, workspaceDir: ws } };
   const b = createOpencodeBridge({ router, gate, audit: { append: async () => {} }, policyCfg: t.cfg.policy, machines, modes: { get: () => mode }, protect: () => [jarvis] });
   b.state.set(machineId, { routes: { permissionReply: 'new' }, inflight: new Map(), seen: new Set() });

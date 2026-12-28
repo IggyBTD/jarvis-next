@@ -87,3 +87,21 @@ The voice sidecar (`sidecars/voice`, port 8765) now serves the OpenAI-style rout
 
 1. On every PC that runs the server, once: `npm run vision-twin`. It hard-links the 27B's GGUF into a folder without the vision file, so the eye can load the model without vision. Without it the eye shows as on and cannot be switched off.
 2. Try it: pick Qwen 3.8 27B, click the eye (the model reloads, about a minute), and watch the context change from 64K to 80K in the model menu. It was tested against a fake LM Studio and read-only against the real one; no model was swapped on the real one.
+
+## 14. The server key (F4-1), once, on both computers
+
+Since 2026-12-28 a computer takes coding work, permission answers and terminals only with the server's signature. The key is made by itself; the Mac gets its public half with the update. No file has to be copied. In this order:
+
+1. PC, PowerShell: restart the server and the agent (restarting the PC does the same):
+```powershell
+schtasks /End /TN "JARVIS server"; schtasks /End /TN "JARVIS agent"
+schtasks /Run /TN "JARVIS server"; schtasks /Run /TN "JARVIS agent"
+```
+2. Mac, in the JARVIS folder:
+```bash
+node scripts/update.js
+launchctl kickstart -k gui/$(id -u)/com.jarvis.agent
+```
+3. PC: `node scripts\doctor.js`. "Server key", "Server key on pc" and "Server key on mac" must say PASS. FAIL names the step that is missing.
+
+Until step 2 is done the Mac works as before, without the protection. A Mac set up by git clone needs `node scripts/update.js` once too: the key is not in git. Never copy `data\tokens\server-key.pem` anywhere. If you think someone has read it: `node scripts\gen-tokens.js --rotate server-key`, then steps 1 to 3 again. Both clocks must be on automatic time (more than 2 minutes apart is refused).

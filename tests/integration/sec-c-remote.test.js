@@ -1,6 +1,7 @@
 // Security fixes, stage C: the remote path (docs/security/fix-run.md F3-1, F3-4). Real server pieces against paired devices.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { agentOps } from '../../server/core/tool-router.js';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -166,7 +167,7 @@ test('F4-5: a permission answer JARVIS did not send trips the alarm: running tas
   const alerts = [];
   const failed = [];
   const audited = [];
-  const b = createOpencodeBridge({ router: { capabilities: () => ({ opencode: async () => ({ status: 200, json: {} }) }) }, gate: { requestApproval: async () => ({ approved: false }) }, audit: { append: async (e) => { audited.push(e); } }, tasks: { failRunning: async (m, why) => { failed.push(why); }, bySession: () => null, onEvent() {} }, policyCfg: t.cfg.policy, machines: { pc: { label: 'PC', os: 'win32', workspaceDir: 'C:\\ws' } }, modes: { get: () => 'manual' }, alert: (m) => alerts.push(m) });
+  const b = createOpencodeBridge({ router: agentOps({ capabilities: () => ({ opencode: async () => ({ status: 200, json: {} }) }), audit: { append: async () => {} } }), gate: { requestApproval: async () => ({ approved: false }) }, audit: { append: async (e) => { audited.push(e); } }, tasks: { failRunning: async (m, why) => { failed.push(why); }, bySession: () => null, onEvent() {} }, policyCfg: t.cfg.policy, machines: { pc: { label: 'PC', os: 'win32', workspaceDir: 'C:\\ws' } }, modes: { get: () => 'manual' }, alert: (m) => alerts.push(m) });
   try {
     b.onEvent('pc', { sidecar: 'opencode', type: 'permission.replied', properties: { requestID: 'per_aborted', reply: 'reject' } }); // OpenCode's own reject on abort: no alarm
     b.onEvent('pc', { sidecar: 'opencode', type: 'permission.replied', properties: { requestID: 'per_unknown', reply: 'always' } });

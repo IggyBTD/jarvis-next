@@ -1,8 +1,10 @@
 // The agent: runs on every machine, executes registry actions and hosts the OpenCode and browser sidecars. Only the JARVIS
-// server may call it: bearer token of this machine, caller address on the allowlist, no browser Origin, rate limit on failures.
+// server may call it: bearer token of this machine, caller address on the allowlist, no browser Origin, rate limit on failures. What makes
+// something run here (coding agents, permission answers, terminals) also needs the server's own signature (shared/server-proof.js).
 //   GET /health  GET /info  GET /actions  POST /action/:name {args, dryRun}  GET /events (SSE)  /opencode/*  /browser/*  /terminal/*
 // Start: node agent/index.js [--machine pc|mac]   (default: the machine whose os matches this computer)
 import http from 'node:http';
+import { Readable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, tokenPath, dataPath } from '../server/core/config.js';
@@ -14,18 +16,21 @@ import { projectRoot } from './registry/git.js';
 import { ipAllowed, isLoopback, resolveBind, agentCallers } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
 import { checkProxy, isReplyRoute, replyBodyOk } from '../shared/proxy-routes.js';
+import { PROOF_HEADER, needsProof, createProofCheck } from '../shared/server-proof.js';
 
 const MAX_BODY = 1024 * 1024;
 
-function readJson(req) {
+function readRaw(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { if (!size) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(Object.assign(new Error('body must be JSON'), { status: 400 })); } });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
+const parse = (raw) => { if (!raw.length) return {}; try { return JSON.parse(raw.toString('utf8')); } catch { throw Object.assign(new Error('body must be JSON'), { status: 400 }); } };
+const readJson = async (req) => parse(await readRaw(req));
 const send = (res, status, obj) => { if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
 /**
@@ -36,6 +41,7 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
   // the PC's tailnet address only (or loopback for the PC's own agent); never a private range, whatever an older config lists
   const callers = agentCallers(machine, cfg.machines.server?.url);
   const auth = createAuth({ tokens, limiter: createLimiter(), reload: () => loadTokens(cfg) });
+  const proof = createProofCheck({ dataDir: cfg.dataDir, machine: machineId });
   let lastReload = Date.now();
   const sseClients = new Set();
   const started = Date.now();
@@ -44,6 +50,14 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
   // Relay sidecar events (OpenCode permission requests, task events) to whoever is listening on /events.
   for (const [name, sc] of Object.entries(sidecars)) {
     sc.events?.on?.('event', (e) => { const line = `data: ${JSON.stringify({ sidecar: name, ...e })}\n\n`; for (const r of sseClients) r.write(line); });
+  }
+
+  // The body of a request that needs the server's signature; throws (403, with what to do) when it has none. The machine token is not enough.
+  async function signedBody(req) {
+    const raw = await readRaw(req);
+    const why = proof.check(req.headers[PROOF_HEADER], req.method, req.url, raw);
+    if (why) { log(`refused an unproven ${req.method} to ${String(req.url).slice(0, 120).replace(/[^\w/.-]/g, '?')}: ${why}`); throw Object.assign(new Error(why), { status: 403 }); }
+    return raw;
   }
 
   async function handle(req, res) {
@@ -59,7 +73,7 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
       const url = new URL(req.url, 'http://agent');
       const p = url.pathname;
       if (req.method === 'GET' && p === '/health') {
-        return send(res, 200, { ok: true, machine: machineId, os: registry.ctx.os, version, uptimeSeconds: Math.round((Date.now() - started) / 1000), sidecars: Object.fromEntries(Object.entries(sidecars).map(([k, v]) => [k, v.status?.() ?? {}])) });
+        return send(res, 200, { ok: true, machine: machineId, os: registry.ctx.os, version, uptimeSeconds: Math.round((Date.now() - started) / 1000), serverKey: proof.fingerprint(), sidecars: Object.fromEntries(Object.entries(sidecars).map(([k, v]) => [k, v.status?.() ?? {}])) });
       }
       if (req.method === 'GET' && p === '/info') { info = await getInfo({ machine: { ...machine, workspaceDir: registry.ctx.workspaceDir }, jarvisDirs: [cfg.root, cfg.dataDir].filter(Boolean) }); registry.ctx.facts = info; return send(res, 200, info); }
       if (req.method === 'GET' && p === '/actions') return send(res, 200, { actions: registry.list(), missing: registry.missing() });
@@ -78,9 +92,9 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
         return undefined;
       }
       // the person's terminals (terminal.js): one streamed answer per shell
-      if (req.method === 'POST' && p === '/terminal/open') { await terminals.open(res, await readJson(req)); return undefined; }
+      if (req.method === 'POST' && p === '/terminal/open') { await terminals.open(res, parse(await signedBody(req))); return undefined; }
       const term = p.match(/^\/terminal\/([0-9a-f]{16})\/(input|resize)$/);
-      if (req.method === 'POST' && term) { const b = await readJson(req); return send(res, (term[2] === 'input' ? terminals.input(term[1], b.data) : terminals.resize(term[1], b)) ? 200 : 404, {}); }
+      if (req.method === 'POST' && term) { const b = parse(await signedBody(req)); return send(res, (term[2] === 'input' ? terminals.input(term[1], b.data) : terminals.resize(term[1], b)) ? 200 : 404, {}); }
       // Sidecars: the raw address (never decoded) must be one of the server's own routes with its method (shared/proxy-routes.js), and
       // a permission answer may only be once or reject.
       const side = String(req.url ?? '').match(/^\/(opencode|browser|claude)(\/[^]*)?$/);
@@ -89,12 +103,14 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
         try { sub = checkProxy(side[1], req.method, side[2] ?? '/'); } catch (e) { return send(res, 403, { error: e.message }); }
         const sc = sidecars[side[1]];
         if (!sc?.proxy) return send(res, 503, { error: `${side[1]} is not running on this machine` });
+        if (!needsProof(req.method, req.url)) return sc.proxy(req, res, sub);
+        const raw = await signedBody(req);
         if (isReplyRoute(side[1], sub)) {
-          const body = await readJson(req);
+          const body = parse(raw);
           if (!replyBodyOk(body)) return send(res, 403, { error: 'a permission answer may only be once or reject' });
           return sc.proxy(req, res, sub, body);
         }
-        return sc.proxy(req, res, sub);
+        return sc.proxy(Object.assign(Readable.from(raw.length ? [raw] : []), { method: req.method, headers: req.headers }), res, sub); // the body was read for the check
       }
       return send(res, 404, { error: 'not found' });
     } catch (e) {

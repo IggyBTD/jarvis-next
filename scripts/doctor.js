@@ -9,6 +9,7 @@ import { createAuditLog, auditKeyFor } from '../server/core/audit-log.js';
 import { createLlmClient } from '../server/core/llm-client.js';
 import { loadToken } from '../server/digest/google.js';
 import { isMain } from '../shared/util.js';
+import { createProofCheck } from '../shared/server-proof.js';
 import { runProgram } from '../agent/registry/common.js';
 import { tailscaleName } from './client-link.js';
 
@@ -28,6 +29,9 @@ export async function runDoctor({ cfg = loadConfig(), fetchImpl = fetch, agentOn
     try { mode = process.platform === 'win32' ? 'n/a' : (fs.statSync(f).mode & 0o077) === 0 ? 'private' : 'readable by others'; } catch { /* missing */ }
     add(`Token for ${id}`, !!tokens.machines[id], tokens.machines[id] ? (mode && mode !== 'n/a' ? mode : 'present') : 'missing: npm run gen-tokens');
   }
+  // F4-1: agents take coding work, permission answers and terminals only with the server's signature
+  const serverKey = createProofCheck({ dataDir: cfg.dataDir }).fingerprint();
+  add('Server key', !!serverKey, serverKey ? `present (${serverKey})` : agentOnly && process.platform !== cfg.machines.machines.pc.os ? 'missing: node scripts/update.js' : 'missing: npm run gen-tokens, then restart JARVIS');
   if (!agentOnly) add('UI token', tokens.ui.length > 0, tokens.ui.length ? 'present' : 'missing: npm run gen-tokens');
   for (const [id, m] of Object.entries(cfg.machines.machines)) {
     if (agentOnly && m.os !== process.platform) continue;
@@ -35,6 +39,7 @@ export async function runDoctor({ cfg = loadConfig(), fetchImpl = fetch, agentOn
       const res = await fetchImpl(`http://${m.host}:${m.agentPort}/health`, { headers: { authorization: `Bearer ${tokens.machines[id]?.[0]}` }, signal: AbortSignal.timeout(3000) });
       const j = res.ok ? await res.json() : null;
       add(`Agent ${id} reachable`, !!j, j ? `${j.os}, up ${j.uptimeSeconds}s` : `HTTP ${res.status}`);
+      if (j) add(`Server key on ${id}`, !!serverKey && j.serverKey === serverKey, j.serverKey === serverKey && serverKey ? 'the same' : `${j.serverKey === undefined ? 'its helper is older than this version' : j.serverKey ? 'another key' : 'missing'}: ${id === 'pc' ? 'restart JARVIS on the PC' : `run node scripts/update.js on ${m.label}`}`);
       if (j?.sidecars?.opencode) {
         const o = j.sidecars.opencode;
         add(`OpenCode on ${id}`, !!o.running && (!cfg.policy.opencode.version || o.version === cfg.policy.opencode.version), o.running ? `version ${o.version}` : (o.error ?? 'not running'));

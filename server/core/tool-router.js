@@ -9,6 +9,7 @@ import { selectTools, allCategories } from './tool-select.js';
 import { askWhenTainted } from './taint.js';
 import { noBlocks } from '../memory/text.js';
 import { describeCall } from '../../shared/steps.js';
+import { replyRequest } from '../../shared/opencode-routes.js';
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,48}$/;
 const FORBIDDEN_KEYS = /^(target|targets|host|hostname|machine|machineid|computer|device_target)$/i;
@@ -22,6 +23,94 @@ function hasForbiddenKey(v, depth = 0) {
 const brief = (args) => clip(Object.entries(args ?? {}).map(([k, v]) => `${k}=${typeof v === 'string' ? JSON.stringify(clip(v, 80)) : JSON.stringify(v)}`).join(', '), 200);
 const toolFn = (d) => ({ type: 'function', function: { name: d.name, description: d.description, parameters: d.params } });
 
+// ---- what the server itself does on a machine, outside the model's tool calls -------------------------------------------------
+// One narrow call per purpose (F1-4): the coding-agent tasks, the permission bridge, the person's browser view, the project panel and
+// the audit anchors. The raw handles stay in this file; scripts/check-chokepoint.js fails for any other file that touches them. A call
+// that changes something runs only once its "started" line is in the audit log; stopping work and refusing are done even without one,
+// since neither lets anything happen. Reads and what is polled (pictures, state, events) write no line.
+export class NotRecorded extends Error {
+  constructor(action) { super(`${action} was not done: the audit log could not be written`); this.name = 'NotRecorded'; }
+}
+const VIEW = { navigate: 'view_navigate', click: 'view_click', type: 'view_type', press: 'view_press', scroll: 'view_scroll', back: 'view_back', forward: 'view_forward', reload: 'view_reload', close: 'view_close', tab: 'view_tab', dialog: 'view_dialog', pick: 'view_pick', copy: 'view_copy', upload: 'view_upload', resume: 'view_resume', stop: 'view_stop', window: 'view_window', lent: 'view_lent', input: 'view_input' };
+const QUIET_VIEW = new Set(['scroll', 'input', 'pick', 'copy', 'window', 'lent']); // the mouse and the keys: what the person types is not written down
+
+export function agentOps({ capabilities, audit }) {
+  const record = async (action, target, args, { component = 'agent-tasks', source = 'agent', tier = 'T1', outcome = 'started', taskId } = {}) => {
+    try { await audit.append({ component, source, target, action, args, tier, decision: 'auto', outcome, taskId }); } catch { throw new NotRecorded(action); }
+  };
+  const recordIfPossible = (...a) => record(...a).catch(() => {});
+  return {
+    // the coding agent's work (agent-tasks.js)
+    tasks: {
+      doc: (target) => capabilities(target).opencode('GET', '/doc'),
+      async snapshot(target, { path, taskId }) { await record('git_snapshot', target, { path }, { taskId }); return capabilities(target).call('git_snapshot', { path, name: taskId }); },
+      changes: (target, { path, taskId }) => capabilities(target).call('git_changes', { path, name: taskId }),
+      async createSession(target, { title, taskId }) { await record('opencode_session', target, { title }, { taskId }); return capabilities(target).opencode('POST', '/session', { title }); },
+      // wait: for versions without prompt_async, the answer then comes only when the work is done
+      async prompt(target, { sessionID, text, taskId, wait = false, timeoutMs }) {
+        await record('opencode_prompt', target, { sessionID, characters: text.length }, { taskId });
+        return capabilities(target).opencode('POST', `/session/${sessionID}/${wait ? 'message' : 'prompt_async'}`, { parts: [{ type: 'text', text }] }, wait ? { timeoutMs } : undefined);
+      },
+      async abortSession(target, { sessionID, taskId }) { await recordIfPossible('opencode_abort', target, { sessionID }, { taskId }); return capabilities(target).opencode('POST', `/session/${sessionID}/abort`, {}); },
+      async runClaude(target, { taskId, prompt, mode, folder }) {
+        await record('claude_run', target, { mode, characters: prompt.length, ...(folder ? { folder } : {}) }, { taskId });
+        return capabilities(target).claude('POST', '/run', { runId: taskId, prompt, mode, ...(folder ? { folder } : {}) });
+      },
+      async abortClaude(target, { taskId }) { await recordIfPossible('claude_abort', target, {}, { taskId }); return capabilities(target).claude('POST', '/abort', { runId: taskId }); },
+    },
+    // the permission bridge (opencode-bridge.js), the only place that answers OpenCode
+    bridge: {
+      doc: (target) => capabilities(target).opencode('GET', '/doc'),
+      pending: (target) => capabilities(target).opencode('GET', '/permission'),
+      resolvePaths: (target, paths) => capabilities(target).call('resolve_paths', { paths }, { timeoutMs: 5000 }),
+      events: (target, onEvent, o) => capabilities(target).events(onEvent, o),
+      async reply(target, { routes, permission, answer, taskId }) {
+        const req = replyRequest(routes, permission, answer); // throws for anything but once and reject
+        await (answer === 'reject' ? recordIfPossible : record)('opencode_permission_reply', target, { id: permission.id, answer }, { component: 'router', taskId });
+        return capabilities(target).opencode(req.method, req.path, req.body);
+      },
+    },
+    // the person's own page in the guarded browser (its own context, apart from the model's, F4-3)
+    view: {
+      stream: (target, { signal }) => capabilities(target).browserStream({ signal }),
+      site: (target) => capabilities(target).browser('GET', '/view_site'),
+      state: (target) => capabilities(target).browser('GET', '/view_state'),
+      screenshot: (target) => capabilities(target).browser('GET', '/view_screenshot'),
+      // one thing the person did there. Everything but looking and the mouse and keys is audited; typed text is never logged.
+      async act(target, type, args) {
+        if (!Object.hasOwn(VIEW, type ?? '')) return { status: 'refused', reason: 'unknown action' };
+        const noted = type === 'type' ? { characters: String(args.text ?? '').length } : type === 'upload' ? { files: (args.files ?? []).map((f) => String(f?.name ?? '').slice(0, 100)) } : type === 'dialog' ? { accept: args.accept === true } : args;
+        try {
+          if (!QUIET_VIEW.has(type)) await record(`view_${type}`, target, noted, { component: 'browser-view', source: 'user', outcome: 'sent' });
+          return (await capabilities(target).browser('POST', `/${VIEW[type]}`, args)).json ?? { status: 'error', reason: 'the browser did not answer' };
+        } catch (e) { return { status: 'error', reason: e.message }; }
+      },
+    },
+    // the project panel; the machine's agent finds its project folder itself
+    project: {
+      changes: (target) => capabilities(target).call('project_changes', {}),
+      diff: (target, file) => capabilities(target).call('project_diff', { file }),
+      async reveal(target) {
+        const o = { component: 'project', source: 'user' };
+        await record('project_reveal', target, {}, o);
+        const r = await capabilities(target).call('project_reveal', {}).catch((e) => ({ ok: false, error: e.message }));
+        await recordIfPossible('project_reveal', target, {}, { ...o, outcome: r.ok ? 'ok' : 'error' });
+        return r;
+      },
+    },
+    // the head of the audit chain, kept on another machine; the line that says so is part of what is anchored
+    anchors: {
+      async store(target) {
+        if (!audit.head().count) return null;
+        await record('audit_anchor', target, {}, { component: 'audit', source: 'server' });
+        const h = audit.head();
+        return capabilities(target).call('audit_anchor', { count: h.count, hash: h.hash });
+      },
+      read: (target) => capabilities(target).call('audit_anchors', {}),
+    },
+  };
+}
+
 /**
  * @param {object} o
  * @param {object} o.cfg loaded config
@@ -29,10 +118,11 @@ const toolFn = (d) => ({ type: 'function', function: { name: d.name, description
  * @param {object} o.gate from createGate
  * @param {object} o.audit from createAuditLog
  * @param {(machine: string) => string} o.tokens current agent token for a machine
+ * @param {Function} [o.sign] the server's signature (shared/server-proof.js); without it the agents refuse coding work, permission answers and terminals
  */
-export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl = fetch, now = () => Date.now() }) {
+export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null, fetchImpl = fetch, now = () => Date.now() }) {
   const machines = cfg.machines.machines;
-  const agent = createAgentClient({ machines, tokens, fetchImpl });
+  const agent = createAgentClient({ machines, tokens, sign, fetchImpl });
   const internal = new Map();   // name -> definition (tools that are not in actions.json, plus handlers for internal contract entries)
   const contract = new Map(cfg.actions.actions.map((a) => [a.name, a]));
   const scriptTier = (args) => cfg.scripts.scripts.find((s) => s.name === args?.name)?.tier ?? 'T3';
@@ -138,7 +228,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     // A step in the tab the person lent is left to the browser helper, which sees the page: it lets him look around and asks for all else, in every
     // mode and with the picture (docs/security/taint-design.md). words: whether his own words may go to that site unasked, which is not so once
     // the chat holds anything private from somewhere else.
-    const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: capabilities(target, ctx) }).catch(() => null) : null;
+    const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: toolCaps(def, target, ctx) }).catch(() => null) : null;
     const lent = inLent ? { tab: inLent.tab, words: !ctx.tainted || ctx.taintWeb === true || ctx.taintLent === inLent.site } : null;
     const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
@@ -181,7 +271,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
         data = r.data;
         error = r.error ?? null;
       } else {
-        const caps = capabilities(target, ctx);
+        const caps = toolCaps(def, target, ctx);
         // runsUnasked: whether a T2 step inside a tool (the first typing on a site) runs in this mode, by the same rules as a T2 tool
         const runsUnasked = (step, t) => policy.decide({ name: step, tier: t, source: ctx.source ?? 'user', job: ctx.job, taintAsk: ctx.tainted ? { reason: 'the chat has read outside content' } : null }).mode === 'auto';
         data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
@@ -201,7 +291,15 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
     return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...own });
   }
 
-  // Restricted handles for internal tools (OpenCode, browser). They reach the agent only through allowlisted proxy routes.
+  // What the handler of an internal tool gets, inside a call that policy, the gate and the audit have already seen: the browser tools the
+  // model's own browser (and the look at which tab the person lent), every other tool nothing.
+  function toolCaps(def, target, ctx) {
+    if (def.category !== 'browser') return {};
+    const { browser } = capabilities(target, ctx);
+    return { browser: async (method, sub, body, o) => { if (/^\/view_/.test(sub) && sub !== '/view_lent') throw new Error('the person\'s own browser view is not for tools'); return browser(method, sub, body, o); } };
+  }
+
+  // Raw handles, for this file only (agentOps above, toolCaps). They reach the agent only through allowlisted proxy routes.
   function capabilities(target, ctx = {}) {
     return {
       opencode: (method, sub, body, o) => agent.opencode(target, method, sub, body, { signal: ctx.signal, ...o }),
@@ -233,7 +331,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, fetchImpl =
 
   return {
     invoke, register, toolDefs, runApproved,
-    capabilities: (target, ctx) => capabilities(target, ctx),
+    ...agentOps({ capabilities, audit }),
     // the person's own terminal (terminals.js), never a tool: the model cannot name it and nothing it writes reaches it
     terminal: { open: (target, size, o) => agent.terminal(target, size, o), send: (target, term, what, body) => agent.terminalSend(target, term, what, body) },
     lentTab: (target) => agent.browser(target, 'POST', '/view_lent', {}, { timeoutMs: 1500 }), // which tab of theirs the person has lent JARVIS: a look, for the note a turn begins with (browser-tools.js)
