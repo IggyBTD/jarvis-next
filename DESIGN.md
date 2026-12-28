@@ -468,6 +468,9 @@ The box starts with the code: no header bar. The language (12 px, text-3) and a 
 ### Element tile (signature)
 An artifact's type drawn as a cell of the kit's periodic table: a 40 px square with 8 px corners, teal-wash fill, a 1 px inset model-kit teal ring, and a two-letter symbol in teal ink (Ch chart, Tb table, Pg page, Dc document and so on, from `src/core/artifact-symbols.js`). The type word stays in the tile for screen readers but is visually hidden; sighted readers get it on the line under the title. A tile with no type yet shows a quiet ellipsis.
 
+### Skeleton page (an artifact being written)
+The page that is coming, drawn as blank lines and blocks for its kind (page, chart, table, document, code, diagram): small under its card in the chat, and as a whole page in its own tab of the panel from the first words, under a bar that says "Writing the chart". One highlight rolls over the lines and blocks only, never the ground between them: a single band that leans a little, 1.8 s, `--skel-shine` on `--skel`. It is the owner's exception to the rules on gradients and loops. The finished artifact is made under the skeleton, which fades over 200 ms once it is on screen. With reduced motion the blocks stay still. Drawn by `src/core/skeleton.js` and `src/ui/skeleton.css`, both designs and the phone.
+
 ### A long job: the task card and the run row
 Both are drawn by `src/core/run-row.js` with `src/ui/run.css`, on the desktop and the phone, in both designs.
 - **Task card:** the checklist the model keeps with `set_tasks`: a 1 px border, 12 px corners, 16 px inside, one bold sentence saying what it is about to do, then one row per task with a 16 px mark. The task being done is in full text colour and its ring turns evenly (900 ms) while JARVIS works; the others are text-3. There is one card per turn; it is updated where it stands.

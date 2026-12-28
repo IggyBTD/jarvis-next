@@ -45,6 +45,7 @@
   --diagram-amber: var(--warm); --diagram-amber-wash: var(--warm-wash);
   --diagram-coral: var(--danger); --diagram-coral-wash: var(--danger-wash);
   --diagram-max-h: 480px;
+  --skel: light-dark(var(--surface-4), var(--surface-3)); --skel-shine: light-dark(color-mix(in srgb, var(--surface-2) 62%, transparent), color-mix(in srgb, var(--text) 13%, transparent)); /* blank blocks and the highlight rolling over them (skeleton.css) */
 
   /* code colours inside tool steps (on --surface-1, 8.7:1 or better) */
   --syn-key: #7CC4F5; --syn-string: #8FD3A4; --syn-number: #E8B26A; --syn-literal: #C5A3F0;

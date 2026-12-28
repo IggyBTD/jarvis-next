@@ -25,7 +25,7 @@ import { projectContext } from './projects.js';
 import { currentPage } from './whiteboard-mode.js';
 import { handleCommandKey } from './command-palette.js';
 import { buildContext } from './memory-client.js';
-import { openArtifact, applyBoardSpec, isArtifactOpen, syncCards } from './whiteboard.js';
+import { openArtifact, openSkeleton, closeSkeletons, applyBoardSpec, isArtifactOpen, syncCards } from './whiteboard.js';
 import { bindChat, beginTurn } from './voice.js';
 import { toolDefinitions, runToolCall, registerActionHost, undoEdit, loadLocalRules, getRoutines, noteUserUrls } from './actions.js';
 import { matchRoutine } from './routines.js';
@@ -55,6 +55,7 @@ const stopBtn = document.getElementById('dock-stop');
 function setWorking(on) {
   working = on;
   if (stopBtn) stopBtn.hidden = !on;
+  if (!on) closeSkeletons();
 }
 let swapTimer = null;
 let approval = null; // the approval card waiting for an answer, if any
@@ -333,7 +334,7 @@ function renderAssistant(el, content, { done, quiet = false }) {
     }
     parts.push({ kind: 'html', html: artifactCard(p, done) });
     // a part of its own: the card counts characters and is made again on every paint, the skeleton must not be
-    if (!p.complete && !done) parts.push({ kind: 'html', html: skeletonHtml(p.opening ? '' : p.type) });
+    if (!p.complete && !done) { parts.push({ kind: 'html', html: skeletonHtml(p.opening ? '' : p.type) }); if (!quiet) openSkeleton(p); }
     if (p.id && p.content && (p.complete || done)) {
       const { changed } = upsertArtifact({ ...p, partial: !p.complete, saved: quiet });
       // A source file has nothing to preview: it is already written out in the session, so it

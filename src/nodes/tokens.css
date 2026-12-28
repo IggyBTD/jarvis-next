@@ -45,6 +45,7 @@
   --diagram-amber: var(--accent); --diagram-amber-wash: var(--accent-wash);
   --diagram-coral: var(--danger); --diagram-coral-wash: var(--danger-wash);
   --diagram-max-h: 480px;
+  --skel: light-dark(var(--surface-4), var(--surface-3)); --skel-shine: light-dark(color-mix(in srgb, var(--surface-2) 62%, transparent), color-mix(in srgb, var(--text) 13%, transparent)); /* blank blocks and the highlight rolling over them (skeleton.css) */
 
   /* code: teal for keywords and numbers, ink for the rest (one hue, like the rest of the kit) */
   --syn-key: #076B60; --syn-string: #3B4648; --syn-number: #076B60; --syn-literal: #076B60;

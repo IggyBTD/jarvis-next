@@ -118,7 +118,7 @@ function fenceClosed(raw) {
   const close = lines.length > 1 && /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines.at(-1));
   return !!open && !!close && close[1][0] === open[1][0] && close[1].length >= open[1].length;
 }
-// While a diagram is being written: a still skeleton of one (boxes joined by lines), not code and not an animation (a loop would repaint the window).
+// While a diagram is being written: a skeleton of one (boxes joined by lines) with the rolling highlight of skeleton.css, not code.
 const PENDING_DIAGRAM = '<div class="diagram-pending" role="status" aria-label="Drawing a diagram"><span class="dp-row"><i class="dp-box"></i><i class="dp-link"></i><i class="dp-box"></i><i class="dp-link"></i><i class="dp-box"></i></span><span class="dp-cap">Drawing a diagram</span></div>';
 const DIAGRAM_FAILED = '<p class="diagram-note">diagram failed to render</p>';
 function diagramHtml(source) {

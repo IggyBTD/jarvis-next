@@ -1,0 +1,32 @@
+/* An artifact being written (src/core/skeleton.js): the lines and blocks of the page that is coming, small under its card in the chat and as a
+   whole page in the panel. The rolling highlight is a loop the owner asked for: it says that work is going on, runs over the lines and blocks
+   only (never the ground between them), moves nothing but a transform, and leaves with the last word of the artifact.
+   One band, not one per block: every block has the whole band inside it, shifted back by its own place (--x), and clips it. */
+.art-skel { overflow: hidden; margin: 0 0 var(--s-4); padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.as-body { container-type: inline-size; display: grid; align-content: start; gap: var(--s-3); min-height: 168px; }
+.as-row { position: relative; display: block; }
+.as-row > i { position: absolute; top: 0; left: calc(var(--x) * 1%); width: calc(var(--w) * 1%); height: 100%; border-radius: var(--r-sm); }
+.as-bars { border-bottom: 1px solid var(--border-strong); }
+.as-bars > i { top: auto; bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.as-cells + .as-cells::before { content: ''; position: absolute; inset: calc(-1 * var(--s-2)) 0 auto; height: 1px; background: var(--border); }
+.as-flow > i:nth-child(2n) { top: 50%; height: 2px; /* optical: a hairline link */ border-radius: 0; }
+[data-kind="table"] .as-body { gap: var(--s-4); }
+[data-kind="diagram"] .as-body { align-content: center; }
+
+.as-row > i, .dp-box, .dp-link { overflow: hidden; background: var(--skel); }
+.dp-box, .dp-link { position: relative; }
+.dp-box:nth-child(1) { --x: 0; } .dp-link:nth-child(2) { --x: 24; } .dp-box:nth-child(3) { --x: 38; } .dp-link:nth-child(4) { --x: 62; } .dp-box:nth-child(5) { --x: 76; }
+.as-row > i::after, .dp-box::after, .dp-link::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--x) * -1cqw); width: 45cqw; background: linear-gradient(90deg, transparent, var(--skel-shine), transparent); transform: translateX(-100%); animation: skel-roll 1.8s linear infinite; animation-delay: calc(var(--row, 0) * 40ms); /* each row a little later: the band leans */ pointer-events: none; }
+@keyframes skel-roll { from { transform: translateX(-100%); } to { transform: translateX(100cqw); } }
+
+/* the whole page, in the panel */
+.draft { position: relative; }
+.draft .av-bar { justify-content: flex-start; color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
+.art-skel.is-page { flex: 1; min-height: 0; margin: 0; padding: var(--s-6) var(--s-5); border: 0; border-radius: 0; background: var(--bg); }
+.is-page .as-body { gap: var(--s-4); max-width: var(--measure); margin: 0 auto; }
+/* the finished page is made under it, and it fades once that is on screen */
+.ws-pane > .draft.is-over { position: absolute; inset: 0; z-index: 1; background: var(--bg); transition: opacity var(--dur) var(--ease-out); pointer-events: none; }
+.ws-pane > .draft.is-leaving { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) { .as-row > i::after, .dp-box::after, .dp-link::after { display: none; } .ws-pane > .draft.is-over { transition: none; } }
+@media (forced-colors: active) { .as-row > i, .dp-box, .dp-link { background: GrayText; } .as-row > i::after, .dp-box::after, .dp-link::after { display: none; } }

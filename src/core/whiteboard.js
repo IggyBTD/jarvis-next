@@ -9,6 +9,7 @@ import { currentPage, setPage, setWorkspaceShown, isWhiteboardMode } from './whi
 import { icon } from '../icons/index.js';
 import { pageZoom } from './zoom.js';
 import { KINDS, kindOf } from './panel-tabs.js';
+import { skeletonHtml, skeletonNoun } from './skeleton.js';
 
 const $ = (id) => document.getElementById(id);
 const tabsEl = $('ws-tabs');
@@ -168,6 +169,8 @@ export function artifactView(id) {
   el.append(bar, body);
 
   const state = { idx: (getArtifact(id)?.versions.length ?? 1) - 1, tab: 'preview', token: 0 };
+  let drawn;
+  const ready = new Promise((done) => { drawn = done; }); // the first view is on screen (a page in a frame: loaded)
   let place = keepPlace(body);
 
   async function render() {
@@ -187,7 +190,11 @@ export function artifactView(id) {
     tabPreview.classList.toggle('active', !source);
     tabSource.classList.toggle('active', source);
     const view = source ? sourceView(a, v) : await previewView(a, v);
-    if (view && token === state.token) { body.replaceChildren(view); place = keepPlace(body); }
+    if (view && token === state.token) {
+      if (view.tagName === 'IFRAME') view.addEventListener('load', drawn, { once: true }); else drawn();
+      body.replaceChildren(view);
+      place = keepPlace(body);
+    }
   }
 
   prev.addEventListener('click', () => { state.idx = Math.max(0, state.idx - 1); render(); });
@@ -245,7 +252,7 @@ export function artifactView(id) {
   scheme.addEventListener('change', redraw);
   document.addEventListener('jarvis:theme', redraw);
   render();
-  return { el, dispose: () => { offVersions(); scheme.removeEventListener('change', redraw); document.removeEventListener('jarvis:theme', redraw); } };
+  return { el, ready, dispose: () => { offVersions(); scheme.removeEventListener('change', redraw); document.removeEventListener('jarvis:theme', redraw); } };
 }
 
 // --- tabs --------------------------------------------------------------------
@@ -406,7 +413,7 @@ adder.addEventListener('click', () => openOwn('new'));
 document.addEventListener('jarvis:open-tab', (e) => openWidget(e.detail.id));
 
 function ensureArtifactTab(id) {
-  if (tabs.has(id)) return tabs.get(id);
+  if (tabs.has(id)) return finishSkeleton(tabs.get(id));
   const a = getArtifact(id);
   const view = artifactView(id);
   const pane = Object.assign(document.createElement('div'), { className: 'ws-pane', hidden: true });
@@ -416,6 +423,38 @@ function ensureArtifactTab(id) {
   const t = { id, label: a.title, pane, dispose: view.dispose };
   tabs.set(id, t);
   return t;
+}
+
+// An artifact that is still being written has its tab already, with the skeleton of the page that is coming (skeleton.js). The finished one is
+// made under it in the same tab and shows through when it is drawn. Closing the tab meanwhile means: do not open it, also not when it is done.
+const turnedDown = new Set(); // ids whose skeleton the person closed, until the reply is over
+export function openSkeleton({ id, type, title }) {
+  if (!id || tabs.has(id) || turnedDown.has(id) || getArtifact(id) || kindOf(id)) return; // a new version of a known one: the old stays readable till then
+  if (!['chat', 'code', 'jarvis'].includes(currentPage())) return;
+  const pane = Object.assign(document.createElement('div'), { className: 'ws-pane', hidden: true });
+  pane.setAttribute('role', 'tabpanel');
+  const draft = Object.assign(document.createElement('div'), { className: 'av draft', innerHTML: skeletonHtml(type, { page: true }) });
+  draft.prepend(Object.assign(document.createElement('div'), { className: 'av-bar', textContent: `Writing the ${skeletonNoun(type)}` }));
+  pane.append(draft);
+  bodyEl.append(pane);
+  tabs.set(id, { id, label: title || 'Artifact', pane, draft, dispose: () => turnedDown.add(id) });
+  if (!NARROW.matches) setWorkspaceShown(true);
+  activate(id);
+}
+function finishSkeleton(t) {
+  const { draft } = t;
+  if (!draft) return t;
+  const view = artifactView(t.id);
+  Object.assign(t, { draft: null, label: getArtifact(t.id).title, dispose: view.dispose });
+  t.pane.prepend(view.el);
+  draft.classList.add('is-over');
+  Promise.race([view.ready, new Promise((r) => { setTimeout(r, 1500); })]).then(() => { draft.classList.add('is-leaving'); setTimeout(() => draft.remove(), 300); });
+  return t;
+}
+// The reply is over: a skeleton nothing came for goes.
+export function closeSkeletons() {
+  for (const t of [...tabs.values()]) if (t.draft) { t.dispose = null; closeTab(t.id); }
+  turnedDown.clear();
 }
 onArtifactsChange((a) => { const t = tabs.get(a.id); if (t && t.label !== a.title) { t.label = a.title; paint(); } });
 
@@ -443,7 +482,8 @@ export const toggleSession = () => setWorkspaceShown(!isWhiteboardMode());
 const NARROW = matchMedia('(max-width: 1100px)');
 export function openArtifact(id, { auto = false } = {}) {
   const a = getArtifact(id);
-  if (!a) return;
+  if (!a || (auto && turnedDown.has(id))) return;
+  if (auto && tabs.get(id)?.draft) { finishSkeleton(tabs.get(id)); paint(); return; } // it takes the place of its skeleton; whatever the person went to meanwhile stays in front
   if (!['chat', 'code'].includes(currentPage()) && !(auto && currentPage() === 'jarvis')) setPage('chat'); // Jarvis Mode is not left by itself: the tab waits in the chat
   if (!(auto && NARROW.matches)) setWorkspaceShown(true);
   ensureArtifactTab(id);
