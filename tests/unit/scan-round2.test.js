@@ -42,3 +42,21 @@ test('digest: only today and tomorrow, each under its own name', () => inDir(asy
   const rows = d.sections.calendar.markdown.split('\n').slice(2).map((l) => l.split('|').map((x) => x.trim())).map((c) => `${c[1]}: ${c[3]}`);
   assert.deepEqual(rows, ['Today: Trip', 'Today: Dentist', 'Tomorrow: Late call', 'Tomorrow: Holiday']);
 }));
+
+test('the prompt gets the facts of a computer that only answered later', async (t) => {
+  const { createPromptBuilder } = await import('../../server/core/prompt-builder.js');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T10:00:00Z') });
+  let up = false;
+  let asked = 0;
+  const b = createPromptBuilder({ prompts: { base: '{{hostname}}', 'target-pc': '' }, machines: { pc: { label: 'PC', os: 'win32', host: 'guess' } }, timezone: 'UTC', getInfo: async () => { asked += 1; if (!up) throw new Error('down'); return { hostname: 'real-name' }; } });
+  assert.match(await b.build('pc'), /could not be reached/);
+  await b.build('pc');
+  assert.equal(asked, 1, 'not asked at every message');
+  up = true;
+  t.mock.timers.tick(11_000);
+  await b.build('pc');
+  await new Promise((r) => setImmediate(r));
+  const text = await b.build('pc');
+  assert.match(text, /real-name/);
+  assert.doesNotMatch(text, /could not be reached/);
+});

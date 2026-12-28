@@ -22,6 +22,16 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
     return cache.get(machine);
   }
 
+  // A computer that did not answer (the server starts before its agent) is asked again beside the work, never waited for: the next prompt
+  // has its facts. At most every AGAIN_MS.
+  const AGAIN_MS = 10_000;
+  const again = (machine) => {
+    const e = cache.get(machine);
+    if (!e || e.reachable || e.asked || Date.now() - e.at < AGAIN_MS) return;
+    e.asked = true;
+    refresh(machine).catch(() => { e.asked = false; });
+  };
+
   const clock = (now) => {
     const f = (opts) => new Intl.DateTimeFormat('en-GB', { timeZone: timezone, ...opts }).format(now);
     return `${f({ weekday: 'long' })} ${f({ year: 'numeric', month: '2-digit', day: '2-digit' }).split('/').reverse().join('-')} ${f({ hour: '2-digit', minute: '2-digit', hour12: false })}`;
@@ -34,10 +44,11 @@ export function createPromptBuilder({ prompts, machines, timezone, getInfo, note
 
   return {
     refresh,
-    facts: (machine) => cache.get(machine)?.facts ?? null,
+    facts: (machine) => { again(machine); return cache.get(machine)?.facts ?? null; },
     async build(machine, { now = new Date(), refreshFacts = false, withNotes = true } = {}) { // withNotes false: the app's own text only (Settings shows the user's text apart)
       if (!machines[machine]) throw new Error(`unknown machine ${machine}`);
       const entry = refreshFacts || !cache.has(machine) ? await refresh(machine) : cache.get(machine);
+      again(machine);
       const m = machines[machine];
       const values = Object.fromEntries(FIELDS.map((k) => [k, 'unknown']));
       // Date only: a clock that changes every minute would change the first tokens of the prompt, and the model server would then re-read the whole conversation on every turn. The time goes on the latest user message (timeNote).
