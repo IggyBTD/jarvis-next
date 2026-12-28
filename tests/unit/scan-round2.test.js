@@ -281,3 +281,12 @@ test('day facts: a read that failed for every calendar is tried again after a mi
   await facts();
   assert.equal(reads, 2, 'what was read is kept as before');
 });
+
+test('outlook: an all-day event told as 23:00 UTC of the evening before is on its own day', async () => {
+  const { calendar } = await import('../../server/core/writes/microsoft.js');
+  const got = (start, end) => calendar.get({ api: async () => ({ subject: 'Exam', isAllDay: true, start: { dateTime: start }, end: { dateTime: end } }) }, 'x');
+  for (const [s, e] of [['2027-02-09T23:00:00.0000000', '2027-02-10T23:00:00.0000000'], ['2027-02-10T00:00:00.0000000', '2027-02-11T00:00:00.0000000'], ['2027-02-10T05:00:00.0000000', '2027-02-11T05:00:00.0000000']]) {
+    const ev = await got(s, e);
+    assert.deepEqual([ev.start, ev.end], ['2027-02-10', '2027-02-11'], s);
+  }
+});
