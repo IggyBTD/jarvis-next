@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { saveToken, loadToken } from '../digest/google.js';
-import { readJson, writeFileAtomic } from '../../shared/util.js';
+import { readJson, readListToChange, writeFileAtomic } from '../../shared/util.js';
 
 export const READ = 'offline_access User.Read Mail.Read Calendars.Read Files.Read';
 export const WRITE = 'offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Files.ReadWrite';
@@ -23,7 +23,7 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
   const tokenFor = (id) => path.join(dataDir, 'tokens', `microsoft-${id}.enc`);
   const read = () => { const v = readJson(listFile, []); return Array.isArray(v) ? v : []; };
   const write = (l) => writeFileAtomic(listFile, JSON.stringify(l, null, 2), 0o600);
-  const patch = (id, p) => write(read().map((a) => (a.id === id ? { ...a, ...p } : a)));
+  const patch = (id, p) => write(readListToChange(listFile).map((a) => (a.id === id ? { ...a, ...p } : a)));
   const listeners = new Map();
   const flows = new Map(); // id -> { state, handle(params) }: a sign-in waiting for Microsoft's answer, from the listener or a pasted address
 
@@ -83,9 +83,11 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
       const state = crypto.randomBytes(16).toString('hex');
       const verifier = crypto.randomBytes(32).toString('base64url');
       let server;
-      const handle = async (params) => {
-        const reply = (s, t) => ({ status: s, text: t });
-        if (params.get('state') !== state) return reply(400, 'Wrong state.');
+      const reply = (s, t) => ({ status: s, text: t });
+      // once only: a browser that loads the address twice would have its second code refused, and that would undo the sign-in that worked
+      let answered = null;
+      const handle = async (params) => (params.get('state') !== state ? reply(400, 'Wrong state.') : (answered ??= take(params)));
+      const take = async (params) => {
         const code = params.get('code');
         if (!code) {
           const why = params.get('error_description') || 'Sign-in was cancelled.';
@@ -116,7 +118,7 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
       setTimeout(() => { if (listeners.get(id) === server) finish(id, { status: 'error', error: 'Sign-in was not finished. Try again.' }); }, WAIT_MS).unref();
       const q = new URLSearchParams({ client_id: c.client_id, redirect_uri: `http://localhost:${server.address().port}`, response_type: 'code', response_mode: 'query', prompt: 'select_account', state, scope: wants ? WRITE : READ, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
       if (old) patch(id, { status: 'pending', was: old.status === 'connected' || old.was || undefined, write: wants, error: undefined, added: now() });
-      else write([...read(), { id, provider: 'microsoft', kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', email: '', status: 'pending', write: wants, added: now() }]);
+      else write([...readListToChange(listFile), { id, provider: 'microsoft', kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', email: '', status: 'pending', write: wants, added: now() }]);
       return { id, url: `${base}/authorize?${q}` };
     },
     // The browser that signed in is not always on this PC (the Mac's is not): Microsoft's redirect then lands on the Mac's own localhost and
@@ -134,7 +136,7 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
       if (!read().some((x) => x.id === id)) return false;
       listeners.get(id)?.close(); listeners.delete(id);
       fs.rmSync(tokenFor(id), { force: true });
-      write(read().filter((x) => x.id !== id));
+      write(readListToChange(listFile).filter((x) => x.id !== id));
       return true;
     },
   };

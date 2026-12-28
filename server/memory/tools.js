@@ -16,7 +16,7 @@ function pick(store, idOrText) {
   const byId = store.item(idOrText);
   const hit = byId ? [byId] : q.length >= 3 ? store.items().filter((i) => i.text.toLowerCase().includes(q)) : [];
   if (hit.length === 1) return hit[0];
-  return { error: hit.length ? `more than one fits; use the id: ${hit.slice(0, 5).map((i) => `${i.id} (${i.text.slice(0, 60)})`).join(', ')}` : 'nothing I remember fits that' };
+  return { many: hit.length > 1, error: hit.length ? `more than one fits; use the id: ${hit.slice(0, 5).map((i) => `${i.id} (${i.text.slice(0, 60)})`).join(', ')}` : 'nothing I remember fits that' };
 }
 
 // The messages of this chat that tell of the thing to be forgotten: the one that asks for it, and every earlier one that names it, or whose
@@ -58,9 +58,10 @@ export function registerMemoryTools(router, { mind, conversations, bus = null })
   });
 
   reg('forget', ({ note }, ctx) => {
-    const item = pick(store, note);
+    let item = pick(store, note);
+    if (ctx?.chatsLocked && item.error && item.many) item = { error: 'more than one fits; say it more exactly. The chats are locked, so they are not listed here.' }; // else this would read the memory out
     const r = item.error ? item : forgetItem({ mind, bus, id: item.id, asked: ctx?.conversation ? askedIn(ctx.conversation, item) : [] });
-    return r.error ? { error: r.error } : { forgotten: item.text };
+    return r.error ? { error: r.error } : { forgotten: ctx?.chatsLocked ? note : item.text };
   });
 
   // strongest first; private matters are only counted, because he does not bring those up himself

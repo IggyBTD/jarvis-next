@@ -3,8 +3,9 @@
 // arrived is given back to the message field (server-link.js and src/mobile/link.js say when). One box per app (`key`).
 export function createOutbox(key) {
   let last = []; // also holds them when storage is blocked or full
-  const read = () => { try { return JSON.parse(localStorage.getItem(key) ?? '[]'); } catch { return last; } };
-  const write = (list) => { last = list; try { if (list.length) localStorage.setItem(key, JSON.stringify(list)); else localStorage.removeItem(key); } catch { /* storage blocked or full */ } };
+  let stuck = false; // the last write did not get into the storage: what stands there is older than `last`
+  const read = () => { if (stuck) return last; try { return JSON.parse(localStorage.getItem(key) ?? '[]'); } catch { return last; } };
+  const write = (list) => { last = list; try { if (list.length) localStorage.setItem(key, JSON.stringify(list)); else localStorage.removeItem(key); stuck = false; } catch { stuck = true; /* storage blocked or full */ } };
   const mine = new Set(); // sent from this window: another tab shares the storage, not the message
   const waiting = new Set(); // not handed to the server yet (pictures are still going up): not lost, only not sent
   const take = (id) => { const list = read(); const m = list.find((x) => x.id === id) ?? null; if (m) write(list.filter((x) => x !== m)); waiting.delete(id); return m; };

@@ -122,7 +122,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     async 'action.invoke'(c, m) {
       // these two read the memory back, quotes of chats included
       if ((m.name === 'recall' || m.name === 'list_memories') && chatLock?.locked(who(c))) return send(c, { type: 'action.result', id: m.id, name: m.name, ok: false, content: 'Chats are locked.' });
-      const out = await router.invoke({ name: m.name, args: m.args ?? {} }, { target: targetState.bind().target, source: 'user' });
+      const out = await router.invoke({ name: m.name, args: m.args ?? {} }, { target: targetState.bind().target, source: 'user', chatsLocked: c.chatsLocked() });
       send(c, { type: 'action.result', id: m.id, name: m.name, ok: out.ok, target: out.target, content: out.content });
     },
     // One computer's clipboard onto the other's (the app's "Copy PC clipboard to Mac" commands). Both halves go through the router as

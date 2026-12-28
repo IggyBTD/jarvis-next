@@ -46,8 +46,9 @@ export function createChatLock({ dataDir, now = Date.now, scryptN = 32768 }) {
     let w = windows.get(id);
     if (!w) {
       if (windows.size >= MAX_WINDOWS) windows.delete(windows.keys().next().value);
-      windows.set(id, (w = { key: String(key), own: null, until: 0, hash: '' }));
-    }
+      w = { key: String(key), own: null, until: 0, hash: '' };
+    } else windows.delete(id); // put back as the newest: at the limit the window unused for longest goes, never the one that is open
+    windows.set(id, w);
     return w;
   }
   const isOpen = (w, s) => !!w && !s.broken && w.hash === s.hash && w.until > now();

@@ -73,8 +73,9 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     const { text = '', target = null } = c.writing ?? {};
     delete c.writing;
     const add = (m) => c.messages.push({ ts: now().toISOString(), ...m });
-    const last = c.messages.findLast((m) => m.role === 'assistant' && m.tool_calls);
-    for (const tc of last?.tool_calls ?? []) if (!c.messages.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? 'unknown', content: 'Cancelled before it ran.', target });
+    const at = c.messages.findLastIndex((m) => m.role === 'assistant' && m.tool_calls);
+    const after = c.messages.slice(at + 1); // only what follows the call: ids like call_inline_0 come back in every round (llm-client.js)
+    for (const tc of c.messages[at]?.tool_calls ?? []) if (!after.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? 'unknown', content: 'Cancelled before it ran.', target });
     if (text) add({ role: 'assistant', content: text, target, partial: true });
     const end = c.messages.findLast((m) => m.role !== 'system') ?? c.messages.at(-1); // a note to the model is not drawn, and the reason would go with it
     if (end) end.ended = ended;

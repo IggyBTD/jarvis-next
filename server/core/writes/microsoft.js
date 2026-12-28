@@ -24,6 +24,8 @@ export const mail = {
   },
 };
 
+// an all-day event can come as two midnights of the event's own zone, told in UTC (23:00 the day before): the nearest day is meant (day-facts.js)
+const nearest = (v) => new Date(Date.parse(`${v.slice(0, 19)}Z`) + 43_200_000).toISOString().slice(0, 10);
 const time = (allDay, v) => ({ dateTime: allDay ? `${v}T00:00:00` : v.slice(0, 19), timeZone: 'UTC' });
 const event = (e, old) => ({
   ...(e.title !== undefined ? { subject: e.title } : {}), ...(e.location !== undefined ? { location: { displayName: e.location } } : {}), ...(e.notes !== undefined ? { body: { contentType: 'text', content: e.notes } } : {}),
@@ -35,7 +37,7 @@ const mayTell = (old, notify) => { if (old.mine && old.guests.length && !notify)
 export const calendar = {
   async get(g, id) {
     const e = await g.api(`/me/events/${q(id)}?$select=subject,start,end,isAllDay,location,attendees,isOrganizer`, { prefer: 'outlook.timezone="UTC"' });
-    const t = (v) => (e.isAllDay ? v.dateTime.slice(0, 10) : new Date(`${v.dateTime.slice(0, 19)}Z`).toISOString());
+    const t = (v) => (e.isAllDay ? nearest(v.dateTime) : new Date(`${v.dateTime.slice(0, 19)}Z`).toISOString());
     return { title: e.subject ?? '(no title)', allDay: !!e.isAllDay, start: t(e.start), end: t(e.end), location: e.location?.displayName, raw: e.attendees ?? [], guests: (e.attendees ?? []).map((a) => a.emailAddress?.address).filter(Boolean), mine: e.isOrganizer !== false };
   },
   async create(g, e) { return { id: (await post(g, '/me/events', event(e))).id }; },

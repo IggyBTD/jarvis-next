@@ -11,7 +11,10 @@ if (!Array.isArray(projects)) projects = [];
 
 let pushTimer = 0;
 let applying = false;   // a list that came from the server is not sent back
-const save = () => {
+let edits = 0;
+const touched = new Map(); // project id -> number of the edit: changed or deleted here and not on the server yet
+const save = (id) => {
+  if (id) touched.set(id, ++edits);
   try { localStorage.setItem(KEY, JSON.stringify(projects)); } catch { /* storage blocked */ }
   subscribers.forEach((cb) => cb());
   if (serverMode() && !applying) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 300); }
@@ -19,16 +22,25 @@ const save = () => {
 
 // With the JARVIS server on, the list lives there too (GET and PUT /api/projects), so the phone and every other device show the same projects.
 // The first sync after connecting merges (what the server has, plus what only this browser has); after that the server's list wins.
-const push = () => serverFetch('/projects', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projects }) }).catch(() => {});
+async function push() {
+  const sent = [...touched];
+  try {
+    const r = await serverFetch('/projects', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projects }) });
+    if (r.ok) for (const [id, n] of sent) if (touched.get(id) === n) touched.delete(id);
+  } catch { /* offline: what was changed stays marked and goes along with the next sync */ }
+}
+// The server's list with what was changed here since the last answer: another device's save, or a connection that was away, must not undo it.
+const withMine = (remote) => [...remote.flatMap((p) => (touched.has(p.id) ? projects.filter((q) => q.id === p.id) : [p])), ...projects.filter((p) => touched.has(p.id) && !remote.some((q) => q.id === p.id))];
 let merged = false;
 async function pull() {
   try {
     const r = await serverFetch('/projects');
     if (!r.ok) return;
     const remote = (await r.json()).projects ?? [];
-    const next = merged ? remote : [...remote, ...projects.filter((p) => !remote.some((q) => q.id === p.id))];
+    const known = withMine(remote);
+    const next = merged ? known : [...known, ...projects.filter((p) => !known.some((q) => q.id === p.id))];
     const changed = JSON.stringify(next) !== JSON.stringify(projects);
-    const local = !merged && next.length !== remote.length;
+    const local = touched.size > 0 || (!merged && next.length !== remote.length);
     merged = true;
     if (changed) { applying = true; projects = next; save(); applying = false; }
     if (local) push();
@@ -42,18 +54,18 @@ export const getProjectById = (id) => projects.find((p) => p.id === id);
 export function createProject(name = 'New project') {
   const p = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: name.slice(0, 60), instructions: '', created: Date.now() };
   projects.push(p);
-  save();
+  save(p.id);
   return p;
 }
 export function updateProject(id, patch) {
   const p = getProjectById(id);
   if (!p) return;
   Object.assign(p, patch);
-  save();
+  save(p.id);
 }
 export function deleteProject(id) {
   projects = projects.filter((p) => p.id !== id);
-  save();
+  save(id);
 }
 
 // What the model is told while a chat belongs to a project. The text is the user's own, marked as data.

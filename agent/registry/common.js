@@ -33,9 +33,10 @@ export function spawnTracked(spec, registry, key) {
   const { file, args = [], env = {}, cwd } = spec;
   if (registry.has(key)) throw new Error(`${key} is already running`);
   const child = spawn(file, args, { env: envFor(env), cwd, stdio: 'ignore', windowsHide: true, detached: false });
+  child.on('error', () => registry.delete(key));
+  if (child.pid === undefined) throw new Error(`cannot start ${file}`); // not found or not a program: 'error' follows, but the caller must not say it runs
   registry.set(key, { child, startedAt: Date.now(), spec: { file, args } });
   child.on('exit', () => registry.delete(key));
-  child.on('error', () => registry.delete(key));
   return child.pid;
 }
 
