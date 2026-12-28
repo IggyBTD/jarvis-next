@@ -46,4 +46,4 @@ Add it under `machines` in `config/server/machines.json` (os, host, port, worksp
 
 ## Add your own script
 
-Put it in `scripts/user/`, add an entry to `config/server/scripts.json` with its SHA-256, tier, platform and parameter schema. `run_user_script` runs only pinned files.
+Put it in `scripts/user/`, add an entry to `config/server/scripts.json` with its SHA-256 (any 64 hex digits at first), tier, platform and parameter schema. `run_user_script` runs only pinned files: after writing or changing one, read it and run `node scripts/pin-scripts.js --pin`, then stop the server and the agent once. Arguments arrive as environment variables (`JARVIS_ARG_NAME`). What is there already: docs/decisions.md S-04.
