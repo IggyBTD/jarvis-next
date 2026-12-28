@@ -38,6 +38,7 @@ function view(m) {
 export function createConversations({ dir, now = () => new Date(), onChange = () => {} }) {
   fs.mkdirSync(dir, { recursive: true });
   const cache = new Map();
+  const rows = new Map(); // the chat list, one row per file: name -> { stamp, row }
   const file = (id) => path.join(dir, `${id}.json`);
   const filesDir = (id) => path.join(dir, `${id}.files`); // the chat's attached images; a message holds their names
 
@@ -54,7 +55,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     cache.set(id, c);
     return c;
   }
-  const write = (c) => { if (cache.get(c.id) === c) writeJsonAtomic(file(c.id), { ...c, unlocked: [...c.unlocked] }); }; // a chat deleted while it was answered does not come back
+  const write = (c) => { if (cache.get(c.id) === c) { writeJsonAtomic(file(c.id), { ...c, unlocked: [...c.unlocked] }); rows.delete(`${c.id}.json`); } }; // a chat deleted while it was answered does not come back
   function save(c) {
     c.updatedAt = now().toISOString();
     write(c);
@@ -78,6 +79,30 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     const end = c.messages.findLast((m) => m.role !== 'system') ?? c.messages.at(-1); // a note to the model is not drawn, and the reason would go with it
     if (end) end.ended = ended;
   }
+  // One chat's row in the list. Every open window asks for the list after each saved message, and reading all chats for it took 46 ms at
+  // 1,000 chats, so a row is kept until its file changes. An empty chat keeps its row too (list leaves it out); a file that cannot be read now is tried next time.
+  const rowOf = ({ id, title, updatedAt, lastTarget, pinned, project, messages, mode, private: hidden }) => ({ id, title, updatedAt, lastTarget, pinned: !!pinned, ...(hidden ? { private: true } : {}), messages: messages.filter((m) => m.role === 'user').length, project: project ?? null,
+    // a coding session: started as one (mode 'code'), or the model has run the coding agent in it
+    mode: mode === 'code' || messages.some((m) => m.tool_calls?.some((t) => t.function?.name === 'agent_task')) ? 'code' : 'chat' });
+  function list() {
+    const names = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+    const there = new Set(names);
+    for (const f of rows.keys()) if (!there.has(f)) rows.delete(f);
+    const out = [];
+    for (const f of names) {
+      let stamp;
+      try { const s = fs.statSync(path.join(dir, f)); stamp = `${s.mtimeMs} ${s.size} ${s.ino}`; } catch { continue; } // deleted meanwhile
+      let kept = rows.get(f);
+      if (kept?.stamp !== stamp) {
+        const c = readJson(path.join(dir, f));
+        if (!c) { rows.delete(f); continue; }
+        kept = { stamp, row: rowOf(c) };
+        rows.set(f, kept);
+      }
+      if (kept.row.messages > 0) out.push({ ...kept.row });
+    }
+    return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
   return {
     get, finish,
     // a look at a chat that nobody has open, without keeping it in memory (searching the old ones, server/memory/recall.js); not to be changed
@@ -100,9 +125,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     keep: write, // what is written so far, without telling anyone
     append(c, msg) { c.messages.push({ ts: now().toISOString(), ...msg }); save(c); return msg; },
     save,
-    list: () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(dir, f))).filter(Boolean).map(({ id, title, updatedAt, lastTarget, pinned, project, messages, mode, private: hidden }) => ({ id, title, updatedAt, lastTarget, pinned: !!pinned, ...(hidden ? { private: true } : {}), messages: messages.filter((m) => m.role === 'user').length, project: project ?? null,
-      // a coding session: started as one (mode 'code'), or the model has run the coding agent in it
-      mode: mode === 'code' || messages.some((m) => m.tool_calls?.some((t) => t.function?.name === 'agent_task')) ? 'code' : 'chat' })).filter((c) => c.messages > 0).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    list,
     // The model's name for a chat (chat-names.js). at: the person's messages when it looked. An empty title keeps the old one. The chat
     // keeps its place in the list (updatedAt stays). True when the name changed; false for a deleted chat or a name typed by hand.
     rename(id, title, at) {
