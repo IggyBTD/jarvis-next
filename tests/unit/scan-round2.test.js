@@ -140,3 +140,11 @@ test('memory: "tomorrow at 9.05" is tomorrow, not the 9th of May; real dates sti
   for (const [w, day] of [['tomorrow at 9.05', '2026-12-29'], ['tomorrow at 5.30', '2026-12-29'], ['mañana a las 8.05', '2026-12-29'], ['demain à 8.05', '2026-12-29'], ['Friday 9.45', '2027-01-01'], ['tomorrow, 9.05 am', '2026-12-29'], ['at 9.05', null],
     ['on 14/1', '2027-01-14'], ['14.1', '2027-01-14'], ['the 14.01.2027', '2027-01-14'], ['10.12', '2026-12-10'], ['tomorrow, 31/2', null]]) assert.equal(on(w), day, w);
 });
+
+test('a background program that is not there is an error, not a success without a process', async () => {
+  const { spawnTracked } = await import('../../agent/registry/common.js');
+  const running = new Map();
+  assert.throws(() => spawnTracked({ file: 'jarvis-no-such-program' }, running, 'dev:x'), /cannot start/);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(running.size, 0);
+});
