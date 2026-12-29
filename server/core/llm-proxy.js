@@ -44,7 +44,7 @@ export function createLlmProxy({ llm, queue, audit, modelId, perToken = 2, maxTo
           res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'text/event-stream', 'cache-control': 'no-cache' });
           for await (const chunk of up.body) {
             arm();
-            if (!res.write(chunk)) await once(res, 'drain');
+            if (!res.write(chunk)) await once(res, 'drain', { signal }); // a client that leaves while it is behind never drains: the signal ends the wait
           }
           res.end();
         } finally { done(); }
