@@ -22,7 +22,10 @@ async function openRepo(repo, ctx, { overridden = null } = {}) {
   const nul = ctx.os === 'win32' ? 'NUL' : '/dev/null';
   const env = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: nul, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '', GIT_ASKPASS: '', GIT_SSH_COMMAND: '' };
   const safe = ['-C', repo, '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${nul}`, '-c', 'core.pager=cat', '-c', 'core.untrackedCache=false', '--no-pager'];
-  const git = (args, timeoutMs = 20_000) => ctx.runProgram({ file: 'git', args: [...safe, ...args], env, timeoutMs, cwd: repo });
+  // A repository inside this one has its own config, which nobody checked: status and diff would run git in it, and the filter it names. The
+  // flag and not the setting diff.ignoreSubmodules: a .gitmodules file of the project outranks the setting.
+  const shut = (args) => { const i = args.findIndex((a, n) => (a === 'status' || a === 'diff') && args.slice(0, n).every((x, k) => x === '-c' || args[k - 1] === '-c')); return i === -1 ? args : [...args.slice(0, i + 1), '--ignore-submodules=all', ...args.slice(i + 1)]; };
+  const git = (args, timeoutMs = 20_000) => ctx.runProgram({ file: 'git', args: [...safe, ...shut(args)], env, timeoutMs, cwd: repo });
 
   const cfg = await git(['config', '--local', '--list', '--name-only']);
   if (cfg.code !== 0) throw new Error(`cannot read the repository config: ${cfg.stderr.trim().slice(0, 200)}`);
@@ -47,6 +50,11 @@ export async function gitSnapshot(rawPath, name, ctx) {
   const { repo, git } = await gitContext(rawPath, ctx);
   const head = await git(['rev-parse', '--verify', 'HEAD']);
   if (head.code !== 0) return { repo, snapshot: null, note: 'the repository has no commits yet' };
+  // "stash create" takes no --ignore-submodules and would run git in every repository inside this one, with that one's own config
+  const listed = await git(['ls-files', '--stage', '-z']);
+  if (listed.code !== 0) return { repo, snapshot: null, note: 'git could not list the files, so no snapshot was made' };
+  const inner = listed.stdout.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
+  if (inner.some((d) => fs.existsSync(path.join(repo, d, '.git')))) return { repo, snapshot: null, note: 'the repository has another one inside it, so no snapshot was made' };
   const made = await git(['stash', 'create']);
   const sha = made.stdout.trim() || head.stdout.trim();
   const ref = await git(['update-ref', `refs/jarvis/snapshots/${name}`, sha]);
