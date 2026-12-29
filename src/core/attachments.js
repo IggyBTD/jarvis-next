@@ -1,7 +1,7 @@
 // Files queued for the next message. Documents are turned into text and put in the prompt
 // (plain text and code, PDF, Word, PowerPoint, Excel); images go as image_url parts (visual
 // model only). Extraction lives in file-extract.js; pdf.js is loaded on first use.
-import { kindOf, decodeText, extractDocx, extractPptx, extractXlsx, fitToBudget } from '../../shared/file-extract.js';
+import { kindOf, decodeText, extractDocx, extractPptx, extractXlsx, fitToBudget, needsOcr } from '../../shared/file-extract.js';
 
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -10,7 +10,8 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const TEXT_BUDGET = 48000;
 
 // One queue per chat, so a file never goes out in another one (drafts.js says which chat is open). In memory only. A queue holds
-// items: { name, kind: 'text' | 'image', content, thumb? (a picture of a PDF's first page) }, the errors to show and how many files are being read.
+// items: { name, kind: 'text' | 'image', content, thumb? (a picture of a PDF's first page), scan? (a PDF the server is still reading: its
+// AbortController; content is empty till then) }, the errors to show and how many files are being read.
 const newQueue = () => ({ items: [], errors: [], reading: 0 });
 const queues = new Map(); // chat -> queue, for the chats that are not open
 let queue = newQueue();
@@ -25,7 +26,8 @@ export function openQueue(chat) {
   notify();
 }
 export const renameQueue = (chat) => { queueOf = chat; };
-export const forgetQueue = (chat) => queues.delete(chat);
+const drop = (item) => item.scan?.abort();
+export const forgetQueue = (chat) => { queues.get(chat)?.items.forEach(drop); queues.delete(chat); };
 
 const listeners = new Set();
 const notify = () => listeners.forEach((cb) => cb([...queue.items]));
@@ -55,12 +57,40 @@ async function extractPdf(buffer, preview) {
   const pages = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const { items: runs } = await (await doc.getPage(n)).getTextContent();
-    const text = runs.map((r) => r.str + (r.hasEOL ? '\n' : '')).join('').trim();
-    pages.push(`--- Page ${n} ---\n${text}`);
+    pages.push({ n, text: runs.map((r) => r.str + (r.hasEOL ? '\n' : '')).join('').trim() });
   }
   await task.destroy();
-  if (!pages.some((p) => p.split('\n').slice(1).join('').trim())) throw new Error('no selectable text (a scanned PDF needs OCR)');
-  return pages.join('\n\n');
+  return pages;
+}
+
+const NO_TEXT = 'no selectable text (a scanned PDF needs OCR)';
+// Pages with little or no text of their own may be pictures of text, which only the server reads. The card stands for the file meanwhile and
+// removing it stops the reading; nothing goes out before it is done (chat-ui.js). local: what the browser found, kept if the reading fails.
+function readScan({ serverFetch }, items, file, item, local, { onFail, onNote }) {
+  item.scan = new AbortController();
+  items.push(item);
+  notify();
+  const { signal } = item.scan;
+  (async () => {
+    let got;
+    try {
+      const res = await serverFetch('/scan', { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: file, signal });
+      got = await res.json().catch(() => ({}));
+      if (!res.ok) got = { error: got.error ?? `the server refused it (HTTP ${res.status})` };
+    } catch { got = { error: 'the JARVIS server could not be reached' }; }
+    const at = items.indexOf(item);
+    if (signal.aborted || at === -1) return;
+    delete item.scan;
+    const why = got.error?.replace(/\.$/, '');
+    if (why && !local.text) { items.splice(at, 1); onFail?.(`${file.name}: ${why}`); }
+    else if (why) { item.content = `Pages with little or no text were not read: ${why}.\n\n${local.text}`; onNote?.(`${file.name}: some pages were not read: ${why}.`); }
+    else {
+      item.content = got.text;
+      const missing = got.note.split('\n').filter((line) => line.startsWith('Not read')).join(' ');
+      if (missing) onNote?.(`${file.name}: ${missing}`);
+    }
+    notify();
+  })();
 }
 
 function toDataUrl(buffer, mime) {
@@ -73,7 +103,8 @@ function toDataUrl(buffer, mime) {
 const EXTRACTORS = { pdf: extractPdf, docx: extractDocx, pptx: extractPptx, xlsx: extractXlsx };
 
 // Returns an error string, or null on success. The file goes to the chat it was given in, also when another one is open by the time it is read.
-export async function addFile(file, { items } = queue) {
+// A scan is still being read by the server when this returns: what goes wrong then is told to onFail, what was left out to onNote.
+export async function addFile(file, { items } = queue, { onFail, onNote } = {}) {
   const kind = kindOf(file.name, file.type);
   try {
     if (kind === 'image') {
@@ -84,7 +115,18 @@ export async function addFile(file, { items } = queue) {
       if (file.size > MAX_FILE_BYTES) return `${file.name}: over 30 MB`;
       const buffer = await file.arrayBuffer();
       const preview = {};
-      const text = kind === 'text' ? decodeText(buffer) : await EXTRACTORS[kind](buffer, preview);
+      let text = kind === 'text' ? decodeText(buffer) : await EXTRACTORS[kind](buffer, preview);
+      if (kind === 'pdf') {
+        const pages = text, any = pages.some((p) => p.text);
+        text = pages.map((p) => `--- Page ${p.n} ---\n${p.text}`).join('\n\n');
+        // loaded only here: the phone takes sentParts from this file and must not get the desktop's link to the server with it
+        const link = pages.some((p) => needsOcr(p.text)) ? await import('./server-link.js') : null;
+        if (link?.serverMode() && link.isOnline()) { // the File, not the buffer: pdf.js has taken that one
+          readScan(link, items, file, { name: file.name, kind: 'text', content: '', thumb: preview.src }, { text: any ? text : '' }, { onFail, onNote });
+          return null;
+        }
+        if (!any) throw new Error(NO_TEXT);
+      }
       if (text === null) return `${file.name}: this file type cannot be read as text`;
       if (!text.trim()) return `${file.name}: the file is empty`;
       items.push({ name: file.name, kind: 'text', content: text, thumb: preview.src });
@@ -97,12 +139,13 @@ export async function addFile(file, { items } = queue) {
 }
 
 export function removeAttachment(index) {
-  queue.items.splice(index, 1);
+  queue.items.splice(index, 1).forEach(drop);
   notify();
 }
 
 export const hasImages = () => queue.items.some((i) => i.kind === 'image');
 export const hasAttachments = () => queue.items.length > 0;
+export const readingScan = () => queue.items.find((i) => i.scan)?.name ?? null;
 export const attachmentNames = () => queue.items.map((i) => i.name);
 
 // What the person pointed at on the screen (point-at.js): one card with its picture and its text. `sight` says whether the model can see now.
@@ -153,7 +196,8 @@ export function sentParts(m) {
 // takes them as an upload); putBack() restores the queue when the message could not be sent.
 export function takeAsContent(text, budget = TEXT_BUDGET) {
   const { items } = queue;
-  const taken = items.splice(0);
+  const taken = items.filter((i) => !i.scan); // one still being read stays for the next message: it never goes out half read
+  items.splice(0, items.length, ...items.filter((i) => i.scan));
   const texts = taken.filter((i) => i.kind !== 'image');
   const textFiles = fitToBudget(texts, budget); // in the same order, and it keeps no `kind`
   const images = taken.filter((i) => i.kind === 'image' || seen(i)).map((i) => (i.kind === 'image' ? { url: i.content, file: i.file } : { url: i.image, file: i.file }));

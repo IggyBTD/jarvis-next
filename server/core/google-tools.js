@@ -114,7 +114,7 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
     return (j.files ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.mimeType.startsWith(DOC) ? f.mimeType.slice(DOC.length) : f.mimeType, modified: f.modifiedTime, owner: f.owners?.[0]?.displayName ?? '' }));
   }));
 
-  reg('google_drive_read', ({ account, id, full, part }) => firstOf(account, async (g, a) => {
+  reg('google_drive_read', ({ account, id, full, part, from_page: fromPage }) => firstOf(account, async (g, a) => {
     const meta = await g.api(g.endpoints.drive, `/files/${q(id)}?supportsAllDrives=true&fields=${q('id,name,mimeType,size,modifiedTime')}`);
     const base = { account: label(a), id, name: meta.name, type: meta.mimeType, modified: meta.modifiedTime };
     const exportAs = meta.mimeType === `${DOC}spreadsheet` ? 'text/csv' : [`${DOC}document`, `${DOC}presentation`].includes(meta.mimeType) ? 'text/plain' : null;
@@ -124,7 +124,7 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
       const cannot = (e) => ({ ...base, note: `Only its details are available: ${e.message}.` });
       try { readable(meta.name, Number(meta.size ?? 0), meta.mimeType); } catch (e) { return cannot(e); }
       const bytes = await g.api(g.endpoints.drive, `/files/${q(id)}?alt=media&supportsAllDrives=true`, 'bytes');
-      let got; try { got = await textFromBytes(meta.name, bytes, { mime: meta.mimeType }); } catch (e) { return cannot(e); }
+      let got; try { got = await textFromBytes(meta.name, bytes, { mime: meta.mimeType, fromPage }); } catch (e) { return cannot(e); }
       return { ...base, ...(got.pages ? { pages: got.pages } : {}), ...onePart(got.text, part, 5000) };
     }
     const path = exportAs ? `/files/${q(id)}/export?mimeType=${q(exportAs)}` : `/files/${q(id)}?alt=media&supportsAllDrives=true`;

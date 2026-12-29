@@ -3,7 +3,7 @@
 import { pageZoom } from './zoom.js';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { chat, setMode, getMode, getPreset, onEvent } from './llm-client.js';
-import { hasImages, takeAsContent, fileCard, splitAttached, sentParts, TEXT_BUDGET } from './attachments.js';
+import { hasImages, readingScan, takeAsContent, fileCard, splitAttached, sentParts, TEXT_BUDGET } from './attachments.js';
 import { textBudget } from '../../shared/file-extract.js';
 import { pulse, setThinking } from './mesh-state.js';
 import { phaseText } from '../../shared/steps.js';
@@ -676,6 +676,12 @@ async function send(given, { quiet = false } = {}) {
   if (!command && serverMode() && !isOnline()) { // nothing goes out, nothing runs here instead, and the text stays where it is
     if (!typed) giveBack(text);
     sayNotSent();
+    return;
+  }
+  const scan = !command && readingScan();
+  if (scan) { // it would go out without the file: it waits, and the text stays
+    if (!typed) giveBack(text);
+    addLine('system', `Still reading the scan in ${scan}. Send when it is done, or remove the file.`, { meta: '' });
     return;
   }
   busy = true;

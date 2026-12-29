@@ -115,11 +115,11 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     const j = await g.api(`/me/drive/root/search(q='${q(query.replace(/'/g, "''"))}')?$top=${max}&$select=id,name,file,folder,lastModifiedDateTime,createdBy,webUrl`);
     return (j.value ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.folder ? 'folder' : f.file?.mimeType ?? '', modified: f.lastModifiedDateTime, owner: f.createdBy?.user?.displayName ?? '', link: f.webUrl }));
   }));
-  reg('microsoft_onedrive_read', ({ account, id, part }) => firstOf(account, async (g, a) => {
+  reg('microsoft_onedrive_read', ({ account, id, part, from_page: fromPage }) => firstOf(account, async (g, a) => {
     const f = await g.api(`/me/drive/items/${q(id)}?$select=id,name,size,file,folder,lastModifiedDateTime`);
     if (f.folder) throw new Error('that is a folder');
     readable(f.name, f.size ?? 0);
-    const got = await textFromBytes(f.name, await g.api(`/me/drive/items/${q(id)}/content`, {}, { as: 'bytes' })); // Graph sends on to a storage address; fetch leaves the login behind there
+    const got = await textFromBytes(f.name, await g.api(`/me/drive/items/${q(id)}/content`, {}, { as: 'bytes' }), { fromPage }); // Graph sends on to a storage address; fetch leaves the login behind there
     return { account: label(a), id, name: f.name, modified: f.lastModifiedDateTime, ...(got.pages ? { pages: got.pages } : {}), ...onePart(got.text, part) };
   }));
 

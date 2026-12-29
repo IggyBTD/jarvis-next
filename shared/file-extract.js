@@ -156,6 +156,9 @@ export function decodeText(buffer) {
 
 const ext = (name) => name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
 
+// A PDF page is taken for a possible scan when it has under 40 letters and digits of its own (a page number, a scanner app's stamp).
+export const needsOcr = (text) => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 40;
+
 // What kind of attachment a file is: 'image', 'pdf', 'docx', 'pptx', 'xlsx', 'legacy-office' or 'text'.
 export function kindOf(name, mime = '') {
   const e = ext(name);
