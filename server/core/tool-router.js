@@ -127,6 +127,10 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
   const contract = new Map(cfg.actions.actions.map((a) => [a.name, a]));
   const scriptTier = (args) => cfg.scripts.scripts.find((s) => s.name === args?.name)?.tier ?? 'T3';
 
+  // A script that scripts.json marks as computing only, on this machine: it needs no question in a chat that read outside content, and its answer
+  // brings nothing in from outside (taint.js). Only the config says so, never the script or what it prints.
+  const computesOnly = (name, args, target) => name === 'run_user_script' && cfg.scripts.scripts.some((s) => s.name === args?.name && s.platform === osOf(target) && s.tier === 'T0' && s.computes === true);
+
   // definition: { name, description, category, tier | tierOf(args), params, handler(args, ctx), alwaysOn?, dryRun?(args), available?() }
   // dryRun: what the approval card shows under "What it would do"; it may ask the service what an id stands for, and must change nothing
   // available: false while the service behind the tool is not connected; it is then not offered to the model (a short list keeps it sharp)
@@ -231,7 +235,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     // the chat holds anything private from somewhere else.
     const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: toolCaps(def, target, ctx) }).catch(() => null) : null;
     const lent = inLent ? { tab: inLent.tab, words: !ctx.tainted || ctx.taintWeb === true || ctx.taintLent === inLent.site } : null;
-    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
+    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { computes: computesOnly(call.name, args, target), allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
     // a tool with a preview says in words what it does; the arguments themselves are on the card in full either way
     const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : def.dryRun ? `${describeCall(call.name, args).doing}.` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;
@@ -289,7 +293,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     await audit.append({ ...base, action: name, args, tier, decision: how, outcome: ok ? 'ok' : `error: ${clip(error, 120)}`, durationMs }).catch(() => {}); // it already ran; the started line is on record
     const label = tag(target);
     const body = ok ? wrapUntrusted(`${name} result from ${label}`, def.render ? def.render(data ?? null) : JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
-    return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...own });
+    return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...own, ...(computesOnly(name, args, target) ? { computed: true } : {}) });
   }
 
   // What the handler of an internal tool gets, inside a call that policy, the gate and the audit have already seen: the browser tools the

@@ -190,7 +190,7 @@ export function summarizeResult(name, data, error) {
 }
 
 // What a saved tool message says about how the call went (the router writes "[PC] name finished:", "... failed:", "... was not run:").
-export const resultState = (content) => { const s = String(content).slice(0, 300); return /needs approval and nobody/.test(s) ? 'queued' : /did not approve/.test(s) ? 'denied' : /Cancelled before/.test(s) ? 'stopped' : /\] \S+ finished:/.test(s) ? 'ok' : 'failed'; };
+export const resultState = (content) => { const s = String(content).slice(0, 300); return /needs approval and nobody/.test(s) ? 'queued' : /did not approve/.test(s) ? 'denied' : /Cancelled before|^The server stopped during this step/.test(s) ? 'stopped' : /\] \S+ finished:/.test(s) ? 'ok' : 'failed'; };
 
 // A saved tool message ("[PC] name finished:\n<untrusted ...>{json}</untrusted>") back into a summary, for chats that are reopened.
 export function summarizeSaved(name, content) {

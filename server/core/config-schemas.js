@@ -88,7 +88,7 @@ export const SCHEMAS = {
   'scripts.json': obj({
     scripts: {
       type: 'array',
-      items: obj({ name: { type: 'string', pattern: '^[a-z][a-z0-9_-]{1,40}$' }, file: str, sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' }, tier, platform: { enum: ['win32', 'darwin'] }, params: { type: 'object' }, description: { type: 'string' } },
+      items: obj({ name: { type: 'string', pattern: '^[a-z][a-z0-9_-]{1,40}$' }, file: str, sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' }, tier, computes: { type: 'boolean' }, platform: { enum: ['win32', 'darwin'] }, params: { type: 'object' }, description: { type: 'string' } },
         ['name', 'file', 'sha256', 'tier', 'platform', 'params']),
     },
   }, ['scripts']),

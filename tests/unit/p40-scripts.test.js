@@ -184,9 +184,11 @@ test('every listed script is pinned as it is, on both computers alike, and compu
   const of = (os) => manifest.scripts.filter((s) => s.platform === os && OURS.includes(s.name)).map(({ platform: _, ...s }) => s);
   assert.deepEqual(of('win32').map((s) => s.name), OURS); assert.deepEqual(of('win32'), of('darwin')); // scriptTier looks a script up by its name alone
   assert.match(fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8'), /^scripts\/user\/\* -text$/m);
+  assert.deepEqual(manifest.scripts.filter((s) => s.computes && s.tier !== 'T0'), [], 'computes goes with T0, which the look at the code below covers');
   // T0 runs without a question in every mode, so a T0 script may reach nothing: its arguments, the clock and standard output
   for (const s of manifest.scripts.filter((x) => x.tier === 'T0')) {
     const code = fs.readFileSync(path.join(DIR, s.file), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    if (OURS.includes(s.name)) assert.equal(s.computes, true, s.name);
     assert.doesNotMatch(code, /\bimport\b|\brequire\b|\beval\b|\bFunction\s*\(|\bfetch\b|\bWebSocket\b|\bXMLHttpRequest\b|getBuiltinModule|\bbinding\b|\bglobalThis\b|\bconstructor\b|\bWebAssembly\b|\bWorker\b/, s.file);
     assert.deepEqual([...new Set([...code.matchAll(/\bprocess\b(\.\w+)?/g)].map((m) => m[1]))].filter((p) => !['.env', '.exitCode'].includes(p)), [], s.file);
     assert.ok([...code.matchAll(/process\.env(.{0,14})/g)].every((m) => m[1].startsWith('[`JARVIS_ARG_')), s.file);
@@ -221,8 +223,8 @@ test('the model is told of each script in a short text that never changes, and n
   for (const mode of ['auto', 'manual', 'plan', 'accept-edits', 'bypass']) {
     const p = createPolicy(t.cfg.policy, { getMode: () => mode });
     assert.equal(p.decide({ name: 'run_user_script', tier: 'T0' }).mode, 'auto', mode);
-    // The tainted-chat rule is not touched: a script's answer counts as outside content, so later runs in the same chat ask (docs/decisions.md S-05).
-    assert.equal(taintOf('run_user_script', { ok: true }), 'run_user_script result');
+    // Any other script: its answer counts as outside content, and in a chat that has read some it asks (docs/decisions.md S-45).
+    assert.equal(taintOf('run_user_script', { ok: true, data: { computed: true } }), 'run_user_script result');
     assert.equal(p.decide({ name: 'run_user_script', tier: 'T0', taintAsk: askWhenTainted('run_user_script', { name: 'calc', args: '{"expr":"1+1"}' }) }).mode, 'ask', mode);
   }
 });
@@ -238,7 +240,16 @@ test('the whole way: router, policy, audit, a real agent over HTTP, the script a
     const call = { name: 'run_user_script', arguments: JSON.stringify({ name: 'calc', args: '{"expr":"47*86"}' }) };
     const r = await router.invoke(call, { target: 'pc', source: 'user' });
     assert.equal(r.ok, true, r.content); assert.match(r.content, /4042/); assert.equal(JSON.parse(r.data.stdout).value, 4042);
-    assert.equal((await router.invoke(call, { target: 'pc', source: 'user', tainted: true })).ok, false); // that one asks, and nobody is there
+    // the owner's choice (S-45): a script that only computes runs unasked in a chat that has read outside content, and its answer keeps a clean chat clean
+    assert.equal(r.computed, true); assert.equal(taintOf('run_user_script', r), null);
+    const failed = await router.invoke({ ...call, arguments: JSON.stringify({ name: 'calc', args: '{"expr":"1/0"}' }) }, { target: 'pc', source: 'user' }); assert.equal(taintOf('run_user_script', failed), null);
+    assert.equal((await router.invoke(call, { target: 'pc', source: 'user', tainted: true })).ok, true);
+    // without the mark, or with a tier above T0, nothing changes: it asks, and nobody is there
+    for (const change of [{ computes: undefined }, { tier: 'T1' }]) {
+      const before = c.cfg.scripts.scripts; c.cfg.scripts.scripts = before.map((s) => ({ ...s, ...change }));
+      const asks = await router.invoke(call, { target: 'pc', source: 'user', tainted: true }); assert.equal(asks.ok, false); assert.equal(asks.computed, undefined);
+      c.cfg.scripts.scripts = before;
+    }
   } finally { await agent?.close(); c.cleanup(); }
 });
 

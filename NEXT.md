@@ -10,7 +10,7 @@ Built 2026-12-28: eleven scripts that JARVIS picks and fills in, so the answer i
 Still to do:
 
 - Try them with the real model on the PC: does it pick the right one, and does it use one where it used to work the sum out itself? Stop the server and the agent once first, they read the list at start.
-- Decide whether a second script in the same chat may run without asking (S-05). Now it asks, because every script answer marks the chat as holding outside content.
+- Decided on 2026-12-29 (S-45): a script that only computes runs without asking and leaves the chat clean. Other scripts still ask.
 - Look through the real chats (they are only on the PC) for what else comes back often. Next in line: vectors, systems of equations, truth tables, a word count of a whole file.
 
 ## 2. Find out why Ternary (Bonsai 2.5 27B) takes so much space

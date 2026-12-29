@@ -21,6 +21,20 @@ test('a cut-off tool call gets a result even when an earlier call had the same i
   assert.equal(c.messages.at(-1).content, 'Cancelled before it ran.');
 }));
 
+test('a call the server went down in is not said to have been cancelled: it may have run', () => inDir(async (dir) => {
+  const { createConversations } = await import('../../server/core/conversations.js');
+  const { resultState } = await import('../../shared/steps.js');
+  const store = createConversations({ dir });
+  const c = store.ensure('c-down');
+  store.addUser(c, { text: 'send it' });
+  c.writing = { text: '', target: 'pc' };
+  store.append(c, { role: 'assistant', content: '', tool_calls: [{ id: 'm1', type: 'function', function: { name: 'mail_send', arguments: '{}' } }] });
+  const said = createConversations({ dir }).get('c-down').messages.find((m) => m.role === 'tool').content; // the next start
+  assert.match(said, /not known whether it ran/);
+  assert.doesNotMatch(said, /Cancelled/);
+  assert.equal(resultState(said), 'stopped');
+}));
+
 test('a daily job that failed all day is retried again on the next day', () => inDir(async (dir) => {
   const { createScheduler } = await import('../../server/core/scheduler.js');
   let t = Date.parse('2026-12-01T07:00:00Z');

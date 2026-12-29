@@ -35,6 +35,9 @@ function view(m) {
   return m.stats ? { ...base, stats: m.stats } : base;
 }
 
+// The server went away in the middle of a call: a mail may be out or not. Read by the model and shown on the step (resultState, shared/steps.js).
+const UNKNOWN = 'The server stopped during this step. It is not known whether it ran: check before doing it again.';
+
 export function createConversations({ dir, now = () => new Date(), onChange = () => {} }) {
   fs.mkdirSync(dir, { recursive: true });
   const cache = new Map();
@@ -49,7 +52,7 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     try { raw = fs.readFileSync(file(id), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } // a file that is only locked is not a chat that is not there
     let c;
     try { c = JSON.parse(raw); } catch { fs.renameSync(file(id), `${file(id)}.damaged`); return null; } // set aside: a new chat of this name must not write over it
-    if (c.writing) finish(c, 'The server stopped before this was finished.');
+    if (c.writing) finish(c, 'The server stopped before this was finished.', UNKNOWN);
     c.unlocked = new Set(c.unlocked ?? []);
     c.taint = stateOf(c); // a chat saved before the tainted-chat rule gets its state from its history (taint.js)
     cache.set(id, c);
@@ -68,14 +71,14 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
     return c;
   }
   // The reply is over, however it went: what was written of it stays (marked partial), a tool call never stays without a result, and
-  // `ended` says what happened. Does not save.
-  function finish(c, ended) {
+  // `ended` says what happened. cut: what is said of a call that has no result. Does not save.
+  function finish(c, ended, cut = 'Cancelled before it ran.') {
     const { text = '', target = null } = c.writing ?? {};
     delete c.writing;
     const add = (m) => c.messages.push({ ts: now().toISOString(), ...m });
     const at = c.messages.findLastIndex((m) => m.role === 'assistant' && m.tool_calls);
     const after = c.messages.slice(at + 1); // only what follows the call: ids like call_inline_0 come back in every round (llm-client.js)
-    for (const tc of c.messages[at]?.tool_calls ?? []) if (!after.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? 'unknown', content: 'Cancelled before it ran.', target });
+    for (const tc of c.messages[at]?.tool_calls ?? []) if (!after.some((m) => m.tool_call_id === tc.id)) add({ role: 'tool', tool_call_id: tc.id, name: tc.function?.name ?? 'unknown', content: cut, target });
     if (text) add({ role: 'assistant', content: text, target, partial: true });
     const end = c.messages.findLast((m) => m.role !== 'system') ?? c.messages.at(-1); // a note to the model is not drawn, and the reason would go with it
     if (end) end.ended = ended;

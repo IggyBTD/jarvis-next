@@ -103,6 +103,7 @@ export function taintOf(name, result) {
   if (r.refused === true || r.denied === true || r.queued === true) return null;
   if (r.private === true) return `a tab the person lent${typeof r.lentSite === 'string' ? ` (${r.lentSite})` : ''}`; // a page where they may be signed in: no longer "web only"
   if (typeof name === 'string' && CLEAN.has(name)) return null;
+  if (name === 'run_user_script' && r.computed === true) return null; // the router's word, from scripts.json: this script only computes with its arguments, so its answer is as clean as the chat they came from
   if (name === 'recall' && r.ok === true && plain(r.data) && r.data.clean === true) return null;
   return `${safeName(name)} ${r.ok === false ? 'error' : 'result'}`;
 }
@@ -114,10 +115,12 @@ export function taintOf(name, result) {
 // Policy: a set taintAsk turns 'auto' into 'ask' for every tier and source, and into 'deny' (not queueable) for 'scheduled'.
 // page: the address of the page JARVIS's own browser showed last in this chat (tool-router.js), for the steps on a search page.
 // said: the person's own newest words, without files and pasted blocks.
+// computes: a ready-made script that scripts.json marks as computing only (tool-router.js): what goes in reaches no file, no network and nobody else.
 // webOnly: the chat holds nothing but web pages the model opened, and the person's mode runs everything that is not T3 (tool-router.js).
-export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, page = null, said = '' } = {}) {
+export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, page = null, said = '', computes = false } = {}) {
   try {
     if (!plain(args)) return { reason: REASON.other, show: visible(json(args)) };
+    if (name === 'run_user_script' && computes === true) return null;
     // looking something up, and opening what the search page lists (by its mark: the address is the search site's, not the model's)
     if (name === 'browser_navigate' && (isSearchPage(args.url) || namedByPerson(args.url, said))) return null;
     if (page && onSearchSite(page) && ((name === 'browser_click' && typeof args.ref === 'string' && args.text === undefined && args.selector === undefined)
