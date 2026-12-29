@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { testConfig, tmpDir, rmDir } from './helpers.js';
+import { testConfig, tmpDir, rmDir, waitFor } from './helpers.js';
 import { createFakeOpencode } from './mocks/fake-opencode.js';
 import { createRegistry } from '../agent/registry/mod.js';
 import { createAgent } from '../agent/index.js';
@@ -33,7 +33,7 @@ export function stubSpawn() {
   return fn;
 }
 
-export async function makeAgentStack({ edit = () => {}, taskTimeoutMs, variant = 'new', clients = 1, mode = 'manual', os = null } = {}) { // os: 'darwin' runs the whole path on a Linux machine too (the actions exist for win32 and darwin only)
+export async function makeAgentStack({ edit = () => {}, taskTimeoutMs, variant = 'new', clients = 1, mode = 'manual', os = process.platform === 'win32' ? null : 'darwin' } = {}) { // os: 'darwin' runs the whole path on a Linux machine too (the actions exist for win32 and darwin only)
   const root = tmpDir('stack');
   const fake = await createFakeOpencode({ variant });
   const t = testConfig((f) => {
@@ -70,6 +70,8 @@ export async function makeAgentStack({ edit = () => {}, taskTimeoutMs, variant =
   await waitIdle();
   return {
     cfg, fake, manager, agent, router, gate, audit, bus, events, tasks, bridge, conversations, spawnFn, root, wsDir, tokens,
+    // a running task: the bridge answers only for sessions of one. Its session id, which is ses_1 (what fake.ask uses) for the first
+    async task(prompt = 'work') { const n = fake.rec.prompts.length; const r = await router.invoke({ name: 'agent_task', args: { prompt } }, { target: 'pc', source: 'user' }); if (!r.ok) throw new Error(r.error); await waitFor(() => fake.rec.prompts.length > n); return fake.rec.prompts[n].session; },
     approveAll(decision = 'approve') {
       const seen = new Set();
       const timer = setInterval(() => { for (const e of events.filter((x) => x.type === 'gate.request')) if (!seen.has(e.request.id)) { seen.add(e.request.id); gate.reply(e.request.id, decision, 't'); } }, 5);

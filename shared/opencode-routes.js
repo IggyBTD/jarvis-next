@@ -22,11 +22,20 @@ export function replyRequest(routes, { id, sessionID }, answer) {
   throw new Error('this OpenCode version does not advertise a permission reply route');
 }
 
+// A permission request that is too long to pass on whole (an edit carries its diff): what decides it stays, the rest goes. When even
+// that is too long only its name goes on, marked oversize, and the bridge refuses it: an answer has to come, or the task waits for ever.
+export function shortPermission(p, max) {
+  const m = p?.metadata ?? {};
+  const { id, sessionID, permission, type, patterns, pattern, title } = p ?? {};
+  const short = { id, sessionID, permission, type, patterns, pattern, title: typeof title === 'string' ? title.slice(0, 500) : undefined, metadata: Object.fromEntries(['command', 'cmd', 'filepath', 'url'].filter((k) => k in m).map((k) => [k, m[k]])) };
+  return JSON.stringify(short).length <= max ? short : { id, sessionID, permission, type, oversize: true };
+}
+
 // One permission request in either event shape, reduced to what the gate needs.
 export function parsePermission(properties = {}) {
   const meta = properties.metadata ?? {};
   const kind = String(properties.permission ?? properties.type ?? 'unknown').toLowerCase();
   const patterns = [].concat(properties.patterns ?? properties.pattern ?? []).map(String);
   const command = meta.command ?? meta.cmd ?? (kind === 'bash' ? patterns[0] : undefined);
-  return { id: String(properties.id ?? ''), sessionID: properties.sessionID ? String(properties.sessionID) : null, kind, patterns, command: command == null ? null : String(command), title: properties.title ?? null, metadata: meta };
+  return { id: String(properties.id ?? ''), sessionID: properties.sessionID ? String(properties.sessionID) : null, kind, patterns, command: command == null ? null : String(command), title: properties.title ?? null, metadata: meta, oversize: properties.oversize === true };
 }

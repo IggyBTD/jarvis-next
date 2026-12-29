@@ -93,7 +93,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
       if (r.status >= 300) log(`the permission reply was refused (${r.status}): ${clip(r.json?.error ?? '', 300)}`);
       // the agent does not take this server's answers (no key there, another key, a wrong clock): OpenCode would wait until the timeout, so
       // the task ends now and says what to do
-      if (r.status === 403) tasks?.failRunning(machine, `the approval did not reach the coding agent: ${clip(r.json?.error ?? 'refused', 300)}`);
+      if (r.status === 403) tasks?.failRunning(machine, `the approval did not reach the coding agent: ${clip(r.json?.error ?? 'refused', 300)}`, { waiting: true });
       return r.status < 300;
     } catch (e) {
       log(`permission reply failed: ${e.message}`);
@@ -109,6 +109,14 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     if (s.seen.size > 500) s.seen.delete(s.seen.values().next().value);
     const task = tasks?.bySession(machine, p.sessionID);
     const base = { component: 'opencode-bridge', target: machine, source: 'agent', taskId: task?.id };
+    // Only work JARVIS started, and has not stopped, gets an answer other than no. The same for a request that did not arrive whole: nobody
+    // can be asked about what cannot be shown.
+    const no = tasks && !task ? 'it belongs to no running task of JARVIS' : p.oversize ? 'the request was too long to arrive whole' : null;
+    if (no) {
+      await audit.append({ ...base, action: `opencode_${p.kind}`, args: { sessionID: p.sessionID, patterns: p.patterns.slice(0, 3).map((x) => clip(x, 200)) }, tier: 'T3', decision: 'deny', outcome: 'rejected', reason: no }).catch(() => {});
+      await respond(machine, p, 'reject', task?.id);
+      return;
+    }
 
     let tier = 'T2';
     let action = `opencode_${p.kind}`;
@@ -182,7 +190,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     const why = 'a permission was answered outside JARVIS (something used OpenCode directly), so the task was stopped';
     audit.append({ component: 'opencode-bridge', target: machine, source: 'agent', action: 'opencode_permission_replied', args: { id: id.slice(0, 80), reply: String(reply ?? '').slice(0, 20) }, tier: 'T3', decision: 'deny', outcome: 'tripwire', reason: why }).catch(() => {});
     voidInFlight(machine, why);
-    tasks?.failRunning(machine, why);
+    tasks?.failRunning(machine, why, { waiting: true });
     log(`tripwire on ${machine}: ${why}`);
     alert(`On the ${machines[machine]?.label ?? machine}, ${why}. Check what the coding agent ran.`);
   }

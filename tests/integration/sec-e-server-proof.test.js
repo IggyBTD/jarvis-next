@@ -22,6 +22,8 @@ const attacker = (s) => (method, route, body, extra = {}) => request(`http://127
 test('F4-1: the machine token alone cannot start a session, send a prompt or answer a permission, and OpenCode never sees the attempt', async () => {
   const s = await makeAgentStack({ os });
   try {
+    await s.task(); // the bridge answers only for a running task
+    const before = posts(s);
     const id = s.fake.ask({ command: 'make release' });
     await waitFor(() => s.events.some((e) => e.type === 'gate.request'));
     const send = attacker(s);
@@ -33,7 +35,7 @@ test('F4-1: the machine token alone cannot start a session, send a prompt or ans
         assert.match(r.json.error, /signature/);
       }
     }
-    assert.deepEqual(posts(s), [], 'nothing reached OpenCode');
+    assert.deepEqual(posts(s), before, 'nothing reached OpenCode');
     assert.ok(s.fake.pending.has(id), 'the permission still waits');
     // the same permission, answered by the person through the bridge
     const req = s.events.find((e) => e.type === 'gate.request').request;
@@ -50,6 +52,7 @@ test('F4-1: in Auto the bridge\'s own answers still arrive, on both reply routes
   for (const variant of ['new', 'old']) {
     const s = await makeAgentStack({ os, mode: 'auto', variant });
     try {
+      await s.task();
       s.fake.ask({ command: 'git status' });
       s.fake.ask({ permission: 'edit', patterns: ['src/app.js'] });
       await waitFor(() => s.fake.rec.replies.length === 2);
@@ -124,6 +127,7 @@ test('F4-1: a machine without the server key, or with another one, refuses the t
 test('F1-4: when the audit log cannot be written, an approval becomes a refusal', async () => {
   const s = await makeAgentStack({ os });
   try {
+    await s.task();
     s.fake.ask({ command: 'make x' });
     const req = (await waitFor(() => s.events.find((e) => e.type === 'gate.request'))).request;
     const append = s.audit.append;

@@ -12,13 +12,15 @@ import { markTainted, stateOf } from './taint.js';
 const ACTIVE = new Set(['queued', 'running']);
 const WORKSPACE_RE = /^(?!.*\.\.)[\w .-]+(\/[\w .-]+)*$/;
 
-export function createAgentTasks({ router, bus, audit, conversations, dataDir, taskTimeoutMs, modes, backend, onNote = null, now = () => new Date(), setTimer = setTimeout }) {
+export function createAgentTasks({ router, bus, audit, conversations, dataDir, taskTimeoutMs, modes, backend, onNote = null, now = () => new Date(), setTimer = setTimeout, haltMs = 5000 }) {
   const file = path.join(dataDir, 'agent-tasks.json');
   let tasks = readJson(file, []).map((t) => (ACTIVE.has(t.state) ? { ...t, state: 'failed', error: 'the server restarted while this task was running', endedAt: now().toISOString() } : t));
   const timers = new Map();   // task id -> timeout handle
   const running = new Map();  // target -> task id
   const lastText = new Map(); // task id -> latest text part
   const finishing = new Set();
+  const halting = new Set();  // task ids being stopped from here: what their session still says or asks for no longer counts
+  const parents = new Map();  // session -> the session that started it (a sub-agent of the coding agent)
 
   const save = () => { try { writeJsonAtomic(file, tasks.slice(-100)); } catch (e) { console.error(`[agent-tasks] cannot save: ${e.message}`); } };
   const view = (t) => ({ taskId: t.id, convId: t.convId ?? null, target: t.target, state: t.state, summary: t.summary ?? null, error: t.error ?? null, files: t.files ?? null, prompt: clip(t.prompt, 120), startedAt: t.startedAt ?? null, endedAt: t.endedAt ?? null });
@@ -55,6 +57,7 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     await audit.append({ component: 'agent-tasks', target: t.target, source: 'agent', action: 'agent_task', args: { taskId: t.id, state }, tier: 'T1', decision: 'auto', outcome: state, reason: error ?? undefined, taskId: t.id }).catch(() => {});
     t.state = state;
     finishing.delete(t.id);
+    halting.delete(t.id);
     save();
     publish(t);
     const conv = t.convId ? conversations?.get(t.convId) : null;
@@ -137,11 +140,20 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     if (waiting) run(waiting);
   }
 
+  // Stops the work itself, on its computer. Before the task is marked as ended: the next one starts then, in the same folder.
+  async function halt(t) {
+    if (t.state !== 'running') return;
+    halting.add(t.id);
+    let timer;
+    const stopped = t.engine === 'claude' ? router.tasks.abortClaude(t.target, { taskId: t.id }) : t.sessionID ? router.tasks.abortSession(t.target, { sessionID: t.sessionID, taskId: t.id }) : null;
+    await Promise.race([Promise.resolve(stopped).catch(() => {}), new Promise((ok) => { timer = setTimeout(ok, haltMs); })]); // a computer that does not answer must not keep the task open
+    clearTimeout(timer);
+  }
+
   async function abort(id, why = 'aborted') {
     const t = byId(id);
     if (!t || !ACTIVE.has(t.state)) return false;
-    if (t.state === 'running' && t.engine === 'claude') await router.tasks.abortClaude(t.target, { taskId: t.id }).catch(() => {});
-    else if (t.state === 'running' && t.sessionID) await router.tasks.abortSession(t.target, { sessionID: t.sessionID, taskId: t.id }).catch(() => {});
+    await halt(t);
     await finish(t, why === 'timeout' ? 'timeout' : 'aborted', { error: why === 'timeout' ? `stopped after ${Math.round(taskTimeoutMs / 60000)} minutes` : null });
     return true;
   }
@@ -160,10 +172,17 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     // Stop in a chat also stops the coding run that is that chat's reply (a Code-page message).
     abortConv: (convId) => Promise.all(tasks.filter((t) => t.direct && t.convId === convId && ACTIVE.has(t.state)).map((t) => abort(t.id))),
     abort, list: () => tasks.slice(-20).map(view), get: byId,
-    bySession: (machine, sessionID) => tasks.find((t) => t.target === machine && t.sessionID === sessionID && ACTIVE.has(t.state)),
+    // The running task a session belongs to, also through the session that started it. None for one JARVIS did not start, or has stopped.
+    bySession(machine, sessionID) {
+      for (let id = sessionID, i = 0; id && i < 8; id = parents.get(id), i++) {
+        const t = tasks.find((x) => x.target === machine && x.sessionID === id && ACTIVE.has(x.state));
+        if (t) return halting.has(t.id) || finishing.has(t.id) ? undefined : t;
+      }
+      return undefined;
+    },
     onClaudeEvent(machine, ev) {
       const t = tasks.find((x) => x.target === machine && x.id === ev.runId && x.state === 'running');
-      if (!t) return;
+      if (!t || halting.has(t.id)) return;
       if (ev.type === 'claude.text') lastText.set(t.id, ev.text);
       else if (ev.type === 'claude.tool') step(t, { id: `${t.id}-${++seq}`, text: describeAgentTool(ev.name, ev.input), status: 'running' });
       else if (ev.type === 'claude.done') {
@@ -174,9 +193,10 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     },
     onEvent(machine, ev) {
       const props = ev.properties ?? {};
+      if (props.info?.id && props.info.parentID) { parents.set(props.info.id, props.info.parentID); if (parents.size > 500) parents.delete(parents.keys().next().value); }
       const sid = props.sessionID ?? props.part?.sessionID ?? props.info?.sessionID;
       const t = tasks.find((x) => x.target === machine && x.sessionID === sid && x.state === 'running');
-      if (!t) return;
+      if (!t || halting.has(t.id)) return;
       if (ev.type === 'message.part.updated' && props.part?.type === 'tool') {
         const p = props.part, st = p.state ?? {};
         step(t, { id: p.callID ?? p.id, text: describeAgentTool(p.tool, st.input), status: st.status === 'completed' ? 'done' : st.status === 'error' ? 'failed' : 'running', output: clipText(st.status === 'error' ? st.error : st.output, 240) });
@@ -184,8 +204,13 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
       else if (ev.type === 'session.idle') finish(t, 'done');
       else if (ev.type === 'session.error') finish(t, 'failed', { error: clip(props.error?.message ?? props.error?.data?.message ?? 'OpenCode reported an error', 300) });
     },
-    // OpenCode restarted or exited: whatever was running there is gone
-    failRunning: (machine, reason) => Promise.all(tasks.filter((t) => t.target === machine && ACTIVE.has(t.state)).map((t) => finish(t, 'failed', { error: reason }))),
+    // Ends the OpenCode task that runs on a computer: stops it there, then says why. A Claude Code task is another program and goes on.
+    // waiting: also drops the ones in the queue (something is wrong with OpenCode there, so nothing new starts by itself).
+    async failRunning(machine, reason, { waiting = false } = {}) {
+      const mine = (state) => tasks.filter((t) => t.target === machine && t.engine !== 'claude' && t.state === state);
+      if (waiting) await Promise.all(mine('queued').map((t) => finish(t, 'failed', { error: reason })));
+      await Promise.all(mine('running').map(async (t) => { await halt(t); await finish(t, 'failed', { error: reason }); }));
+    },
   };
 }
 

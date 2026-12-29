@@ -127,6 +127,7 @@ test('manager: restarts with backoff after a crash, tells listeners, and stop() 
 test('bridge: in Auto, an allowlisted read-only command is approved by policy and logged; nothing asks the user', async () => {
   const s = await makeAgentStack({ mode: 'auto' });
   try {
+    await s.task();
     const id = s.fake.ask({ command: 'git status' });
     await waitFor(() => s.fake.rec.replies.length === 1);
     assert.deepEqual(s.fake.rec.replies[0], { id, answer: 'once', variant: 'new' });
@@ -140,6 +141,7 @@ test('bridge: in Auto, an allowlisted read-only command is approved by policy an
 test('bridge: any other command asks with the exact text, the target and the source; only once or reject go back', async () => {
   const s = await makeAgentStack();
   try {
+    await s.task();
     s.fake.ask({ command: 'make release' });
     const req = (await waitFor(() => s.events.find((e) => e.type === 'gate.request'))).request;
     assert.deepEqual([req.action, req.tier, req.target, req.source, req.args.command], ['opencode_bash', 'T2', 'pc', 'agent', 'make release']);
@@ -170,11 +172,12 @@ test('bridge: any other command asks with the exact text, the target and the sou
 test('bridge: edits, web fetches and outside folders are classified; the older reply route works too', async () => {
   const s = await makeAgentStack({ variant: 'old' });
   try {
+    await s.task();
     const stop = s.approveAll('approve');
     s.fake.ask({ permission: 'edit', patterns: ['src/app.js'], metadata: { filepath: 'src/app.js' } });
-    s.fake.ask({ permission: 'edit', patterns: ['C:\\Windows\\System32\\drivers\\etc\\hosts'] });
+    s.fake.ask({ permission: 'edit', patterns: [process.platform === 'win32' ? 'C:\\Windows\\System32\\drivers\\etc\\hosts' : '/usr/lib/x'] });
     s.fake.ask({ permission: 'webfetch', patterns: ['https://example.com/x'] });
-    s.fake.ask({ permission: 'external_directory', patterns: ['/etc'] });
+    s.fake.ask({ permission: 'external_directory', patterns: [process.platform === 'win32' ? '/etc' : '/opt'] });
     await waitFor(() => s.fake.rec.replies.length === 4);
     stop();
     const tiers = s.events.filter((e) => e.type === 'gate.request').map((e) => `${e.request.action}:${e.request.tier}`);
@@ -204,8 +207,8 @@ test('bridge: a restart voids in-flight approvals and sends no reply to a stale 
     assert.match(s.gate.pending().length === 0 ? 'none' : 'some', /none/);
     await waitFor(() => s.manager.status().running && s.spawnFn.made.length === 2);
     // the same id can be asked again on the new server
-    const id2 = s.fake.ask({ command: 'git status' });
-    await waitFor(() => s.fake.rec.replies.some((r) => r.id === id2));
+    const id2 = s.fake.ask({ sessionID: await s.task(), command: 'git status' });
+    await waitFor(() => s.fake.rec.replies.some((r) => r.id === id2 && r.answer === 'once'));
   } finally { await s.close(); }
 });
 
