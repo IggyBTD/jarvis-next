@@ -137,6 +137,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       let finalText = '';
       let truncated = false;
       let wrapUp = false;
+      let idle = 0; // steps in a row in which every call was a repeat that was not run
       // No step cap by default: a task runs until the model is done or the user presses stop. Real loops are still caught below (the same call
       // again and again, a model that only repeats itself). A number in models.json brings a cap back.
       const maxIterations = models.maxIterations ?? Infinity;
@@ -188,6 +189,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
           tool_calls: res.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } })),
         });
         let capped = 0;
+        let again = 0;
         failed = false;
         for (const c of res.toolCalls) {
           ctl.signal.throwIfAborted(); // stopped: the rest of this batch does not run
@@ -196,7 +198,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
           if (calls >= maxToolCalls) content = 'Skipped: the limit of tool calls for this message was reached.';
           else if ((perTool.get(c.name) ?? 0) >= maxCallsPerTool) { capped += 1; content = `Skipped: ${c.name} already ran ${maxCallsPerTool} times in this message, the most one tool may. Answer from what you have, and say what is left.`; }
           else if (c.args === null) { malformed += 1; content = `Your arguments for ${c.name} were not a valid JSON object (a long call can arrive cut off). Send it again with a JSON object that matches the tool's parameters${c.name === 'write_file' ? ', saving a long text in shorter parts: the first as it is, every next one with `append` true' : ''}.`; }
-          else if (repeated(seen, c) >= 3) content = `You already made this exact ${c.name} call ${seen.get(key(c)) - 1} times in this message. Do not repeat it: try something different, or answer from what you have.`;
+          else if (repeated(seen, c) >= 3 && (again += 1)) content = `You already made this exact ${c.name} call ${seen.get(key(c)) - 1} times in this message. Do not repeat it: try something different, or answer from what you have.`;
           else {
             calls += 1;
             perTool.set(c.name, (perTool.get(c.name) ?? 0) + 1);
@@ -222,7 +224,9 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
           conversations.append(conv, { role: 'tool', tool_call_id: c.id, name: c.name, content, target });
         }
         if (malformed > 2) { const reason = 'The model kept sending malformed tool calls. Try rephrasing.'; conversations.finish(conv, reason); conversations.save(conv); emit('chat.error', { reason }); return { ok: false, error: 'malformed' }; }
-        if (stalled) { wrapUp = true; conversations.append(conv, { role: 'system', content: 'You repeated yourself instead of doing the work. Tools are off for the rest of this message. Write the complete answer now, directly in your reply.', target }); }
+        idle = again && again === res.toolCalls.length ? idle + 1 : 0;
+        // idle: told once to try something else, and it sent the same again
+        if (stalled || idle >= 2) { wrapUp = true; conversations.append(conv, { role: 'system', content: 'You repeated yourself instead of doing the work. Tools are off for the rest of this message. Write the complete answer now, directly in your reply.', target }); }
         if (calls >= maxToolCalls || (capped && capped === res.toolCalls.length)) wrapUp = true;
       }
 
