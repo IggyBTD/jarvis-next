@@ -2371,6 +2371,41 @@
       "maxResultChars": 9000
     },
     {
+      "name": "run_shown",
+      "description": "Do again a task the user once showed you on their PC, with one call: the steps are replayed for you, so use this and not computer_act for it. values: only for a task that asks for something each time. If it stops, you are told where; go on with computer_act.",
+      "category": "computer",
+      "tier": "T1",
+      "platforms": [
+        "win32"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "values": {
+            "type": "object",
+            "description": "what to write where the task asks each time, by that name",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "internal": true,
+      "maxResultChars": 9000
+    },
+    {
       "name": "set_timer",
       "description": "Start a timer in whole minutes; the server notifies the client.",
       "category": "time",
@@ -3299,7 +3334,9 @@
               "held",
               "end",
               "tasks",
-              "point"
+              "point",
+              "shown",
+              "teach"
             ]
           }
         },

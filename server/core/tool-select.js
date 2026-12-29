@@ -36,6 +36,8 @@ const WORDS = {
     near('worksheets?|handouts?|syllabus|slides|bank statement|extracto|apuntes|fichas?|diapositivas|releve de compte', 'my|find|open|read|where|summari[sz]e|look|search|busca|lee|abre|resume|mis?|cherche|lis|mon|mes'), near('documents?|documentos?|excel', 'my|find|open|read|where|summari[sz]e|look in|search|busca|lee|abre|resume|mis|cherche|lis|mes', 25), near(PC, 'find|saved|stored|search|busca|guardado|cherche|enregistre'), near('dossiers?', `ouvre|bureau|dans|${PC}`)],
   // using programs on the screen (computer-tools.js): said outright, a button to press, or something to do inside a program
   computer: [w('computer use|use my (?:computer|pc|screen)|(?:on|at) my screen|(?:mi|la) pantalla|(?:mon|l)[ \'](?:e|é)cran|usa (?:mi|el) (?:ordenador|pc)|utilise mon (?:ordi|ordinateur|pc)|what am i looking at'), order('click|press|right[- ]click|double[- ]click|scroll|haz clic|pulsa|clica|clique|appuie|fill in|rellena|remplis', 'on with|charges?|release'),
+    // a task he was shown (shown-routines.js)
+    w('(?:what|the (?:task|thing|way|steps?)|like|how) (?:i|I) (?:showed|taught)(?: you)?|(?:task|thing|routine) (?:i )?(?:showed|taught) you|lo que te (?:ensene|mostre)|(?:tarea|como) que? ?te (?:ensene|mostre)|(?:ce que|la tache que) je t\'ai (?:montre|appris)e?'),
     near('spotify|discord|rekordbox|word|excel|powerpoint|notepad|steam|obs|photoshop|blender|vlc|paint|whatsapp|telegram|slack|teams|outlook|minecraft', '(?:in|inside|on|en|dans|sur) (?:the )?(?:app )?(?:spotify|discord|rekordbox|word|excel|powerpoint|notepad|steam|obs|photoshop|blender|vlc|paint|whatsapp|telegram|slack|teams|outlook|minecraft)'), near('button|menu|window|tab|settings|boton|ventana|bouton|fenetre', 'click|press|pulsa|clique|program|app|programa|programme')],
   clipboard: [w("clipboard|screenshots?|portapapeles|presse-papiers?|capture d'ecran|captura de pantalla"), near('notifications?|notificacion(?:es)?', 'show|send|me|muestra|envia|envoie|affiche'), order('notify|captura|copy (?:this|that|it)|copia(?:lo| esto| eso)|copie (?:ca|cela)')],
   memory: [w('memori[sz]e|note that|keep in mind|recuerdalo|souviens|retiens|(?:what|que|qu\'est-ce que) .{0,12}(?:remember|recuerdas|sais) (?:about|de|sur) (?:me|mi|moi)'), order('remember|forget|recuerda|olvida|oublie', "when|how|that time|it$")],
@@ -91,7 +93,10 @@ export function selectTools({ defs, text, recent = [], unlocked = new Set(), max
   const byName = new Map(defs.map((d) => [d.name, d]));
   const scores = categoryScores(text);
   const asked = Object.keys(scores).filter((c) => scores[c] > 0 && present.includes(c)).sort((a, b) => scores[b] - scores[a] || present.indexOf(a) - present.indexOf(b));
-  const now = [...new Set([...hold, ...asked, ...recent.map((n) => byName.get(n)?.category)])].filter((c) => present.includes(c)); // what this message is about
+  // a tool whose things the person named: its group is what this message is about
+  const said = ` ${plain(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  const called = defs.filter((d) => d.named?.some((n) => { const t = plain(n).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return t.length >= 3 && said.includes(` ${t} `); })).map((d) => d.category);
+  const now = [...new Set([...hold, ...called, ...asked, ...recent.map((n) => byName.get(n)?.category)])].filter((c) => present.includes(c)); // what this message is about
   const used = kept.used ??= {};
   let list = (kept.names ?? []).map((n) => byName.get(n)).filter(Boolean); // switched off or signed out since: gone at once
   const add = (tools, room) => { for (const d of tools) if (list.length < room && !list.includes(d)) list.push(d); };

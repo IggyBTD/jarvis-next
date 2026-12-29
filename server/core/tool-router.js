@@ -64,6 +64,12 @@ export function agentOps({ capabilities, audit }) {
       if (!say && !came) await record('point_at_screen', target, {}, { component: 'screen', source: 'click' });
       return capabilities(target).call('desktop', { do: 'point', ...(say ? { say } : {}), ...(came ? { came: true } : {}) }, { timeoutMs: 5000 });
     },
+    // "Show JARVIS a task" (shown-routines.js): the person's own start and stop. The log gets the name and the number of steps, never a step.
+    async teach(target, what, name) {
+      if (what === 'start') await record('record_task', target, { name }, { component: 'screen', source: 'click' });
+      return capabilities(target).call('desktop', { do: 'teach', what }, { timeoutMs: 20_000 });
+    },
+    taught: (target, name, steps, outcome = 'recorded') => recordIfPossible('record_task', target, { name, steps }, { component: 'screen', source: 'click', outcome }),
     // the permission bridge (opencode-bridge.js), the only place that answers OpenCode
     bridge: {
       doc: (target) => capabilities(target).opencode('GET', '/doc'),
@@ -172,7 +178,9 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     // one line for each script, name(needed, optional?): what it does. The same text on every request, or the prompt would be read again (L-08)
     const apps = Object.entries(cfg.apps ?? {}).filter(([, a]) => a[os]).map(([n]) => n).join(', ');
     const scripts = cfg.scripts.scripts.filter((s) => s.platform === os).map((s) => `${s.name}(${Object.keys(s.params.properties ?? {}).map((k) => (s.params.required?.includes(k) ? k : `${k}?`)).join(', ')}): ${s.description ?? ''}`).join('\n');
+    // a tool of the server's may add to its own description and name words that bring its group (run_shown: the saved tasks' names)
     const regDefs = cfg.actions.actions.filter((a) => offerable(a, os))
+      .map((a) => { const h = a.internal ? internal.get(a.name) : null; return h?.named ? { ...a, description: `${a.description} Saved: ${h.named().map((n) => JSON.stringify(n)).join(', ')}.`, named: h.named() } : a; })
       .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} They are ready-made and exact: when one fits, run it instead of working the answer out yourself. args is a JSON object written as text. Listed now:\n${scripts}` } : a.name === 'open_app' && apps ? { ...a, description: `${a.description} Known by name: ${apps}. Any other app that is installed works by its name in the Start menu or Applications.` } : { ...a }));
     const { tools, categories } = selectTools({ defs: [...regDefs, ...browserDefs()], text, recent, unlocked, max, kept: kept[target] ??= {}, turn, hold });
     const always = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.alwaysOn);

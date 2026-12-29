@@ -763,6 +763,7 @@ func command(_ c: Dict) throws -> Any {
   let what = str(c, "do") ?? ""; let t = int(c, "turn", -1); if t >= 0 { person.turn = t }
   if what == "end" { overlay.hide(); looked.items = [:]; return true }
   if what == "undo" { throw Refused("steps cannot be taken back on the Mac yet") } // act offers none here, so this is never asked
+  if what == "teach" { throw Refused("showing JARVIS a task works on the Windows PC only so far") }
   if what == "tasks" { return true } // the task list by the notch is drawn on Windows only so far
   if what == "say" { overlay.say(str(c, "say") ?? "Thinking"); return true }
   try permitted()

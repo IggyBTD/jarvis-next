@@ -27,7 +27,7 @@ const QUIET = new Set([
   'apple_calendar_events', 'apple_mail_search', 'apple_mail_read', 'github_repos', 'github_search', 'github_read_issue', 'github_read_file', 'notion_search', 'notion_read',
   'find_files', 'read_document', 'search_text', 'query_table', 'read_file', 'list_dir', 'search_files', 'file_info', 'find_duplicates', 'git_status', 'git_diff', 'spotlight_search',
   'open_app', 'focus_app', 'close_app', 'open_workspace', 'close_workspace', 'set_audio_output', 'open_file', 'open_folder', 'reveal_in_file_manager',
-  'computer_look', 'computer_act', // these ask for themselves, for the program and for what a step does (computer-tools.js, agent/desktop/rules.js)
+  'computer_look', 'computer_act', 'run_shown', // these ask for themselves, for the program and for what a step does (computer-tools.js, agent/desktop/rules.js)
   'browser_read', 'browser_scroll', 'browser_history', 'browser_tabs', 'browser_wait', 'browser_hover', // looking around in the page that is open
 ]);
 
@@ -106,7 +106,7 @@ export function taintOf(name, result) {
   if (typeof name === 'string' && CLEAN.has(name)) return null;
   if (name === 'run_user_script' && r.computed === true) return null; // the router's word, from scripts.json: this script only computes with its arguments, so its answer is as clean as the chat they came from
   if (name === 'recall' && r.ok === true && plain(r.data) && r.data.clean === true) return null;
-  if (typeof name === 'string' && name.startsWith('computer_')) return `the screen of ${typeof r.data?.app === 'string' && /^[\w .+-]{1,60}$/.test(r.data.app) ? r.data.app : '*'}`; // * : which windows are open, or an error
+  if (typeof name === 'string' && (name.startsWith('computer_') || name === 'run_shown')) return `the screen of ${typeof r.data?.app === 'string' && /^[\w .+-]{1,60}$/.test(r.data.app) ? r.data.app : '*'}`; // * : which windows are open, or an error
   return `${safeName(name)} ${r.ok === false ? 'error' : 'result'}`;
 }
 
