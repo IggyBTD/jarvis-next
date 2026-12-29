@@ -42,7 +42,7 @@ test('only sessions of a running task get a permission: a foreign one is refused
   } finally { await s.close(); }
 });
 
-function twoEngines({ hold = null } = {}) {
+function twoEngines({ hold = null, pauseMs } = {}) {
   const dir = tmpDir(), calls = [];
   let engine = 'claude';
   const router = { tasks: {
@@ -50,7 +50,7 @@ function twoEngines({ hold = null } = {}) {
     createSession: async () => ({ status: 200, json: { id: 'ses_1' } }), prompt: async (_t, a) => { calls.push(`prompt ${a.text}`); return { status: 204 }; }, abortSession: async () => { calls.push('abort opencode'); if (hold) await hold; },
     runClaude: async () => { calls.push('run claude'); return { status: 200 }; }, abortClaude: async () => { calls.push('abort claude'); if (hold) await hold; },
   } };
-  const tasks = createAgentTasks({ router, bus: { publish() {} }, audit: { append: async () => {} }, conversations: null, dataDir: dir, taskTimeoutMs: 60_000, haltMs: 150, backend: { get: () => engine } });
+  const tasks = createAgentTasks({ router, bus: { publish() {} }, audit: { append: async () => {} }, conversations: null, dataDir: dir, taskTimeoutMs: 60_000, haltMs: 150, pauseMs, backend: { get: () => engine } });
   return { tasks, calls, use: (e) => { engine = e; }, run: (prompt) => tasks.start({ prompt }, { target: 'pc' }).taskId, close: () => rmDir(dir) };
 }
 
@@ -64,6 +64,32 @@ test('OpenCode going down does not touch a Claude Code task or the ones that wai
     await r.tasks.failRunning('pc', 'OpenCode restarted');
     assert.deepEqual([r.tasks.get(claude).state, r.tasks.get(waiting).state], ['running', 'queued']);
     assert.ok(!r.calls.includes('abort claude'));
+  } finally { r.close(); }
+});
+
+test('OpenCode restarts: the running task ends, the waiting one starts on the new one and is not ended by the late word of the restart', async () => {
+  const s = await makeAgentStack({ mode: 'auto' });
+  try {
+    await s.task('one');
+    const running = s.tasks.list().at(-1).taskId, waiting = await start(s, 'two');
+    s.spawnFn.made[0].emit('exit', 1, null);
+    await waitFor(() => s.tasks.get(running).state === 'failed');
+    assert.equal(s.tasks.get(waiting).state, 'queued', 'it is not thrown at a program that is down');
+    await waitFor(() => s.fake.rec.prompts.length === 2);
+    await waitFor(() => s.manager.status().running); await pause(100);
+    assert.equal(s.tasks.get(waiting).state, 'running');
+  } finally { await s.close(); }
+});
+
+test('OpenCode does not come back: the waiting task is not kept for ever', async () => {
+  const r = twoEngines({ pauseMs: 80 });
+  r.use('local');
+  try {
+    r.run('one'); await waitFor(() => r.calls.includes('prompt one'));
+    const waiting = r.run('two');
+    await r.tasks.failRunning('pc', 'gone', { down: true });
+    assert.equal(r.tasks.get(waiting).state, 'queued');
+    await waitFor(() => r.tasks.get(waiting).state === 'running');
   } finally { r.close(); }
 });
 

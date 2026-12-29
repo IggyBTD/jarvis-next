@@ -12,7 +12,7 @@ import { markTainted, stateOf } from './taint.js';
 const ACTIVE = new Set(['queued', 'running']);
 const WORKSPACE_RE = /^(?!.*\.\.)[\w .-]+(\/[\w .-]+)*$/;
 
-export function createAgentTasks({ router, bus, audit, conversations, dataDir, taskTimeoutMs, modes, backend, onNote = null, now = () => new Date(), setTimer = setTimeout, haltMs = 5000 }) {
+export function createAgentTasks({ router, bus, audit, conversations, dataDir, taskTimeoutMs, modes, backend, onNote = null, now = () => new Date(), setTimer = setTimeout, haltMs = 5000, pauseMs = 60_000 }) {
   const file = path.join(dataDir, 'agent-tasks.json');
   let tasks = readJson(file, []).map((t) => (ACTIVE.has(t.state) ? { ...t, state: 'failed', error: 'the server restarted while this task was running', endedAt: now().toISOString() } : t));
   const timers = new Map();   // task id -> timeout handle
@@ -20,6 +20,7 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
   const lastText = new Map(); // task id -> latest text part
   const finishing = new Set();
   const halting = new Set();  // task ids being stopped from here: what their session still says or asks for no longer counts
+  const paused = new Map();   // target -> timer: OpenCode went down there; its tasks wait until it is back, or until this runs out
   const parents = new Map();  // session -> the session that started it (a sub-agent of the coding agent)
 
   const save = () => { try { writeJsonAtomic(file, tasks.slice(-100)); } catch (e) { console.error(`[agent-tasks] cannot save: ${e.message}`); } };
@@ -136,7 +137,7 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
 
   function next(target) {
     if (running.has(target)) return;
-    const waiting = tasks.find((t) => t.target === target && t.state === 'queued' && !finishing.has(t.id));
+    const waiting = tasks.find((t) => t.target === target && t.state === 'queued' && !finishing.has(t.id) && !(paused.has(target) && t.engine !== 'claude'));
     if (waiting) run(waiting);
   }
 
@@ -149,6 +150,15 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     await Promise.race([Promise.resolve(stopped).catch(() => {}), new Promise((ok) => { timer = setTimeout(ok, haltMs); })]); // a computer that does not answer must not keep the task open
     clearTimeout(timer);
   }
+
+  // back: OpenCode is up again. Without that the wait ends by itself, and the next task then says what is wrong.
+  function pause(target) {
+    clearTimeout(paused.get(target));
+    const timer = setTimeout(() => back(target), pauseMs);
+    timer.unref?.();
+    paused.set(target, timer);
+  }
+  function back(target) { if (!paused.has(target)) return; clearTimeout(paused.get(target)); paused.delete(target); next(target); }
 
   async function abort(id, why = 'aborted') {
     const t = byId(id);
@@ -167,7 +177,7 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
       save();
       publish(t);
       next(t.target);
-      return { taskId: t.id, state: t.state, note: t.state === 'queued' ? `Another task is running on ${t.target}; this one starts when it ends.` : 'Started. A summary is added to the conversation when it finishes.' };
+      return { taskId: t.id, state: t.state, note: t.state === 'queued' ? paused.has(t.target) && !running.has(t.target) ? 'OpenCode is starting again on that computer; this one starts then.' : `Another task is running on ${t.target}; this one starts when it ends.` : 'Started. A summary is added to the conversation when it finishes.' };
     },
     // Stop in a chat also stops the coding run that is that chat's reply (a Code-page message).
     abortConv: (convId) => Promise.all(tasks.filter((t) => t.direct && t.convId === convId && ACTIVE.has(t.state)).map((t) => abort(t.id))),
@@ -204,9 +214,12 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
       else if (ev.type === 'session.idle') finish(t, 'done');
       else if (ev.type === 'session.error') finish(t, 'failed', { error: clip(props.error?.message ?? props.error?.data?.message ?? 'OpenCode reported an error', 300) });
     },
+    back,
     // Ends the OpenCode task that runs on a computer: stops it there, then says why. A Claude Code task is another program and goes on.
     // waiting: also drops the ones in the queue (something is wrong with OpenCode there, so nothing new starts by itself).
-    async failRunning(machine, reason, { waiting = false } = {}) {
+    // down: OpenCode is gone there and comes back by itself, so the ones in the queue wait for it (back).
+    async failRunning(machine, reason, { waiting = false, down = false } = {}) {
+      if (down) pause(machine);
       const mine = (state) => tasks.filter((t) => t.target === machine && t.engine !== 'claude' && t.state === state);
       if (waiting) await Promise.all(mine('queued').map((t) => finish(t, 'failed', { error: reason })));
       await Promise.all(mine('running').map(async (t) => { await halt(t); await finish(t, 'failed', { error: reason }); }));

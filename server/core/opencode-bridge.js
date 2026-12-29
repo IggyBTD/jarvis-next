@@ -234,11 +234,14 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     }
     if (ev.type === 'opencode.restarted' || ev.type === 'opencode.exited') {
       voidInFlight(machine, 'OpenCode restarted');
-      tasks?.failRunning(machine, 'OpenCode restarted, so the task was stopped');
-      if (ev.type === 'opencode.restarted') onConnected(machine);
+      // After an exit that was heard, what runs when it is back was started on the new one: only the exit ends a task
+      const s = get(machine), again = ev.type === 'opencode.restarted';
+      if (!again || !s.down) tasks?.failRunning(machine, 'OpenCode restarted, so the task was stopped', { down: !again });
+      s.down = !again;
+      if (again) { onConnected(machine); tasks?.back?.(machine); }
       return;
     }
-    if (ev.type === 'opencode.ready') { onConnected(machine); return; }
+    if (ev.type === 'opencode.ready') { get(machine).down = false; onConnected(machine); tasks?.back?.(machine); return; }
     tasks?.onEvent(machine, ev);
   }
 
