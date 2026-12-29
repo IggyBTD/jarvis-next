@@ -423,7 +423,7 @@ test('a svg fence is drawn as a diagram once it closes; hostile or broken SVG ne
       script: !!host.querySelector('script'), fo: !!host.querySelector('foreignObject'), image: host.querySelector('image')?.getAttribute('href') ?? null,
       onAttrs: [...host.querySelectorAll('*')].some((e) => [...e.attributes].some((a) => /^on/i.test(a.name))),
       outsideHref: [...host.querySelectorAll('*')].some((e) => [...e.attributes].some((a) => /href/i.test(a.name) && !/^\s*#/.test(a.value))),
-      outsideUrl: /url\(\s*['"]?https?:/i.test(closed), marker: svg?.querySelector('line')?.getAttribute('marker-end'), teal: !!host.querySelector('rect.c-teal'), label: host.querySelector('figure')?.getAttribute('aria-label'),
+      outsideUrl: /url\(\s*['"]?https?:/i.test(closed), marker: (/^url\(#([\w-]+)\)$/.exec(svg?.querySelector('line')?.getAttribute('marker-end') ?? '') ?? [])[1], markerId: svg?.querySelector('marker')?.id, teal: !!host.querySelector('rect.c-teal'), label: host.querySelector('figure')?.getAttribute('aria-label'),
       after: /after/.test(closed), noCode: !host.querySelector('.code-box'),
     };
     r.streaming = draw('x\n\n\u0060\u0060\u0060svg\n<svg viewBox="0 0 10 10"><rect');
@@ -443,7 +443,7 @@ test('a svg fence is drawn as a diagram once it closes; hostile or broken SVG ne
   assert.deepEqual([out.width, out.height, out.viewBox], ['100%', null, '0 0 200 100'], 'full width, no fixed height, the viewBox kept');
   assert.equal(out.noCode, true, 'a drawn diagram is not shown as code');
   assert.deepEqual([out.script, out.fo, out.onAttrs, out.outsideHref, out.outsideUrl, out.image], [false, false, false, false, false, null], 'nothing that runs or reaches outside survives');
-  assert.equal(out.marker, 'url(#a)', 'a reference inside the document stays');
+  assert.ok(out.marker && out.marker === out.markerId, 'a reference inside the document stays, under the new name of what it points at');
   assert.equal(out.teal, true);
   assert.equal(out.label, 'Flow');
   assert.equal(out.after, true);

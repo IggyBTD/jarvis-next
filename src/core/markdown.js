@@ -29,7 +29,29 @@ const LOCAL_SRC = /^\s*(data:|blob:)/i;
 const URL_ATTRS = ['fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor'];
 const OUTSIDE_URL = /url\s*\(\s*['"]?\s*(?!#)/i;
 const SRC_ATTRS = ['src', 'srcset', 'poster', 'background', 'lowsrc', 'dynsrc', 'data', 'codebase', 'action', 'formaction'];
+// A reply must not be able to look like the app or work as a part of it: a sheet that asks for the PIN, an approval card, a button the app
+// listens to. The app's own markup in a reply (the code box, maths, highlighting, the box of a task list) carries a mark made anew each time the
+// app starts, which nothing the model writes can know. Without it: no form controls, no class, id or data attributes, and only styles that
+// colour, size or space the text. The mark itself never reaches the page.
+const MARK = crypto.getRandomValues(new Uint32Array(4)).join('-');
+const own = (html) => html.replace(/<([a-zA-Z][\w-]*)/g, `<$1 data-own="${MARK}"`);
+const isOwn = (node) => node.getAttribute?.('data-own') === MARK;
+const CONTROLS = ['button', 'input', 'select', 'textarea', 'form', 'fieldset', 'legend', 'label', 'option', 'optgroup', 'datalist', 'output', 'meter', 'progress', 'dialog', 'menu', 'template', 'slot'];
+const NAMES = /^(class|id|name|for|form|data-.*|popover.*|command.*|tabindex|accesskey|autofocus|contenteditable|draggable|slot|part|is)$/i;
+const STYLES = /^(color|background(-color)?|opacity|font(-.*)?|line-height|letter-spacing|word-spacing|text-(align|decoration|transform|indent|anchor|wrap|overflow)(-.*)?|white-space(-collapse)?|vertical-align|display|(min-|max-)?(width|height)|padding(-.*)?|margin(-.*)?|border(-.*)?|list-style(-type|-position)?|gap|row-gap|column-gap|flex(-.*)?|align-.*|justify-.*|grid-template-columns|direction|unicode-bidi|word-break|overflow-wrap|fill(-.*)?|stroke(-.*)?|stop-.*|dominant-baseline|paint-order)$/;
+const DRAWN = new Set(['c-teal', 'c-amber', 'c-coral', 't', 'th', 'ts', 'axis', 'guide']); // the classes a diagram may use (diagram.css, config/server/prompts/ui.md)
+let diagram = false; // a diagram needs the ids inside it; diagramHtml gives them names of its own
+purify.addHook('uponSanitizeElement', (node, data) => { if (CONTROLS.includes(data.tagName)) data.allowedTags[data.tagName] = isOwn(node); });
 purify.addHook('afterSanitizeAttributes', (node) => {
+  if (isOwn(node)) node.removeAttribute('data-own');
+  else for (const a of [...(node.attributes ?? [])]) if (NAMES.test(a.name) && !(diagram && (a.name === 'id' || (a.name === 'class' && a.value.trim().split(/\s+/).every((c) => DRAWN.has(c)))))) node.removeAttribute(a.name);
+  if (node.style && !node.closest?.('.katex')) {
+    const bad = [...node.style].filter((p) => !STYLES.test(p) || (p.startsWith('margin') && !/^(auto|\+?[\d.]+[a-z%]*)$/i.test(node.style.getPropertyValue(p))));
+    // what tries to leave its place loses all of its style, its size too; anything else only what is not on the list
+    if (bad.some((p) => /^(position|top|left|right|bottom|inset|margin|transform|translate|scale|rotate|zoom|float|offset)/.test(p) && !/^(static|relative|none|normal|auto|1|0px)$/.test(node.style.getPropertyValue(p)))) node.removeAttribute('style');
+    else for (const p of bad) node.style.removeProperty(p);
+  }
+  if (node.getAttribute?.('style') === '') node.removeAttribute('style');
   for (const a of SRC_ATTRS) { const v = node.getAttribute?.(a); if (v != null && (a === 'srcset' || !LOCAL_SRC.test(v))) node.removeAttribute(a); }
   node.removeAttribute?.('ping');
   if (node.nodeName === 'OL' && (node.start || 1) + node.childElementCount > 100) node.classList.add('long'); // room for its numbers (chat.css)
@@ -77,13 +99,14 @@ export function highlightCode(code, lang) {
 // icon (hydrateIcons fills it; the word is hidden); the phone, which does not fill it, keeps its own 44 pt bar with the word.
 export const codeHead = (lang) => `<div class="code-head"><span class="code-lang" data-lang="${lang}">${lang || 'code'}</span><button type="button" class="copy-btn" title="Copy code"><span data-icon="copy" data-size="16" aria-hidden="true"></span><span class="copy-word">Copy</span></button></div>`;
 
+const ownMaths = (ext) => ({ ...ext, extensions: ext.extensions.map((x) => ({ ...x, renderer(t) { return own(x.renderer.call(this, t)); } })) });
 const marked = new Marked(
   markedHighlight({
     emptyLangClass: 'hljs',
     langPrefix: 'hljs language-',
     highlight: highlightCode,
   }),
-  markedKatex({ throwOnError: false, nonStandard: true }),
+  ownMaths(markedKatex({ throwOnError: false, nonStandard: true })),
   {
     gfm: true,
     breaks: false,
@@ -91,8 +114,9 @@ const marked = new Marked(
     renderer: {
       code({ text, lang }) {
         const name = escapeHtml((lang || '').split(/\s/)[0]);
-        return `<div class="code-box">${codeHead(name)}<pre><code class="hljs language-${name}">${text}</code></pre></div>`;
+        return own(`<div class="code-box">${codeHead(name)}<pre><code class="hljs language-${name}">${text}</code></pre></div>`);
       },
+      checkbox: ({ checked }) => own(`<input type="checkbox" disabled${checked ? ' checked' : ''}> `),
     },
   },
 );
@@ -121,17 +145,25 @@ function fenceClosed(raw) {
 // While a diagram is being written: a skeleton of one (boxes joined by lines) with the rolling highlight of skeleton.css, not code.
 const PENDING_DIAGRAM = '<div class="diagram-pending" role="status" aria-label="Drawing a diagram"><span class="dp-row"><i class="dp-box"></i><i class="dp-link"></i><i class="dp-box"></i><i class="dp-link"></i><i class="dp-box"></i></span><span class="dp-cap">Drawing a diagram</span></div>';
 const DIAGRAM_FAILED = '<p class="diagram-note">diagram failed to render</p>';
+let diagrams = 0;
 function diagramHtml(source) {
   try {
     const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
     if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'svg') return null;
     const tpl = document.createElement('template');
-    tpl.innerHTML = purify.sanitize(source, DIAGRAM);
+    diagram = true;
+    try { tpl.innerHTML = purify.sanitize(source, DIAGRAM); } finally { diagram = false; }
     const svg = tpl.content.querySelector('svg');
     if (!svg) return null;
     for (const e of svg.querySelectorAll('*')) { // a diagram carries no links at all: only references inside the document (#id) stay
-      for (const n of ['href', 'xlink:href']) if (e.hasAttribute(n) && !/^s*#/.test(e.getAttribute(n))) e.removeAttribute(n);
+      for (const n of ['href', 'xlink:href']) if (e.hasAttribute(n) && !/^\s*#/.test(e.getAttribute(n))) e.removeAttribute(n);
       e.removeAttribute('target');
+    }
+    // the names inside it get a start of their own, so none of them is the name of something in the app
+    const mine = new Map([...svg.querySelectorAll('[id]'), ...(svg.id ? [svg] : [])].map((e, i) => [e.id, `dg${++diagrams}-${i}`]));
+    for (const e of [svg, ...svg.querySelectorAll('*')]) for (const a of [...e.attributes]) {
+      if (a.name === 'id') e.id = mine.get(a.value) ?? '';
+      else if (a.value.includes('#')) e.setAttribute(a.name, a.value.replace(/^(\s*)#([^\s)"']+)$|(url\(\s*["']?)#([^\s)"']+)/gi, (all, s, whole, u, inner) => (mine.has(whole ?? inner) ? `${s ?? u}#${mine.get(whole ?? inner)}` : all)));
     }
     let box = svg.getAttribute('viewBox');
     if (!box) { // no viewBox: made from a plain width and height, else it cannot be scaled
