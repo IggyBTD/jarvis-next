@@ -8,6 +8,10 @@ export const ARMING = ['.git', '.git/**', 'HEAD', '.githooks/**', '.gitconfig', 
   '.claude/**', '.mcp.json', 'CLAUDE.md', 'dist/**', 'node_modules/**',
   // JARVIS's own safety code and keys: the coding agent asks before touching these even inside a trusted folder
   'server/core/policy.js', 'server/core/gate.js', 'server/core/audit-log.js', 'server/core/tool-router.js', 'server/core/auth.js', 'server/core/opencode-bridge.js', 'shared/server-proof.js', 'config/server/policy.json', 'data/tokens/**'];
+// cmd.exe looks in the folder it stands in before it looks anywhere else, so a program or script file named after a read-only command would
+// run in its place (R2-3). The types are the ones Windows starts by name.
+const FIRST = ['git', 'ls', 'dir', 'cat', 'head', 'tail', 'wc', 'pwd', 'node', 'npm'];
+ARMING.push(...FIRST.flatMap((w) => ['exe', 'com', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'msc'].map((x) => `${w}.${x}`)).filter((f) => f !== 'head.js')); // head.js is an ordinary name for a file of code
 // OpenCode matches workspace-relative paths, so each pattern is listed both bare and under **/
 export const ARMING_PATTERNS = [...new Set(ARMING.flatMap((p) => [p, `**/${p}`]))];
 const re = (g) => new RegExp(`^${g.split('**').map((a) => a.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*')}$`, 'i');

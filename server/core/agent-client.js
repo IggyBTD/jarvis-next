@@ -5,7 +5,7 @@
 import { SseParser } from './llm-client.js';
 import { sleep } from '../../shared/util.js';
 import { checkPath, checkProxy, isReplyRoute, replyBodyOk } from '../../shared/proxy-routes.js';
-import { PROOF_HEADER, needsProof } from '../../shared/server-proof.js';
+import { PROOF_HEADER, needsProof, wantsProof } from '../../shared/server-proof.js';
 
 export class AgentUnreachable extends Error {
   constructor(machine, label, cause) { super(`${label} is not reachable (${cause}). Nothing was run, and no other computer was tried.`); this.name = 'AgentUnreachable'; this.machine = machine; }
@@ -37,7 +37,7 @@ export function createAgentClient({ machines, tokens, sign = null, fetchImpl = f
     const ctl = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)]);
     let res;
     const text = body === undefined ? undefined : JSON.stringify(body);
-    const proof = sign && needsProof(method, path) ? { [PROOF_HEADER]: sign(id, method, path, text) } : {};
+    const proof = sign && (needsProof(method, path) || wantsProof(method, path)) ? { [PROOF_HEADER]: sign(id, method, path, text) } : {};
     try {
       res = await fetchImpl(`${base(id)}${path}`, { method, headers: headers(id, { ...(text !== undefined ? { 'content-type': 'application/json' } : {}), ...proof }), body: text, signal: ctl });
     } catch (e) {

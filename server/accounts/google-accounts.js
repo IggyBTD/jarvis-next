@@ -18,7 +18,7 @@ const canOf = (scope) => String(scope ?? '').split(' ').map((s) => PARTS[s]).fil
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE = { token: 'https://oauth2.googleapis.com/token', profile: 'https://gmail.googleapis.com/gmail/v1/users/me/profile', revoke: 'https://oauth2.googleapis.com/revoke' };
 const KINDS = ['Personal', 'School', 'Work'];
-const WAIT_MS = 24 * 3_600_000; // an unfinished sign-in is dropped after this (a connected account never expires on our side)
+const WAIT_MS = 3_600_000; // an unfinished sign-in is dropped after this (a connected account never expires on our side)
 
 export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, endpoints = GOOGLE, authUrl = AUTH, now = Date.now }) {
   const listFile = path.join(dataDir, 'accounts.json');

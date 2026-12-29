@@ -64,6 +64,7 @@ import { createProjectFolder } from './core/project-folder.js';
 import { resolveBind, guardHost } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
 import { ensureServerKey } from '../shared/server-proof.js';
+import { createLog } from '../shared/log-file.js';
 
 // The git branch of a folder on this PC, read from .git/HEAD (the server never starts programs). Null when it is not a repository.
 function gitInfo(folder) {
@@ -275,8 +276,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
 
 if (isMain(import.meta.url)) {
   const logFile = path.join(dataPath(loadConfig({ only: ['machines.json'] }), 'logs'), 'server.log');
-  fs.mkdirSync(path.dirname(logFile), { recursive: true });
-  const log = (l) => { const line = `${new Date().toISOString()} ${l}\n`; process.stderr.write(line); try { fs.appendFileSync(logFile, line); } catch { /* disk full: keep running */ } };
+  const log = createLog(logFile, { also: [path.join(path.dirname(logFile), 'launch.log')] });
   installProcessGuards(log);
   const app = await createServerApp({ log });
   await app.start();

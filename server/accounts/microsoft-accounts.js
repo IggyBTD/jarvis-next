@@ -14,7 +14,7 @@ export const WRITE = 'offline_access User.Read Mail.ReadWrite Mail.Send Calendar
 const PARTS = { 'mail.send': 'mail', 'calendars.readwrite': 'calendar', 'files.readwrite': 'files' };
 const canOf = (scope) => String(scope ?? '').toLowerCase().split(' ').map((s) => PARTS[s.replace('https://graph.microsoft.com/', '')]).filter(Boolean);
 const KINDS = ['Personal', 'School', 'Work'];
-const WAIT_MS = 24 * 3_600_000; // an unfinished sign-in is dropped after this (a connected account never expires on our side)
+const WAIT_MS = 3_600_000; // an unfinished sign-in is dropped after this (a connected account never expires on our side)
 export const login = (tenant = 'common') => `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0`;
 const GRAPH = { profile: 'https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName' };
 

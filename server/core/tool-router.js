@@ -256,15 +256,15 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
       }
       how = 'approved';
     }
-    // a T2 or T3 action runs only once the audit log holds the line saying it started: no line, no action (F1-5)
-    if (tier === 'T2' || tier === 'T3') {
-      try { await audit.append({ ...base, action: call.name, args, tier, decision: how, outcome: 'started' }); } catch { return envelope(false, target, name, `[${tag(target)}] ${name} was not run: the audit log could not be written, and a ${tier} action never runs unrecorded.`, { refused: true }); }
-    }
     return execute({ def, name: call.name, args, tier, how, ctx: { ...ctx, lent }, started, base });
   }
 
   async function execute({ def, name, args, tier, how, ctx, started, base }) {
     const target = ctx.target;
+    // a T2 or T3 action runs only once the audit log holds the line saying it started, from the queue too: no line, no action (F1-5)
+    if (tier === 'T2' || tier === 'T3') {
+      try { await audit.append({ ...base, action: name, args, tier, decision: how, outcome: 'started' }); } catch { return envelope(false, target, name, `[${tag(target)}] ${name} was not run: the audit log could not be written, and a ${tier} action never runs unrecorded.`, { refused: true }); }
+    }
     let data;
     let ok = true;
     let error = null;

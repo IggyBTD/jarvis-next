@@ -178,12 +178,13 @@ const dlg = $('gate-dialog');
 const TIER = { T0: 'Read only', T1: 'Low risk', T2: 'Changes something', T3: 'Destructive or leaves the machine' };
 const SOURCE = { user: 'You', voice: 'Voice', scheduled: 'A scheduled job', agent: 'The coding agent' };
 let shownId = null;
-// The PIN is typed once. After the server has accepted it, this window keeps it in memory only (never saved: a reload or closing the window forgets
-// it) and sends it with the next risky approvals, until an hour passes without using it or Forget is pressed. The server still checks it every time.
-const KEEP_MS = 60 * 60_000;
-let kept = null; // { pin, at }
-let trying = null; // { id, pin }: the PIN sent with the approval the server has not answered yet
-const keptPin = () => (kept && Date.now() - kept.at < KEEP_MS ? kept.pin : '');
+// After the server has accepted the PIN, this window keeps it for ten minutes in memory only (never saved: a reload or closing the window forgets
+// it), and only for more of the same: the action and computer it was typed for (R1-3). Anything else, and anything later, asks for it again.
+const KEEP_MS = 10 * 60_000;
+let kept = null; // { pin, at, what }
+let trying = null; // { id, pin, what, at }: the PIN sent with the approval the server has not answered yet; at: when it was typed
+const whatOf = (r) => `${r?.target}:${r?.action}`;
+const keptPin = (r) => (kept && kept.what === whatOf(r) && Date.now() - kept.at < KEEP_MS ? kept.pin : '');
 
 function paintGate() {
   const list = state.pending;
@@ -212,7 +213,7 @@ function paintGate() {
   if (r.screenshot) shot.src = String(r.screenshot).startsWith('data:image/') ? r.screenshot : '';
   // T3 away from the desktop on the PC needs the owner's PIN; the field is cleared for every request
   $('gate-pin-row').hidden = r.tier !== 'T3';
-  const have = !!keptPin();
+  const have = !!keptPin(r);
   $('gate-pin-row').querySelectorAll('label, #gate-pin').forEach((n) => { n.hidden = have; });
   $('gate-pin-kept').hidden = !have;
   if ($('gate-pin').dataset.for !== r.id) { $('gate-pin').value = ''; $('gate-pin').dataset.for = r.id; }
@@ -226,8 +227,8 @@ function answer(decision) {
   // a T3 approval waits for the server's answer (a wrong PIN is refused and the dialog stays); everything else closes at once
   if (decision === 'approve' && r?.tier === 'T3') {
     const typed = $('gate-pin').value;
-    const pin = typed || keptPin();
-    trying = { id, pin };
+    const pin = typed || keptPin(r);
+    trying = { id, pin, what: whatOf(r), at: typed ? Date.now() : kept?.at ?? Date.now() };
     replyGate(id, decision, pin);
     $('gate-pin').value = '';
     // a remembered PIN the server refuses (it was changed) is dropped, and the field comes back
@@ -389,7 +390,7 @@ function showCodingTasks() {
 onLink((e) => {
   switch (e.type) {
     case 'gate.request': case 'gate.queued': case 'state': paintGate(); break;
-    case 'gate.resolved': if (trying && e.id === trying.id) { if (trying.pin) kept = { pin: trying.pin, at: Date.now() }; trying = null; } if (e.id === shownId) { shownId = null; } paintGate(); break;
+    case 'gate.resolved': if (trying && e.id === trying.id) { if (trying.pin && e.decision === 'approve') kept = { pin: trying.pin, at: trying.at, what: trying.what }; trying = null; } if (e.id === shownId) { shownId = null; } paintGate(); break;
     case 'target': if (e.rejected) toast(`The server kept the ${label(state.target)}: ${e.reason}`); break;
     case 'reminder.fire': toast(`Reminder: ${e.text}`); beep(); break;
     case 'digest.ready': toast('Your digest is ready.'); refreshTab(); break;

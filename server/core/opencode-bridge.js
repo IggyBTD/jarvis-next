@@ -8,6 +8,7 @@ import { classifyCommand, createPolicy, modeAnswer, pathsOutside, pathsProtected
 import { resolveLexical, pathsOf, within, systemFolders } from '../../shared/command-scope.js';
 import { clip } from '../../shared/util.js';
 import { isArming } from '../../shared/opencode-arming.js';
+import { quietFetch, hostOf } from '../../shared/fetch-scope.js';
 
 const EDIT_KINDS = new Set(['edit', 'write', 'patch', 'multiedit']);
 export { modeAnswer }; // lives in policy.js; re-exported for callers that read the bridge
@@ -22,6 +23,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
   // Where a machine's requests are checked against: its OS, its workspace and the folders the person trusts, as absolute paths. A
   // folder written with ~ needs that machine's home (from its /info); until it is known the folder cannot be resolved, so everything
   // counts as outside (it asks).
+  const sites = new Map(); // task id -> sites he approved a fetch from in that task
   const homes = new Map();
   const reported = new Map(); // machine -> JARVIS folders its agent reported (/info jarvis_dirs)
   const abs = (machine, p) => {
@@ -115,6 +117,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     let cls = null;
     let armed = false;
     let wide = false;
+    let quiet = null;
     if (p.kind === 'bash' || p.kind === 'shell') {
       const sc = scopeOf(machine);
       cls = classifyCommand(p.command, policyCfg.opencode, sc);
@@ -138,7 +141,10 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     } else if (p.kind === 'webfetch') {
       args = { url: p.patterns[0] ?? p.metadata?.url ?? '' };
       if (!/^https?:\/\//i.test(args.url)) tier = 'T3'; // file:, data: and anything else that is not the web
-      summary = `The coding agent wants to fetch ${clip(args.url, 200)} on ${machines[machine].label}.`;
+      quiet = tier === 'T3' ? null : quietFetch(args.url, { hosts: policyCfg.opencode.fetchHosts ?? [], prompt: task?.prompt, approved: sites.get(task?.id) });
+      wide = !quiet; // Auto asks: whoever runs that site reads the address, and it can carry text of the project (shared/fetch-scope.js)
+      const site = hostOf(args.url);
+      summary = `The coding agent wants to fetch ${clip(args.url, 600)} on ${machines[machine].label}.${quiet || !site ? '' : ` ${site} can read everything in that address. Yes also covers its other plain pages for the rest of this task.`}`;
     } else if (p.kind === 'external_directory') {
       ({ armed, tier, wide } = await classifyPaths(machine, p.patterns)); // a trusted folder is not "outside"; JARVIS's own folders always are
       args = { paths: p.patterns.slice(0, 10) };
@@ -155,7 +161,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     if (verdict.mode !== 'ask') {
       const once = verdict.mode === 'auto';
       // nothing is answered 'once' unless it is on record first (F1-5): a failed audit write turns the answer into a reject
-      const recorded = await audit.append({ ...base, action, args, tier, decision: once ? 'auto' : 'deny', outcome: once ? 'approved' : 'rejected', reason: cls?.class === 'allow' && once ? `${verdict.reason}, ${cls.reason}` : verdict.reason }).then(() => true, () => false);
+      const recorded = await audit.append({ ...base, action, args, tier, decision: once ? 'auto' : 'deny', outcome: once ? 'approved' : 'rejected', reason: once && (quiet || cls?.class === 'allow') ? `${verdict.reason}, ${quiet ?? cls.reason}` : verdict.reason }).then(() => true, () => false);
       await respond(machine, p, once && recorded ? 'once' : 'reject', task?.id);
       return;
     }
@@ -165,6 +171,10 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
     const voided = ctl.signal.aborted;
     s.inflight.delete(p.id);
     if (voided) return; // OpenCode restarted: the id is stale, and a reply to a stale id would do nothing anyway
+    if (answer.approved && p.kind === 'webfetch' && task?.id && hostOf(args.url)) {
+      sites.set(task.id, new Set([...(sites.get(task.id) ?? []), hostOf(args.url)]));
+      if (sites.size > 50) sites.delete(sites.keys().next().value);
+    }
     await respond(machine, p, answer.approved ? 'once' : 'reject', task?.id);
   }
 

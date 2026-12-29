@@ -6,6 +6,7 @@
 // --dangerously-skip-permissions and the bypassPermissions mode are never used.
 import { ARMING } from './opencode-arming.js';
 import { CLAUDE_SAFE } from './command-scope.js';
+import { claudeFetchRules } from './fetch-scope.js';
 
 const SHELLS = ['sh', 'bash', 'zsh', 'fish', 'dash', 'cmd', 'powershell', 'pwsh', 'python', 'python3', 'py', 'node', 'deno', 'bun', 'npx', 'ruby', 'perl', 'php', 'osascript'];
 const NESTED = ['sh', 'bash', 'zsh', 'fish', 'dash', 'cmd', 'powershell', 'pwsh', 'osascript']; // shells only (a command inside them is unseen)
@@ -21,6 +22,7 @@ export function bashRule(glob) {
 // Claude Code writes absolute paths in rules as //path, with Windows paths in POSIX form (C:\Users\x is /c/Users/x).
 export const absRule = (p) => { const s = String(p).replace(/\\/g, '/').replace(/^([a-z]):/i, (_, d) => `/${d.toLowerCase()}`).replace(/\/+$/, ''); return `/${s.startsWith('/') ? s : `/${s}`}`; };
 
+// extra.prompt: the person's task, for the sites he names in it (shared/fetch-scope.js).
 // extra.protect: JARVIS's own folder and data folder on this machine; nothing in them may be read or changed, in any mode.
 export function claudeArgs(mode, policy = {}, extra = {}) {
   const own = (extra.protect ?? []).flatMap((p) => [`Read(${absRule(p)}/**)`, `Edit(${absRule(p)}/**)`]);
@@ -42,6 +44,6 @@ export function claudeArgs(mode, policy = {}, extra = {}) {
     case 'manual': return [...flags, '--permission-mode', 'default', ...tools(READ, own)];
     case 'accept-edits':
     case 'bypass': return [...flags, '--permission-mode', 'acceptEdits', ...tools([...READ, 'Edit', 'Write', 'Bash', 'WebFetch', 'WebSearch'], wideFloors)];
-    default: return [...flags, '--permission-mode', 'acceptEdits', ...tools([...READ, 'Edit', 'Write', ...allow, 'WebFetch', 'WebSearch'], floors)]; // auto
+    default: return [...flags, '--permission-mode', 'acceptEdits', ...tools([...READ, 'Edit', 'Write', ...allow, ...claudeFetchRules({ hosts: policy.fetchHosts, prompt: extra.prompt }), 'WebSearch'], floors)]; // auto: pages of listed sites and of those named in the task
   }
 }

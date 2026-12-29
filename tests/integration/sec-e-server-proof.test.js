@@ -12,7 +12,7 @@ import { testConfig, tmpDir, rmDir, waitFor, request } from '../helpers.js';
 import { createAgent } from '../../agent/index.js';
 import { createRegistry } from '../../agent/registry/mod.js';
 import { generateTokens, loadTokens } from '../../server/core/auth.js';
-import { createProofCheck, ensureServerKey, needsProof, privateKeyPath, publicKeyPath, PUBLIC_KEY_NAME } from '../../shared/server-proof.js';
+import { createProofCheck, ensureServerKey, needsProof, wantsProof, privateKeyPath, publicKeyPath, PUBLIC_KEY_NAME } from '../../shared/server-proof.js';
 import { runProgram } from '../../agent/registry/common.js';
 
 const os = process.platform === 'linux' ? 'darwin' : null;
@@ -237,4 +237,22 @@ test('F4-1: the private half never leaves the PC: private file, kept between sta
     fs.writeFileSync(privateKeyPath(data), 'broken');
     assert.throws(() => ensureServerKey(data), /--rotate server-key/);
   } finally { rmDir(data); rmDir(out); rmDir(mac); }
+});
+
+test('F4-1: actions and the browser need the signature as well, once the machine has the server key; one without it still works as before', async () => {
+  const s = await makeAgentStack({ os });
+  try {
+    const send = attacker(s);
+    const uptime = () => s.router.invoke({ name: 'uptime', args: {} }, { target: 'pc', source: 'user' });
+    for (const [route, body] of [['/action/uptime', { args: {} }], ['/action/write_file', { args: { path: 'x.txt', content: 'x' } }]]) {
+      const r = await send('POST', route, body);
+      assert.equal(r.status, 403, route);
+    }
+    assert.ok(!fs.existsSync(path.join(s.wsDir, 'x.txt')));
+    assert.ok(wantsProof('POST', '/browser/navigate') && !wantsProof('GET', '/browser/view_state'));
+    assert.equal((await uptime()).ok, true, 'the server itself is let in');
+    fs.rmSync(publicKeyPath(s.cfg.dataDir));
+    assert.equal((await send('POST', '/action/uptime', { args: {} })).status, 200);
+    assert.equal((await uptime()).ok, true);
+  } finally { await s.close(); }
 });

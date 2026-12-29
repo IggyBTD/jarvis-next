@@ -5,7 +5,6 @@
 // Start: node agent/index.js [--machine pc|mac]   (default: the machine whose os matches this computer)
 import http from 'node:http';
 import { Readable } from 'node:stream';
-import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, tokenPath, dataPath } from '../server/core/config.js';
 import { createAuth, loadTokens, createLimiter } from '../server/core/auth.js';
@@ -15,8 +14,9 @@ import { createTerminals } from './terminal.js';
 import { projectRoot } from './registry/git.js';
 import { ipAllowed, isLoopback, resolveBind, agentCallers } from '../shared/net.js';
 import { installProcessGuards, isMain } from '../shared/util.js';
+import { createLog } from '../shared/log-file.js';
 import { checkProxy, isReplyRoute, replyBodyOk } from '../shared/proxy-routes.js';
-import { PROOF_HEADER, needsProof, createProofCheck } from '../shared/server-proof.js';
+import { PROOF_HEADER, needsProof, wantsProof, createProofCheck } from '../shared/server-proof.js';
 
 const MAX_BODY = 1024 * 1024;
 
@@ -79,7 +79,7 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
       if (req.method === 'GET' && p === '/actions') return send(res, 200, { actions: registry.list(), missing: registry.missing() });
       const act = p.match(/^\/action\/([a-z][a-z0-9_]*)$/);
       if (req.method === 'POST' && act) {
-        const body = await readJson(req);
+        const body = proof.fingerprint() ? parse(await signedBody(req)) : await readJson(req);
         return send(res, 200, await registry.execute(act[1], { args: body.args ?? {}, dryRun: body.dryRun === true }));
       }
       if (req.method === 'GET' && p === '/events') {
@@ -103,7 +103,7 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
         try { sub = checkProxy(side[1], req.method, side[2] ?? '/'); } catch (e) { return send(res, 403, { error: e.message }); }
         const sc = sidecars[side[1]];
         if (!sc?.proxy) return send(res, 503, { error: `${side[1]} is not running on this machine` });
-        if (!needsProof(req.method, req.url)) return sc.proxy(req, res, sub);
+        if (!needsProof(req.method, req.url) && !(wantsProof(req.method, req.url) && proof.fingerprint())) return sc.proxy(req, res, sub);
         const raw = await signedBody(req);
         if (isReplyRoute(side[1], sub)) {
           const body = parse(raw);
@@ -136,8 +136,8 @@ if (isMain(import.meta.url)) {
   if (!machine) { console.error(`Unknown machine "${machineId}"`); process.exit(1); }
   if (machine.os !== process.platform) { console.error(`This computer is ${process.platform} but machine "${machineId}" is ${machine.os} in machines.json.`); process.exit(1); }
   const logFile = path.join(dataPath(cfg, 'logs'), `agent-${machineId}.log`);
-  fs.mkdirSync(path.dirname(logFile), { recursive: true });
-  const log = (line) => { const l = `${new Date().toISOString()} ${line}\n`; process.stderr.write(l); try { fs.appendFileSync(logFile, l); } catch { /* disk full: keep running */ } };
+  const logs = path.dirname(logFile);
+  const log = createLog(logFile, { also: ['agent.log', 'com.jarvis.agent.out.log', 'com.jarvis.agent.err.log'].map((f) => path.join(logs, f)) }); // where the launcher or launchd sends its output
   installProcessGuards(log);
   const tokens = loadTokens(cfg);
   if (!tokens.machines[machineId]) { console.error(`No token for ${machineId}. Run: npm run gen-tokens (and copy ${path.basename(tokenPath(cfg, machineId))} to this computer).`); process.exit(1); }

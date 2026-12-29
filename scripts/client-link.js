@@ -30,14 +30,14 @@ export function links({ port, tsName }) {
 
 if (isMain(import.meta.url)) {
   const cfg = loadConfig({ only: ['machines.json'] });
-  const kind = ['phone', 'browser'].includes(process.argv[2]) ? process.argv[2] : 'browser';
+  const kind = ['phone', 'browser', 'launcher'].includes(process.argv[2]) ? process.argv[2] : 'browser';
   const tsName = await tailscaleName();
   for (const l of links({ port: cfg.machines.server.port, tsName })) console.log(`${l.label}:\n${l.url}\n`);
   if (!tsName) console.log('Tailscale is not running on this PC, so there is no address to give: other devices reach JARVIS only over Tailscale (docs/remote.md).');
   // the phone needs two: the home-screen launcher (port + 1) and the app it opens keep separate storage, so each is paired once
   const devices = createDevices({ dataDir: cfg.dataDir, legacyToken: () => currentUiToken(cfg) });
-  for (const what of kind === 'phone' ? ['the home-screen page', 'the app'] : ['this browser']) {
-    const r = devices.startPairing({ by: LOCAL, kind, ...(process.argv.includes('--full') ? { scopes: ['chat', 'approve', 'settings'] } : {}) });
+  for (const [what, as] of kind === 'phone' ? [['the home-screen page', 'launcher'], ['the app', 'phone']] : kind === 'launcher' ? [['the Mac launcher', 'launcher']] : [['this browser', 'browser']]) { // a launcher only rings the starter, so its token can do nothing else
+    const r = devices.startPairing({ by: LOCAL, kind: as, ...(process.argv.includes('--full') && as !== 'launcher' ? { scopes: ['chat', 'approve', 'settings'] } : {}) });
     console.log(r.error ? `No pairing code: ${r.error}` : `Pairing code for ${what} (5 minutes, once): ${r.code.slice(0, 4)}-${r.code.slice(4)}`);
   }
   console.log('Build the app first on the PC if you have not: npm run build');

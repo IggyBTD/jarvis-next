@@ -13,10 +13,10 @@ import { isLoopback } from '../../shared/net.js';
 
 // The CLI on the PC passes this as `by`. A symbol cannot arrive in JSON, so no network message can claim it.
 export const LOCAL = Symbol('local');
-export const SCOPES = ['chat', 'approve', 'settings'];
-export const KINDS = ['desktop', 'browser', 'phone'];
+export const SCOPES = ['chat', 'approve', 'settings', 'start'];
+export const KINDS = ['desktop', 'browser', 'phone', 'launcher'];
 // desktop: the app window on the PC. browser: the Mac (or any other computer) in a browser. phone: the iPhone app.
-export const DEFAULT_SCOPES = { desktop: ['chat', 'approve', 'settings'], browser: ['chat', 'approve', 'settings'], phone: ['chat', 'approve', 'settings'] };
+export const DEFAULT_SCOPES = { desktop: ['chat', 'approve', 'settings'], browser: ['chat', 'approve', 'settings'], phone: ['chat', 'approve', 'settings'], launcher: ['start'] }; // launcher: a home-screen page or Mac app that only rings the PC's starter
 export const LEGACY_SCOPES = ['chat', 'approve'];
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // no I L O U 0 1
 
@@ -144,7 +144,8 @@ export function createDevices({ dataDir, now = Date.now, legacyToken = () => nul
 
   // Driver: every ws.js handler and http.js route asks this before it acts, with c.principal or verdict.principal.
   //   'chat'     scope chat: chat.send, chat.abort, hello and state, conversations, digest, voice, reminders, action.invoke,
-  //              agent.task, agent.abort, wake.pc, models list, environment, osint, latex, the starter's /health and /start
+  //              agent.task, agent.abort, wake.pc, models list, environment, osint, latex, 
+  //   'start'    scope start (or chat): the starter's /health and /start, and nothing else
   //   'target'   scope chat: target.set (it picks where gated actions run; the gate still asks)
   //   'deny'     any paired device: gate.reply with decision deny
   //   'approve'  scope approve: gate.reply with decision approve. tier comes from gate.pending(), never from the client
@@ -166,7 +167,8 @@ export function createDevices({ dataDir, now = Date.now, legacyToken = () => nul
       const has = (scope) => d.scopes.includes(scope) || (localLegacy && scope === 'settings');
       const admin = () => (has('settings') ? (localLegacy ? yes : stepUp(d, pin, ip)) : no('this device may not change settings'));
       if (what === 'chat' || what === 'target') return has('chat') ? yes : no('this device may not chat');
-      if (what === 'deny') return yes;
+      if (what === 'start') return has('start') || has('chat') ? yes : no('this device may not start JARVIS'); // launchers paired before had the chat right
+      if (what === 'deny') return d.scopes.length === 1 && has('start') ? no('this device only starts JARVIS') : yes;
       if (what === 'approve') return !has('approve') ? no('this device may not approve') : ['T0', 'T1', 'T2'].includes(tier) || localLegacy ? yes : stepUp(d, pin, ip);
       if (what === 'settings') return has('settings') ? yes : no('this device may not change settings');
       if (what === 'admin') return admin();
@@ -185,7 +187,7 @@ export function createDevices({ dataDir, now = Date.now, legacyToken = () => nul
       if (!KINDS.includes(kind)) return { error: 'kind must be desktop, browser or phone' };
       if (kind === 'desktop' && by !== LOCAL) return { error: 'the desktop is paired with the command on the PC' };
       const give = scopes === undefined ? DEFAULT_SCOPES[kind] : scopes;
-      if (!Array.isArray(give) || !give.length || !give.every((x) => SCOPES.includes(x))) return { error: 'scopes must be some of chat, approve, settings' };
+      if (!Array.isArray(give) || !give.length || !give.every((x) => SCOPES.includes(x))) return { error: `scopes must be some of ${SCOPES.join(', ')}` };
       const may = allowed(by, 'admin', { pin, ip });
       if (!may.ok) return { error: may.reason };
       let code = '';

@@ -1,6 +1,6 @@
 // Opens JARVIS on the Mac. If the PC's server is not answering, rings the PC's starter (scripts/pc-starter.js); if that is not
 // reachable and data/wake.json exists, wakes the PC. Then opens the interface in its own window (Chrome or Edge app mode, else
-// the default browser). Needs a pairing (node scripts/open-mac.js --pair CODE, the code from node scripts/client-link.js browser on the PC;
+// the default browser). Needs a pairing (node scripts/open-mac.js --pair CODE, the code from node scripts/client-link.js launcher on the PC;
 // the old data/tokens/ui.token still works until it is revoked), data/tokens/mac.token for updates, and the PC address in machines.json.
 //   node scripts/open-mac.js [--pair CODE]
 import fs from 'node:fs';
@@ -52,7 +52,7 @@ if (isMain(import.meta.url)) {
   const tokens = path.dirname(tokenPath(cfg, 'mac'));
   const read = (name) => { try { return fs.readFileSync(path.join(tokens, name), 'utf8').trim(); } catch { return ''; } };
   // This launcher is a paired device of its own (it only rings the PC's starter): node scripts/open-mac.js --pair CODE, with a code from
-  // node scripts/client-link.js browser on the PC. The old shared ui.token still works until it is revoked on the PC.
+  // node scripts/client-link.js launcher on the PC. The old shared ui.token still works until it is revoked on the PC.
   const p = process.argv.indexOf('--pair');
   if (p !== -1) {
     const res = await fetch(`${url.origin}/api/devices/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: process.argv[p + 1] ?? '', name: 'Mac launcher' }) }).then((x) => x.json()).catch((e) => ({ error: e.message }));
@@ -63,7 +63,7 @@ if (isMain(import.meta.url)) {
     process.exit(0);
   }
   const token = read('device.token') || read('ui.token');
-  if (!token) fail(`Not paired yet. On the PC run node scripts/client-link.js browser, then here: node scripts/open-mac.js --pair CODE`);
+  if (!token) fail(`Not paired yet. On the PC run node scripts/client-link.js launcher, then here: node scripts/open-mac.js --pair CODE`);
   const wakeFile = path.join(ROOT, 'data', 'tokens', 'wake.token');
   const r = await bringUp({ server, token, wakeConf: readJson(path.join(ROOT, 'data', 'wake.json')), wakeToken: fs.existsSync(wakeFile) ? fs.readFileSync(wakeFile, 'utf8').trim() : '' });
   if (!r.ok) fail(r.reason);

@@ -23,7 +23,7 @@ export const STARTER_CALLERS = ['100.64.0.0/10'];
 // Where it listens: the Tailscale address, else loopback; never the LAN and never every address.
 export const starterBind = (interfaces) => resolveBind('tailscale', interfaces);
 
-export const deviceCheck = (devices) => (header, ip) => { const p = devices.authenticate(String(header ?? '').replace(/^Bearer /, ''), { ip }); return !!p && devices.can(p, 'chat', { ip }).ok; };
+export const deviceCheck = (devices) => (header, ip) => { const p = devices.authenticate(String(header ?? '').replace(/^Bearer /, ''), { ip }); return !!p && devices.can(p, 'start', { ip }).ok; };
 
 export function createStarter({ token, check = null, allowed, ports, limiter = createLimiter(), probe = reachable, start = background, refresh = freshen, logs = path.join(ROOT, 'data', 'logs') }) {
   const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));

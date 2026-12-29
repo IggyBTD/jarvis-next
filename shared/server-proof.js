@@ -19,6 +19,10 @@ export const privateKeyPath = (dataDir) => path.join(dataDir, 'tokens', 'server-
 // What makes something run on a machine: the coding agents (sessions, prompts, permission answers) and the person's terminal.
 export const needsProof = (method, route) => method !== 'GET' && /^\/(opencode|claude|terminal)\//.test(String(route ?? ''));
 
+// Everything else that acts: the registry's actions and the guarded browser. The server signs these too, and an agent that holds the
+// server's key takes them only signed. One without the key (a Mac not updated yet) still takes them with its token alone, as before.
+export const wantsProof = (method, route) => method !== 'GET' && /^\/(action|browser)\//.test(String(route ?? ''));
+
 const message = (machine, method, route, ts, nonce, body) => Buffer.from(['jarvis-proof-v1', machine, method, route, ts, nonce, crypto.createHash('sha256').update(body ?? '').digest('hex')].join('\n'));
 const fingerprintOf = (key) => crypto.createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
 
