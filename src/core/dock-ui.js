@@ -45,6 +45,12 @@ webBtn.addEventListener('click', () => setInternet(!getSwitches().internet));
 function renderRow() {
   const { items, errors, reading } = currentQueue();
   const chips = items.map((f, i) => {
+    if (f.scan) { // a scan the server is still reading: a plain line, and a click stops it
+      const wait = Object.assign(document.createElement('button'), { type: 'button', className: 'attach-chip busy scanning', textContent: 'Reading the scan...', title: `${f.name}. Click to stop and remove` });
+      wait.setAttribute('aria-label', `Reading the scan ${f.name}. Remove`);
+      wait.addEventListener('click', () => removeAttachment(i));
+      return wait;
+    }
     const chip = fileCard(previewOf(f), 'button');
     chip.type = 'button';
     chip.classList.add('attach-chip');
@@ -63,7 +69,7 @@ function renderRow() {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'attach-chip error';
-    chip.textContent = `Not attached: ${message}`;
+    chip.textContent = message.note ?? `Not attached: ${message}`; // a note: it is attached, but not all of it
     chip.title = 'Dismiss';
     chip.addEventListener('click', () => { errors.splice(i, 1); renderRow(); });
     chips.push(chip);
@@ -77,7 +83,8 @@ export async function attachFiles(fileList) {
   for (const file of [...fileList]) {
     to.reading += 1;
     renderRow();
-    const err = await addFile(file, to);
+    const say = (message) => { to.errors.push(message); renderRow(); };
+    const err = await addFile(file, to, { onFail: say, onNote: (note) => say({ note }) });
     to.reading -= 1;
     if (err) to.errors.push(err);
     renderRow();

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Worker, parentPort, workerData } from 'node:worker_threads';
 import { gunzipSync } from 'node:zlib';
+export { needsOcr } from './file-extract.js'; // the app asks it too (src/core/attachments.js), and it cannot load this file
 
 // totalMs stays under the 45 s the document tools are given (config/server/actions.json), with room to read the file first.
 export const LIMITS = { maxPages: 20, pageMs: 20_000, totalMs: 35_000, idleMs: 60_000 };
@@ -14,9 +15,6 @@ const DPI = 200, MAX_PIXELS = 6_000_000; // A4 at 200 dpi is under 4 million; so
 const MAX_SOURCE = 60_000_000; // pixels of a picture before it is unpacked: a small file can hold billions
 const LOW = 70; // mean confidence under which a page is named as poorly read
 export const MISSING = 'reading scans and pictures of text is not set up on this computer yet (run npm install in the JARVIS folder)';
-
-// A page is taken for a scan when it has under 40 letters and digits of its own (a page number, a scanner app's stamp) and paints a picture.
-export const needsOcr = (text) => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 40;
 
 // "page 2", "pages 1 to 3", "pages 1 to 3 and 7"
 export function span(list) {
@@ -27,13 +25,15 @@ export function span(list) {
 }
 
 // What the reader must know about a text that came from a scan, in front of it.
-export function noteFor({ read, slow, left }, { picture = false } = {}) {
+// attached: a file sent with a message, which cannot be asked for again from a later page.
+export function noteFor({ read, slow, left }, { picture = false, attached = false } = {}) {
   const found = read.filter((r) => r.text), bad = found.filter((r) => r.confidence < LOW).map((r) => r.n), none = read.filter((r) => !r.text).map((r) => r.n), lines = [];
   if (found.length) lines.push(`Read from ${picture ? 'a picture' : `a scan (${span(found.map((r) => r.n))})`}, so letters and above all formulas may be wrong.`);
   if (bad.length) lines.push(`Poorly read, check against the original${picture ? '' : `: ${span(bad)}`}. Upside-down or sideways pages are not turned.`);
   if (none.length) lines.push(`No words found on ${span(none)} (upside-down or sideways pages are not turned).`);
   if (slow.length) lines.push(`Not read, it took too long: ${span(slow)}.`);
-  if (left.length) lines.push(`Not read yet: ${span(left)} (a call reads at most ${LIMITS.maxPages} scanned pages and stops after a while). For them ask again with from_page ${left[0]}.`);
+  if (left.length && attached) lines.push(`Not read: ${span(left)} (only part of a long scan is read at once). Attach those pages as their own file to have them read.`);
+  else if (left.length) lines.push(`Not read yet: ${span(left)} (a call reads at most ${LIMITS.maxPages} scanned pages and stops after a while). For them ask again with from_page ${left[0]}.`);
   return lines.join('\n');
 }
 
@@ -89,11 +89,15 @@ function turn(job, idleMs) {
 export async function readScan(bytes, kind, wanted, limits = {}) {
   const lim = { ...LIMITS, ...limits }, deadline = Date.now() + lim.totalMs; // counted from the asking, so waiting for another file counts too
   const key = `${createHash('sha1').update(bytes).digest('hex')}|${kind}|${wanted.join()}|${lim.maxPages}`;
+  const { signal } = lim; // whoever asked has gone: the page under way is dropped with the worker, a waiting file is not started
   return turn(async () => {
+    signal?.throwIfAborted();
     if (cache.has(key)) return cache.get(key);
-    const out = { read: [], slow: [], left: [] };
+    const out = { read: [], slow: [], left: [] }, stop = () => end(signal.reason);
+    signal?.addEventListener('abort', stop, { once: true });
     let open = false;
     for (let i = 0; i < wanted.length; i++) {
+      signal?.throwIfAborted();
       if (out.read.length >= lim.maxPages || Date.now() >= deadline) { out.left = wanted.slice(i); break; }
       try {
         if (!open || !worker) { await ask({ do: 'open', bytes, kind }, deadline - Date.now()); open = true; }
@@ -106,6 +110,7 @@ export async function readScan(bytes, kind, wanted, limits = {}) {
         out.slow.push(wanted[i]);
       }
     }
+    signal?.removeEventListener('abort', stop);
     if (out.read.length) { cache.set(key, out); if (cache.size > 4) cache.delete(cache.keys().next().value); }
     return out;
   }, lim.idleMs);

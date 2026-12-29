@@ -8,6 +8,9 @@ import { promisify } from 'node:util';
 import { ipAllowed, callerIp } from '../../shared/net.js';
 import { memoryScope } from './memory-routes.js';
 import { NO_VISION, MAX_IMAGE_BYTES } from '../core/conversations.js';
+import { textFromBytes } from '../../shared/doc-text.js';
+
+const MAX_SCAN_BYTES = 30 * 1024 * 1024; // what the app attaches at most (src/core/attachments.js)
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.map': 'application/json' };
 
@@ -223,6 +226,23 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       if (projects && p === '/api/projects') {
         if (req.method === 'GET') return json(res, 200, { projects: projects.list() }, cors);
         if (req.method === 'PUT') { try { return json(res, 200, { projects: projects.set((await readBody(req)).projects) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+      }
+      // A scanned PDF attached in the app: the browser cannot read it, so it comes here and its text goes back (shared/ocr.js). The bytes stay in
+      // memory, nothing of them is written or logged, and closing the request stops the reading.
+      if (p === '/api/scan' && req.method === 'POST') {
+        const big = () => json(res, 413, { error: 'The file is over 30 MB.' }, cors);
+        if (Number(req.headers['content-length']) > MAX_SCAN_BYTES) return big();
+        const gone = new AbortController();
+        res.on('close', () => gone.abort());
+        try {
+          const bytes = await readBytes(req, MAX_SCAN_BYTES);
+          if (!bytes.subarray(0, 1024).includes('%PDF-')) return json(res, 415, { error: 'That is not a PDF.' }, cors);
+          const got = await textFromBytes('attached.pdf', bytes, { attached: true, signal: gone.signal });
+          return json(res, 200, { text: got.text, note: got.note ?? '' }, cors);
+        } catch (e) {
+          if (gone.signal.aborted) return undefined; // nobody is listening any more
+          return e.status === 413 ? big() : json(res, 422, { error: e.message }, cors);
+        }
       }
       // An attached image travels on its own, as its bytes: far over the WebSocket frame limit. chat.send then names it.
       const img = p.match(/^\/api\/conversations\/([\w-]{1,64})\/images$/);

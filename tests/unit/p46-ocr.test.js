@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 import { ROOT } from '../../server/core/config.js';
 import { rmDir, testConfig, tmpDir } from '../helpers.js';
+import { makeRig, startApi } from '../rig.js';
+import { scanPdf } from '../scan-pdf.js';
 import { createRegistry } from '../../agent/registry/mod.js';
 import { textFromBytes } from '../../shared/doc-text.js';
 import { LIMITS, MISSING, needsOcr, noteFor, running, sizeOf, span, stats } from '../../shared/ocr.js';
@@ -139,6 +141,37 @@ test('the model is told that scans can be read', () => {
   const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'server', 'actions.json'), 'utf8')), all = list.actions ?? list;
   for (const name of ['read_document', 'google_drive_read', 'microsoft_onedrive_read', 'mail_attachment']) { const a = all.find((x) => x.name === name); assert.match(a.description, /scan/i, name); assert.ok(a.params.properties.from_page, name); }
   assert.match(all.find((x) => x.name === 'search_text').description, /Scans/);
+});
+
+test('POST /api/scan: a UI token only, a PDF only, a size limit, the note without from_page, nothing written or logged', async () => {
+  const rig = await makeRig(), api = await startApi(rig);
+  const post = (body, { token = api.uiToken, headers = {}, signal } = {}) => fetch(`${api.url}/api/scan`, { method: 'POST', headers: { 'content-type': 'application/pdf', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body, signal });
+  try {
+    const sheet = await scanPdf(createCanvas, ['Kilo wordmark for the log check']);
+    assert.equal((await post(sheet, { token: null })).status, 401);
+    assert.equal((await post(sheet, { token: rig.tokens.pc })).status, 403, 'a machine token has no business here');
+    assert.equal((await post(sheet, { headers: { origin: 'http://evil.example' } })).status, 403);
+    const not = await post(Buffer.from('PK not a pdf')); assert.equal(not.status, 415);
+    assert.equal((await post(Buffer.alloc(30 * 1024 * 1024 + 1, 1)).catch(() => ({ status: 413 }))).status, 413);
+    const dirs = () => fs.readdirSync(rig.cfg.dataDir, { recursive: true }).sort().join();
+    const before = dirs(), r = await post(sheet), body = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(body)); has(body.text, ['Read from a scan (page 1)', 'wordmark']); assert.match(body.note, /^Read from a scan/);
+    assert.equal(dirs(), before, 'nothing written'); assert.ok(!JSON.stringify(rig.audit.tail(50)).includes('wordmark'));
+    const blank = await post(await scanPdf(createCanvas, [])); assert.equal(blank.status, 422); const why = (await blank.json()).error; assert.match(why, /no words could be read/); assert.ok(!why.includes('from_page'));
+  } finally { await api.close(); await rig.close(); }
+  assert.match(noteFor({ read: [], slow: [], left: [9, 10] }, { attached: true }), /Not read: pages 9 and 10 .*Attach those pages/);
+});
+
+test('abort: the page under way is dropped with its worker, a waiting file is not started, and the next one is read', async () => {
+  const file = (word) => scanned([word, 'Answer every question in your notebook.']);
+  const one = pdf([await file('Lima'), await file('Mike'), await file('November'), await file('Oscar')]), two = pdf([await file('Papa')]);
+  const a = new AbortController(), b = new AbortController(), t = Date.now();
+  const first = textFromBytes('one.pdf', one, { signal: a.signal }), second = textFromBytes('two.pdf', two, { signal: b.signal });
+  const both = Promise.all([assert.rejects(first, { name: 'AbortError' }), assert.rejects(second, { name: 'AbortError' })]);
+  b.abort(); setTimeout(() => a.abort(), 150);
+  await both;
+  assert.ok(Date.now() - t < 3000, 'it did not read on'); assert.equal(running(), false);
+  has((await textFromBytes('two.pdf', two)).text, ['Papa']);
 });
 
 const node = (args, cwd, env = {}) => new Promise((done) => {
