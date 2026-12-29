@@ -35,6 +35,8 @@ export const darwin = {
   open_folder: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: [dirPath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }) }),
   project_reveal: action({ plan: (_a, ctx) => ({ file: 'open', args: [projectRoot(ctx)] }), parse: () => ({ opened: true }) }), // see win32.js
   reveal_in_file_manager: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: ['-R', safePath(p, ctx)] }), parse: (_r, { path: p }) => ({ revealed: p }) }),
+  // using programs on the screen (agent/desktop); refused by the registry while config/server/policy.json computerUse.mac is not true
+  desktop: action({ maxResult: 4_000_000, run: (body, ctx) => ctx.desktop().run(body) }),
   show_desktop: simple(osa('tell application "System Events" to key code 103 using {fn down}'), () => ({ ok: true })),
 
   get_volume: simple(osa('output volume of (get volume settings) & "," & output muted of (get volume settings)'), (r) => { const [v, m] = text(r).split(','); return { volumePercent: Number(v), muted: m === 'true' }; }),

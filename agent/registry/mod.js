@@ -8,6 +8,7 @@ import { runProgram as realRun, expandHome } from './common.js';
 import { portable } from './portable.js';
 import { documents } from './documents.js';
 import { createDesktop } from '../desktop/manager.js';
+import { MAC_OFF, switchedOff } from '../../shared/computer-switch.js';
 import { filesMore } from './files-more.js';
 import { win32 } from './win32.js';
 import { darwin } from './darwin.js';
@@ -27,13 +28,13 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
     os, machineId, dataDir: cfg.dataDir, apps: cfg.apps, workspaces: cfg.workspaces, files: cfg.files, scripts: cfg.scripts, scriptsDir, workspaceDir, jarvisDir: machineId === 'pc' ? cfg.root : null,
     runProgram, fetch: fetchImpl, sleep, env, background, facts: null,
     call: (name, args) => execute(name, { args }),
-    desktop: () => (desktop ??= createDesktop({ dataDir: cfg.dataDir, runProgram, ...(desktopHelper ? { helper: desktopHelper } : {}) })), // using programs: started when first asked for
+    desktop: () => (desktop ??= createDesktop({ dataDir: cfg.dataDir, runProgram, os, ...(desktopHelper ? { helper: desktopHelper } : {}) })), // using programs: started when first asked for
   };
   let desktop = null;
 
   const available = (name) => {
     const c = contract.get(name);
-    return !!c && c.platforms.includes(os) && Object.hasOwn(impl, name) && !c.internal;
+    return !!c && c.platforms.includes(os) && Object.hasOwn(impl, name) && !c.internal && !switchedOff(cfg, c, os);
   };
 
   async function runPlan(def, args, c) {
@@ -55,6 +56,7 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
     const done = (o) => ({ ...o, durationMs: Date.now() - started });
     if (!contract.has(name)) return done({ ok: false, error: `unknown action "${name}"` });
     const c = contract.get(name);
+    if (switchedOff(cfg, c, os)) return done({ ok: false, error: MAC_OFF }); // before anything of it is built or started
     if (!available(name)) return done({ ok: false, error: 'unsupported' });
     if (!c.enabled) return done({ ok: false, error: 'disabled: this action is switched off in config/server/actions.json' });
     const bad = validate(c.params, args ?? {});

@@ -2273,7 +2273,8 @@
       "category": "computer",
       "tier": "T1",
       "platforms": [
-        "win32"
+        "win32",
+        "darwin"
       ],
       "enabled": true,
       "params": {
@@ -2309,7 +2310,8 @@
       "category": "computer",
       "tier": "T1",
       "platforms": [
-        "win32"
+        "win32",
+        "darwin"
       ],
       "enabled": true,
       "params": {
@@ -3270,7 +3272,8 @@
       "category": "dev",
       "tier": "T1",
       "platforms": [
-        "win32"
+        "win32",
+        "darwin"
       ],
       "enabled": true,
       "params": {

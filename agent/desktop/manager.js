@@ -23,7 +23,7 @@ export function outline(items, { find = '', max = 120 } = {}) {
   return lines.join('\n') || (words.length ? `nothing here has ${q(find)}` : 'this program shows no list of its buttons and texts: look again with picture');
 }
 
-export function createDesktop({ dataDir, runProgram, helper = createHelper({ dataDir, runProgram }), now = Date.now }) {
+export function createDesktop({ dataDir, runProgram, os = process.platform, helper = createHelper({ dataDir, runProgram, os }), now = Date.now }) {
   const chats = new Map(); // chat -> { allowed: Map(app -> until), window, app, title, items, seen }
   const pending = new Map(); // id -> what waits for a yes
   let n = 0, queue = Promise.resolve(), stopped = null;
@@ -74,7 +74,7 @@ export function createDesktop({ dataDir, runProgram, helper = createHelper({ dat
     if (!ref && !point && ['click', 'double', 'right'].includes(kind)) throw new Error('say what: ref from the list, or point in a picture');
     if (point) item = await helper.ask({ do: 'at', window: c.window, turn, x: point[0], y: point[1] });
     if (!item && ['type', 'key'].includes(kind)) item = c.items.find((i) => i.state?.includes('focused')) ?? null;
-    const need = judge({ app: c.app, kind, text, item, words });
+    const need = judge({ app: c.app, kind, text, item, words, mac: w.bundle !== undefined }); // only the Mac's helper gives a bundle
     if (need?.no) throw new Error(need.no);
     const on = kind === 'key' ? ` ${text}` : kind === 'scroll' ? ` ${text || 'down'}` : item?.name ? ` ${String(item.name).slice(0, 40)}` : kind === 'type' ? ' the open field' : ' here', what = `${SAY[kind][0]}${on}`;
     if (need?.ask && !approved) { // the thing is marked on the screen while the person decides, and a picture goes along for when they are not at it

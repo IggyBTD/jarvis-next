@@ -4,6 +4,7 @@
     "scheduled": { "T0": "auto", "T1": "auto", "T2": "deny", "T3": "deny" }
   },
   "actions": {},
+  "computerUse": { "mac": false },
   "scheduled_allow": { "digest": [], "telemetry-rollup": [] },
   "approvalTimeoutMs": 120000,
   "pendingExpiryMs": 43200000,

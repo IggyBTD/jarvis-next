@@ -16,12 +16,39 @@ const NEVER = [
 ];
 const CHAT = /^(discord\w*|whatsapp\S*|telegram|signal|slack|ms-teams|teams|messenger|outlook|olk|hxoutlook|thunderbird|mailspring|skype|zoom|viber|line|wechat|element|beeper|instagram|imessage\w*)$/;
 
+// The Mac, on top of the lists above and never instead of them. Its helper gives the name of the program's file (the same in every language) and
+// its bundle id, which holds when the file is renamed.
+const MAC_NEVER = [
+  [/^(terminal|iterm2?|ghostty|warp|kitty|alacritty|wezterm|hyper|tabby|rio|python[\d.]*|idle[\d .]*)$/, 'a terminal: a line typed there is a command'],
+  [/^(xcode|visual studio code.*|vscodium|cursor|windsurf|zed|nova|bbedit|sublime text|intellij idea.*|pycharm.*|webstorm|rider|clion|android studio|script editor|automator|shortcuts|docker.*|claude|lm studio)$/, 'a program that runs code: coding work goes through the coding agent, which the user starts'],
+  [/^(system settings|system preferences|activity monitor|installer|disk utility|migration assistant|console|system information|directory utility|app store|software update|apple configurator.*|securityagent|loginwindow|coreservicesuiagent|usernotificationcenter|universalaccessauthwarn)$/, 'a part of macOS that changes the system or its security'],
+  [/^(spotlight|alfred.*|raycast|launchbar|quicksilver|launchpad|mission control|dock|notification cent(er|re)|control cent(er|re)|systemuiserver|hammerspoon|karabiner.*|keyboard maestro.*|bettertouchtool)$/, 'a launcher or a program that can start anything: open_app starts programs'],
+  [/^(keychain access|passwords|1password.*|bitwarden|keepassium|macpass|strongbox.*|secrets)$/, 'a program that holds passwords or money'],
+  [/^(screen sharing|remote desktop|windows app|microsoft remote desktop|iphone mirroring|vnc viewer|parallels desktop|vmware fusion|virtualbox|utm|jump desktop)$/, 'a window on another computer'],
+  [/^(safari.*|google chrome.*|chromium|firefox.*|microsoft edge.*|brave browser.*|opera.*|vivaldi|arc|dia|orion.*|tor browser|librewolf|waterfox|zen( browser)?|duckduckgo|chatgpt atlas|comet)$/, 'a browser: use the browser tools, or ask the user to lend you the tab'],
+];
+const MAC_BUNDLES = [
+  [/^com\.apple\.terminal$|^com\.googlecode\.iterm2|^com\.mitchellh\.ghostty|^dev\.warp\.|^net\.kovidgoyal\.kitty|^org\.alacritty|^com\.github\.wez\./, 0],
+  [/^com\.apple\.(dt\.xcode|scripteditor2?|automator|shortcuts)$|^com\.microsoft\.vscode|^com\.todesktop\.230313mzl4w4u92$/, 1],
+  [/^com\.apple\.(systempreferences|activitymonitor|installer|diskutility|console|systemprofiler|appstore|securityagent|loginwindow)$/, 2],
+  [/^com\.apple\.(spotlight|dock|notificationcenterui|controlcenter|systemuiserver|launchpad\.launcher|exposelauncher)$|^com\.runningwithcrayons\.|^com\.raycast\./, 3],
+  [/^com\.apple\.(keychainaccess|passwords)$|^com\.(1password|agilebits)\.|^com\.bitwarden\./, 4],
+  [/^com\.apple\.(screensharing|remotedesktop|screencontinuity)$/, 5],
+  [/^com\.apple\.safari|^com\.google\.chrome|^org\.mozilla\.firefox|^com\.microsoft\.edgemac|^com\.brave\.browser|^company\.thebrowser\.|^com\.operasoftware\.|^com\.vivaldi\./, 6],
+];
+const MAC_CHAT = /^(messages|mail|facetime|microsoft outlook|microsoft teams.*|whatsapp.*|telegram desktop|spark.*|airmail.*|mimestream|superhuman|canary mail)$/;
+
 /** Why JARVIS may not use this program, or null. */
-export function never({ app, title }) {
+export function never({ app, title, bundle }) {
   const a = plain(app).replace(/\.exe$/, '');
   if (!a) return 'a program Windows gives no name for';
   if (/^jarvis/.test(a) || /\bjarvis\b/i.test(title ?? '')) return 'JARVIS himself';
-  return NEVER.find(([re]) => re.test(a))?.[1] ?? null;
+  const win = NEVER.find(([re]) => re.test(a))?.[1];
+  if (win || bundle === undefined) return win ?? null;
+  const id = plain(bundle);
+  if (/^com\.jarvis\./.test(id)) return 'JARVIS himself';
+  const at = MAC_BUNDLES.find(([re]) => re.test(id))?.[1];
+  return MAC_NEVER.find(([re]) => re.test(a))?.[1] ?? (at === undefined ? null : MAC_NEVER[at][1]);
 }
 
 // Words on a button that reach other people, cost money or cannot be taken back. Save, Cancel, Add and the like are not here: they stay on this computer.
@@ -31,31 +58,49 @@ enviar envia publicar publica responder llamar pagar paga comprar compra pedir s
 eliminar elimina borrar borra quitar vaciar formatear restablecer descartar desinstalar instalar instala actualizar reiniciar apagar desactivar revocar bloquear denunciar salir invitar aceptar aprobar autorizar permitir confirmar acepto
 envoyer envoie publier repondre appeler payer acheter commander abonner donner transferer retirer vendre supprimer effacer vider formater reinitialiser desinstaller installer redemarrer eteindre deconnexion desactiver revoquer bloquer signaler quitter inviter accepter approuver autoriser permettre confirmer`.split(/\s+/));
 const PHRASE = /\b(sign|log) (out|off)\b|\bcerrar sesion\b|\bse deconnecter\b|\bshut down\b|\bmise a jour\b|\bdon.?t save\b|\bno guardar\b|\bne pas enregistrer\b/;
+const MAC_DEEDS = new Set(['trash', 'papelera', 'corbeille', 'quit']); // the Mac's words for throwing away, and for leaving with work unsaved
 const PRESSABLE = new Set(['Button', 'SplitButton', 'MenuItem', 'Hyperlink', 'Custom', 'Image', 'Pane', 'Group', 'TabItem']);
-export function isDeed({ role, name }) {
+export function isDeed({ role, name }, mac = false) {
   if (role && !PRESSABLE.has(role)) return false; // a song called "Delete" is only a line in a list
   const words = plain(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean), few = words.length <= 6 ? words : words.slice(0, 2);
-  return few.some((w) => DEEDS.has(w)) || PHRASE.test(plain(name).slice(0, 80));
+  return few.some((w) => DEEDS.has(w) || (mac && MAC_DEEDS.has(w))) || PHRASE.test(plain(name).slice(0, 80));
 }
 
 const KEY = /^(?:(?:ctrl|shift|alt)\+){0,3}(?:[a-z0-9]|f(?:[1-9]|1[0-2])|enter|tab|esc|escape|backspace|delete|space|up|down|left|right|home|end|pageup|pagedown|insert)$/i;
 export const keyOk = (k) => KEY.test(String(k).replace(/\s*\+\s*/g, '+')) && !/^ctrl\+(alt|shift)\+(delete|esc|escape)$|^ctrl\+esc(ape)?$|^alt\+(tab|esc|escape|space)$/i.test(k.replace(/\s/g, ''));
+
+// The Mac's keys, read as a set, so that no order of the held keys walks around a refusal
+const MAC_KEY = /^(?:(?:cmd|ctrl|option|alt|shift)\+){0,3}(?:[a-z0-9]|f(?:[1-9]|1[0-2])|enter|tab|esc|escape|backspace|delete|space|up|down|left|right|home|end|pageup|pagedown|insert)$/;
+const macKey = (k) => { const parts = String(k).toLowerCase().replace(/\s*\+\s*/g, '+').split('+'), key = parts.pop(); return { key, held: new Set(parts.map((p) => (p === 'option' ? 'alt' : p))) }; };
+export function macKeyOk(k) {
+  if (!MAC_KEY.test(String(k).toLowerCase().replace(/\s*\+\s*/g, '+'))) return false;
+  const { key, held } = macKey(k), cmd = held.has('cmd'), ctrl = held.has('ctrl');
+  if (cmd && ['space', 'tab', 'q', 'esc', 'escape'].includes(key)) return false; // Spotlight, other programs, quit, log out, lock, force quit
+  if (ctrl && (['space', 'up', 'down', 'left', 'right'].includes(key) || /^f\d/.test(key))) return false; // other desktops, Mission Control, the menu bar and the Dock
+  return !(cmd && held.has('shift') && /^[3-6]$/.test(key)); // pictures of the screen
+}
 
 /**
  * What a step needs: null (it runs), { no: why } (never) or { ask: why } (the person says yes to this one step).
  * item: what it is done to ({ role, name, password }), when it is known. words: whether the model's text may go into this program unasked, which is
  * not so once the chat has read a mail, a file or a page of someone else (server/core/computer-tools.js).
  */
-export function judge({ app, kind, text = '', item = null, words = true }) {
-  const a = plain(app).replace(/\.exe$/, ''), chat = CHAT.test(a), explorer = a === 'explorer';
+export function judge({ app, kind, text = '', item = null, words = true, mac = false }) {
+  const a = plain(app).replace(/\.exe$/, ''), chat = CHAT.test(a) || (mac && MAC_CHAT.test(a)), explorer = a === 'explorer' || (mac && a === 'finder');
   if (item?.password) return { no: 'that is a password field: the user fills it in' };
   if (kind === 'key') {
-    if (!keyOk(text)) return { no: `the key ${text} is not one JARVIS presses` };
+    if (!(mac ? macKeyOk(text) : keyOk(text))) return { no: `the key ${text} is not one JARVIS presses` };
     const k = text.toLowerCase().replace(/\s/g, ''), last = k.split('+').at(-1);
     if (last === 'enter' && chat) return { ask: 'Enter sends what is written there' };
     if (last === 'enter' && explorer) return { ask: 'Enter there can start a program' };
     if (last === 'delete' && (explorer || /shift/.test(k))) return { ask: 'it deletes' };
-    if (last === 'enter' && item && isDeed(item)) return { ask: `it presses "${item.name}"` };
+    if (last === 'enter' && item && isDeed(item, mac)) return { ask: `it presses "${item.name}"` };
+    if (mac) {
+      const { key, held } = macKey(text), cmd = held.has('cmd');
+      if (chat && cmd && held.has('shift') && key === 'd') return { ask: 'it sends what is written there' }; // Mail's Send
+      if (['delete', 'backspace'].includes(key) && (explorer || ((cmd || a === 'mail' || a === 'messages') && !['Edit', 'Document'].includes(item?.role)))) return { ask: 'it deletes' };
+      if (explorer && cmd && (key === 'o' || key === 'down')) return { ask: 'it can start a program' };
+    }
     return null;
   }
   if (kind === 'type') {
@@ -65,7 +110,8 @@ export function judge({ app, kind, text = '', item = null, words = true }) {
     return null;
   }
   if (kind === 'scroll') return null;
-  if (item && isDeed(item)) return { ask: 'it may reach other people, cost money or not be undone' };
+  if (item && isDeed(item, mac)) return { ask: 'it may reach other people, cost money or not be undone' };
+  if (mac && explorer && item?.role === 'MenuItem' && /^(open|abrir|ouvrir)\b/.test(plain(item.name))) return { ask: 'opening it there can start a program' };
   if (kind === 'double' && explorer) return { ask: 'a double click there can start a program' };
   if (!item && chat) return { ask: 'it cannot be told what lies at that place' };
   return null;
