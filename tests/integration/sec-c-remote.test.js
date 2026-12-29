@@ -1,5 +1,5 @@
 // Security fixes, stage C: the remote path (docs/security/fix-run.md F3-1, F3-4). Real server pieces against paired devices.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agentOps } from '../../server/core/tool-router.js';
 import http from 'node:http';
@@ -9,6 +9,11 @@ import { makeRig, startApi, wsClient } from '../rig.js';
 import { request, waitFor } from '../helpers.js';
 import { LOCAL } from '../../server/core/devices.js';
 import { createStarter, deviceCheck } from '../../scripts/pc-starter.js';
+
+// The timers of the gate and the calendar do not keep a process alive (unref), and nothing else runs here: Node would leave a test that waits
+// for one, and cancel every test after it.
+const alive = setInterval(() => {}, 1000);
+after(() => clearInterval(alive));
 
 const PIN = '424242';
 const bearer = (t) => ({ authorization: `Bearer ${t}` });

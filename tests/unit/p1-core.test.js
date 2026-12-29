@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,11 @@ import { createPolicy, classifyCommand } from '../../server/core/policy.js';
 import { createGate } from '../../server/core/gate.js';
 import { createBus } from '../../server/core/event-bus.js';
 import { scan } from '../../scripts/check-chokepoint.js';
+
+// The timers of the gate and the calendar do not keep a process alive (unref), and nothing else runs here: Node would leave a test that waits
+// for one, and cancel every test after it.
+const alive = setInterval(() => {}, 1000);
+after(() => clearInterval(alive));
 
 test('the shipped config loads and every action has a valid schema', () => {
   const cfg = loadConfig();

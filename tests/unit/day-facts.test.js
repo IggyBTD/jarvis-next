@@ -1,8 +1,13 @@
 // The facts for the greeting (server/core/day-facts.js), from fixtures only: exam words in three languages with their false
 // friends, holidays, all-day events across midnight, the next event, hostile titles, and the cache.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findFacts, isExam, subjectOf, cleanTitle, createDayFacts, dayReaders } from '../../server/core/day-facts.js';
+
+// The timers of the gate and the calendar do not keep a process alive (unref), and nothing else runs here: Node would leave a test that waits
+// for one, and cancel every test after it.
+const alive = setInterval(() => {}, 1000);
+after(() => clearInterval(alive));
 
 const TZ = 'Europe/Madrid';
 const NOW = Date.parse('2027-02-10T10:00:00+01:00');
