@@ -130,21 +130,23 @@ public static partial class Art {
   static Font Face(float px) { foreach (var n in new[] { "Segoe UI Variable Text", "Segoe UI" }) { var f = new Font(n, px, FontStyle.Regular, GraphicsUnit.Pixel); if (f.Name == n) return f; f.Dispose(); } return new Font(FontFamily.GenericSansSerif, px, FontStyle.Regular, GraphicsUnit.Pixel); }
   static readonly StringFormat Tight = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces, Trimming = StringTrimming.EllipsisCharacter };
   // The notch: at the edge of the screen, always the same place. State mark, program, what he does, and how to stop him. foot: hanging from below,
-  // for when he works at the top. t: the person's text size in Windows, up to 2.25.
-  public static Bitmap Notch(string app, string what, string key, string hint, Mood m, bool foot, float k, float t) {
+  // for when he works at the top. t: the person's text size in Windows, up to 2.25. job: a task list, shown as a second row while some of it is open.
+  public static Bitmap Notch(string app, string what, string key, string hint, Mood m, bool foot, float k, float t, Job job = null) {
     float z = k * t; using (var font = Face(13 * z)) {
       Func<string, float, float> wide = delegate (string x, float max) { if (string.IsNullOrEmpty(x)) return 0; using (var one = new Bitmap(1, 1)) using (var g = On(one)) return Math.Min(max, (float)Math.Ceiling(g.MeasureString(x, font, new SizeF(4000, 100), Tight).Width) + 1); };
       float a = wide(app, 160 * z), c = wide(what, 340 * z), e1 = wide(key, 200 * z), e2 = wide(hint, 200 * z), side = 28 * z, dot = 8 * z, gap = 8 * z, far = 24 * z;
       float w = side + dot + gap + a + (a > 0 ? gap : 0) + c + (e1 + e2 > 0 ? far : 0) + e1 + (e1 > 0 && e2 > 0 ? 4 * z : 0) + e2 + side, h = 36 * z; w = Math.Max(w, 176 * z);
+      bool list = job != null && job.Open; if (list) { w = Math.Max(w, RowWidth(job, z) + 2 * side); h += 18 * z; }
       var b = New(w, h); using (var g = On(b)) {
         w = b.Width; h = b.Height; float sh = 19.5f * z, cut = 9 * z, o = 0.5f * k; Func<float, float> y = delegate (float v) { return foot ? h - v : v; };
         var body = new[] { new PointF(o, y(0)), new PointF(o, y(sh)), new PointF(cut, y(h - o)), new PointF(w - cut, y(h - o)), new PointF(w - o, y(sh)), new PointF(w - o, y(0)) };
         using (var f = new SolidBrush(Hc(Bg, SystemColors.Window))) g.FillPolygon(f, body); using (var e = new Pen(Hc(Line, SystemColors.WindowText), Math.Max(1, k)) { LineJoin = LineJoin.Round }) g.DrawLines(e, body);
-        float x = side, mid = h / 2, top = mid - 9 * z; Action<string, float, Color> put = delegate (string s, float room, Color col) { if (room <= 0) return; using (var f = new SolidBrush(Hc(col, SystemColors.WindowText))) g.DrawString(s, font, f, new RectangleF(x, top, room + 1, 20 * z), Tight); };
+        float x = side, mid = 18 * z, top = mid - 9 * z; Action<string, float, Color> put = delegate (string s, float room, Color col) { if (room <= 0) return; using (var f = new SolidBrush(Hc(col, SystemColors.WindowText))) g.DrawString(s, font, f, new RectangleF(x, top, room + 1, 20 * z), Tight); };
         using (var f = new SolidBrush(Of(m))) using (var e = new Pen(Of(m), 1.75f * z) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { // each state has its own shape, not only its colour
           if (m == Mood.Working) g.FillEllipse(f, x, mid - dot / 2, dot, dot); else if (m == Mood.Asking) { e.StartCap = e.EndCap = LineCap.Flat; e.DashPattern = new[] { 1.5f, 0.95f }; g.DrawEllipse(e, x, mid - dot / 2, dot, dot); } else g.FillRectangle(f, x + 0.5f * z, mid - 3.5f * z, 7 * z, 7 * z); // the square of the stop button
         }
         x += dot + gap; put(app, a, Text); x += a + (a > 0 ? gap : 0); put(what, c, a > 0 ? Text2 : Text); x = w - side - e2 - (e1 > 0 && e2 > 0 ? 4 * z : 0) - e1; put(key, e1, Text2); x = w - side - e2; put(hint, e2, Text3);
+        if (list) Row(g, job, side, w - side, 39 * z, z);
       } return b;
     }
   }
@@ -247,7 +249,7 @@ partial class Overlay {
   // bare: no line around a window, since that window is not in sight
   public void Begin(IntPtr h, Rectangle w, string app, string what, Mood mood, bool bare = false) {
     bool first = !shown; Do(delegate { Drop(); carded = false;
-      this.app = app; this.what = what; this.mood = mood; window = h; k = Math.Max(1, Win.GetDpiForWindow(h) / 96f); object t = Reg(@"Software\Microsoft\Accessibility", "TextScaleFactor"); text = t is int ? Math.Max(1, Math.Min(2.25f, (int)t / 100f)) : 1;
+      this.app = app; this.what = what; this.mood = mood; window = h; if (mood != Mood.Working) Unhang(); k = Math.Max(1, Win.GetDpiForWindow(h) / 96f); object t = Reg(@"Software\Microsoft\Accessibility", "TextScaleFactor"); text = t is int ? Math.Max(1, Math.Min(2.25f, (int)t / 100f)) : 1;
       if (first) { foot = false; at = new Point(w.X + w.Width / 2, w.Y + w.Height / 2); shown = true; }
       if (bare) { box = w; foreach (var f in sides) f.Hide(); foreach (var f in corners) f.Hide(); pointer.Hide(); target.Hide(); } else Frame(w); if (mood == Mood.Stopped) { pointer.Hide(); target.Hide(); ring.Hide(); } if (!first) Notch(0);
       rest.Stop(); rest.Interval = mood == Mood.Stopped ? 2500 : mood == Mood.Asking ? 125000 : 45000; rest.Start();
@@ -264,14 +266,14 @@ partial class Overlay {
   // away: how much of it is still beyond the edge of the screen
   void Notch(double away) {
     var s = Screen.FromRectangle(box).WorkingArea; bool esc = mood == Mood.Working || carded; string key = esc ? "Esc" : "", hint = esc ? "stop" : mood == Mood.Asking ? "Answer in JARVIS" : "Write to go on";
-    using (var b = Art.Notch(app, what, key, hint, mood, foot, k, text)) { int y = foot ? s.Bottom - b.Height + (int)(b.Height * away) : s.Y - (int)(b.Height * away); notchBox = new Rectangle(s.X + (s.Width - b.Width) / 2, y, b.Width, b.Height); notch.Put(b, notchBox.X, y); }
+    using (var b = Art.Notch(app, what, key, hint, mood, foot, k, text, job)) { int y = foot ? s.Bottom - b.Height + (int)(b.Height * away) : s.Y - (int)(b.Height * away); notchBox = new Rectangle(s.X + (s.Width - b.Width) / 2, y, b.Width, b.Height); notch.Put(b, notchBox.X, y); }
   }
-  public void Say(string what) { Do(delegate { if (!shown || mood == Mood.Stopped) return; Drop(); carded = false; this.what = what; mood = Mood.Working; target.Hide(); Notch(0); }); }
+  public void Say(string what) { Do(delegate { if (!shown || mood == Mood.Stopped) return; Drop(); carded = false; this.what = what; mood = Mood.Working; target.Hide(); aim = Rectangle.Empty; Notch(0); }); }
   void Drop() { card.Hide(); }
   // The question, next to the thing it is about; under the notch when there is no such thing in sight
   public void Question(string title, string note, string quote, string yes, string no, Rectangle thing, Func<Rectangle, bool> real, Action<bool> answer) {
     Do(delegate {
-      carded = true; Notch(0); card.Real = real; card.Answer = delegate (bool ok) { Drop(); answer(ok); Say("Thinking"); };
+      carded = true; Unhang(); Notch(0); card.Real = real; card.Answer = delegate (bool ok) { Drop(); answer(ok); Say("Thinking"); };
       card.Paint_ = delegate (int over, bool down) { Rectangle[] keys; var b = Art.Card(title, note, quote, yes, no, over, down, k, text, out keys); return new KeyValuePair<Bitmap, Rectangle[]>(b, keys); };
       var c = card.Measure(); var s = Screen.FromRectangle(box).WorkingArea; int gap = (int)(8 * k);
       var p = thing.IsEmpty ? new Point(s.X + (s.Width - c.Width) / 2, foot ? notchBox.Y - gap - c.Height : notchBox.Bottom + gap) : Art.Beside(thing, at, c, Screen.FromRectangle(thing).WorkingArea, notchBox, k); card.Ask(p.X, p.Y);
@@ -280,7 +282,7 @@ partial class Overlay {
   // The pointer goes to the thing. The notch stays where it is unless it would lie over that thing: then it goes to the other edge, and stays there.
   public void Go(Rectangle thing, Point to, Func<bool> stop) {
     int m = (int)(4 * k); var r = Rectangle.Inflate(thing, m, m);
-    Do(delegate { if (r.IntersectsWith(Rectangle.Inflate(notchBox, m, m))) { foot = !foot; Notch(0); } using (var b = Art.Target(r.Width, r.Height, k, mood)) target.Put(b, r.X, r.Y); using (var b = Art.Pointer(k, 1)) pointer.Put(b, at.X - Tip, at.Y - Tip); });
+    Do(delegate { Aim(r); if (r.IntersectsWith(Rectangle.Inflate(notchBox, m, m))) { Unhang(); foot = !foot; Notch(0); } using (var b = Art.Target(r.Width, r.Height, k, mood)) target.Put(b, r.X, r.Y); using (var b = Art.Pointer(k, 1)) pointer.Put(b, at.X - Tip, at.Y - Tip); });
     var from = at; double far = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2)); if (far > 1) Run((int)Math.Min(420, 180 + far * 0.25), stop, delegate (double p) { p = Art.Move(p); int x = (int)(from.X + (to.X - from.X) * p), y = (int)(from.Y + (to.Y - from.Y) * p); Do(delegate { pointer.To(x - Tip, y - Tip); }); });
     at = to;
   }
@@ -290,7 +292,7 @@ partial class Overlay {
     int c = (int)(28 * k); if (Moves) Run(200, stop, delegate (double p) { Do(delegate { using (var b = Art.Ring(k, Art.Arrive(p))) ring.Put(b, at.X - c, at.Y - c); }); }); else Thread.Sleep(90);
     Do(delegate { ring.Hide(); using (var b = Art.Pointer(k, 1)) pointer.Put(b, at.X - Tip, at.Y - Tip); });
   }
-  public void Hide() { Do(delegate { rest.Stop(); if (!shown) return; shown = false; foreach (var f in sides) f.Hide(); foreach (var f in corners) f.Hide(); pointer.Hide(); target.Hide(); ring.Hide(); notch.Hide(); Drop(); if (Gone != null) Gone(); }); }
+  public void Hide() { Do(delegate { rest.Stop(); if (!shown) return; shown = false; foreach (var f in sides) f.Hide(); foreach (var f in corners) f.Hide(); pointer.Hide(); target.Hide(); ring.Hide(); notch.Hide(); Unhang(); aim = Rectangle.Empty; Drop(); if (Gone != null) Gone(); }); }
 }
 
 class Item { public AutomationElement El; public IntPtr Wnd; public Rectangle Box; public string Name, Role; public bool Password; }
@@ -331,7 +333,8 @@ public static partial class JarvisDesktop {
   static object Run(Dictionary<string, object> c) {
     string what = S(c, "do"); int t = I(c, "turn", -1); if (t >= 0) turn = t;
     if (what == "windows") return Windows();
-    if (what == "end") { show.Hide(); items.Clear(); return true; }
+    if (what == "end") { show.Hide(); show.Tasks(null); items.Clear(); return true; }
+    if (what == "tasks") { show.Tasks(ReadJob(c)); return true; }
     if (what == "say") { show.Say(S(c, "say") ?? "Thinking"); return true; }
     if (t >= 0 && t == stoppedTurn) throw new Refused(STOPPED);
     var h = new IntPtr(Convert.ToInt64(c["window"])); if (!Win.IsWindow(h)) throw new Refused("that window is closed");

@@ -2,6 +2,7 @@
 // on that computer (agent/desktop). This file asks the person when the agent says so, through the gate: once for each program and chat, and for
 // each step that sends, pays, deletes or installs. Two tools with few choices, since a small model picks from a list better than it aims
 // at a picture; the answer to every step is the window as it is afterwards.
+import { showTasks } from './task-list.js';
 
 export function renderScreen(d) {
   if (!d || typeof d !== 'object' || typeof d.list !== 'string') return JSON.stringify(d ?? null);
@@ -39,6 +40,7 @@ export function registerComputerTools(router) {
       }
       r = await call({ do: 'confirm', id });
     }
+    if (body.do !== 'windows') { const { chat } = about(ctx); showTasks(ctx, (tasks) => ctx.caps.desktop({ do: 'tasks', chat, tasks })); } // the task list by the notch, if this turn has one
     return r;
   }
   const reg = (name, handler) => router.register({ name, handler, render: renderScreen }); // what the model is told of them is in config/server/actions.json
