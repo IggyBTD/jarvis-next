@@ -20,6 +20,7 @@ import { createConversations } from './core/conversations.js';
 import { createProjects } from './core/projects.js';
 import { createPromptBuilder } from './core/prompt-builder.js';
 import { createLlmClient } from './core/llm-client.js';
+import { createModelChoice } from './core/model-choice.js';
 import { createQueue } from './core/llm-queue.js';
 import { createLlmProxy } from './core/llm-proxy.js';
 import { createOrchestrator, reportBack } from './core/orchestrator.js';
@@ -109,9 +110,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const pcProject = (workspace = prompts.facts('pc')?.workspace_dir ?? machines.pc?.workspaceDir ?? null) => folders.picked() ?? (workspace && gitInfo(workspace) ? workspace : cfg.root);
   const prompts = createPromptBuilder({ prompts: cfg.prompts, machines, timezone: cfg.schedules.timezone, getInfo: (id) => router.info(id), notes: () => mind.profile(), projectFolders: (id) => (id === 'pc' ? [pcProject(), ...folders.extras(pcProject())] : []) });
   const llm = createLlmClient({ config: cfg.models });
-  // The model picked in the app's model menu outlives a restart; models.json names the one to start with.
-  const choiceFile = path.join(cfg.dataDir, 'active-model.json');
-  try { const c = JSON.parse(fs.readFileSync(choiceFile, 'utf8')); if (typeof c.model === 'string' && c.model) llm.applyProfile(c.model, { vision: typeof c.vision === 'boolean' ? c.vision : undefined }); } catch { /* no choice saved yet */ }
+  const choice = createModelChoice({ dataDir: cfg.dataDir, llm, modelId: cfg.models.modelId, log });
   const queue = createQueue({ concurrency: cfg.models.concurrency, preempt: !!cfg.models.preemptInteractive });
   const mind = createMind({ dataDir: cfg.dataDir, llm, queue, conversations, bus, timezone: cfg.schedules.timezone, log }); // what he remembers (docs/memory-design.md)
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models, mind });
@@ -234,8 +233,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     select: async (key, opts = {}) => {
       if (queue.active() + queue.depth() > 0) throw Object.assign(new Error('The model is answering right now. Try again when it has finished.'), { status: 409 });
       const r = await queue.run('interactive', () => llm.selectModel(key, opts)); // a message sent meanwhile waits for the load
-      const now = r.models.find((m) => m.key === r.active); // what is loaded now, so a restart comes back to the same vision; the context follows from it (profiles.*.vision.context)
-      try { fs.writeFileSync(choiceFile, JSON.stringify({ model: key, vision: now?.vision?.available ? now.vision.on : undefined })); } catch (e) { log(`could not save the model choice: ${e.message}`); }
+      choice.save(key, r.models.find((m) => m.key === r.active));
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
