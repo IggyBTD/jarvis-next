@@ -130,20 +130,18 @@ body.side-off .page-inner { padding-top: calc(var(--strip-h) + var(--s-5)); }
 #chat-list [aria-selected="true"], .chats-row[aria-selected="true"] { background: var(--surface-3); color: var(--text); outline: 1px solid var(--accent-mid); outline-offset: -1px; } /* the match Enter opens */
 
 /* Which chats are working. The span's text (Working, Needs your approval, New reply) is for screen readers: it is pushed out of the
-   12 px box and clipped, and the box draws the mark. Only a chat that is running animates, and only while it runs: a
-   transform on a layer of its own, so it stays smooth while the page is busy. Reduced motion shows the ring still. */
+   12 px box and clipped, and the box draws the mark. The name of a
+   running chat is lit by the rolling highlight (working.css); its ring stands still. */
 .chat-item .ci-state { position: relative; flex: none; width: 12px; height: 12px; overflow: hidden; white-space: nowrap; text-indent: 200%; }
 .chat-item:not([data-state]) .ci-state { display: none; }
 .chat-item .ci-state::before { content: ""; position: absolute; inset: 0; border-radius: 50%; }
-.chat-item[data-state="running"] .ci-state::before { border: 2px solid var(--accent-mid); border-top-color: transparent; animation: ci-spin 900ms linear infinite; will-change: rotate; }
+.chat-item[data-state="running"] .ci-state::before { border: 2px solid var(--accent-mid); }
 .chat-item[data-state="running"] { color: var(--text); }
 .chat-item[data-state="waiting"] .ci-state::before { inset: 1px; border: 2px solid var(--warm); }
 .chat-item[data-state="unseen"] .ci-state::before { inset: 2px; background: var(--accent); }
-:is(.folder-item, .sec-toggle)[data-state]::after { content: ""; box-sizing: border-box; flex: none; width: 10px; height: 10px; /* optical: the size of the marks in the rows */ border-radius: 50%; border: 2px solid var(--accent-mid); border-top-color: transparent; }
+:is(.folder-item, .sec-toggle)[data-state]::after { content: ""; box-sizing: border-box; flex: none; width: 10px; height: 10px; /* optical: the size of the marks in the rows */ border-radius: 50%; border: 2px solid var(--accent-mid); }
 :is(.folder-item, .sec-toggle)[data-state="waiting"]::after { border-color: var(--warm); }
 :is(.folder-item, .sec-toggle)[data-state="unseen"]::after { width: 8px; height: 8px; border: 0; background: var(--accent); }
-@keyframes ci-spin { to { rotate: 360deg; } }
-@media (prefers-reduced-motion: reduce) { .chat-item[data-state="running"] .ci-state::before { animation: none; } }
 .drag-ghost { position: fixed; left: 0; top: 0; z-index: 500; max-width: 240px; height: var(--h-md); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-4); color: var(--text); font-size: var(--fs-3); line-height: var(--h-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: var(--shadow); }
 body.dragging-chat { cursor: grabbing; user-select: none; }
 .chat-list-empty { min-height: var(--h-md); padding: 6px var(--s-2); /* optical: one line stands like a 32 px row */ box-sizing: border-box; line-height: var(--lh-sm); color: var(--text-3); font-size: var(--fs-3); flex: none; }
@@ -176,7 +174,7 @@ body.dragging-chat { cursor: grabbing; user-select: none; }
   :is(.svc:not([data-state="waiting"]), .srv-state, #model-chip[data-loaded]:not([data-loaded="loading"]) .val)::before, .dot { --mark: CanvasText; }
   .chat-item[data-state="unseen"] .ci-state::before { background: CanvasText; }
 }
-#model-chip[data-loaded="loading"] .val::before { border-color: transparent var(--warm) var(--warm); }
+#model-chip[data-loaded="loading"] .val::before { border-color: var(--warm); }
 #model-chip[data-loaded] .val::before { display: inline-block; margin-right: var(--s-2); vertical-align: 1px; }
 
 /* live readout (it lives in the panel's Environment tab) */

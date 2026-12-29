@@ -127,7 +127,7 @@ button { -webkit-appearance: none; appearance: none; touch-action: manipulation;
 .steps-list .copy-word { display: none; }
 .steps-list .code-box pre { margin: 0; padding: var(--s-3) var(--tap) var(--s-3) var(--s-3); font: 400 var(--fs-3)/var(--lh-sm) var(--mono); color: var(--text-2); }
 .m-appr-details pre { margin: 0; padding: var(--s-2) var(--s-3); background: var(--surface-1); border-radius: var(--r-sm); color: var(--text-2); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(var(--s-8) * 3); overflow: auto; }
-.m-drow-live { background: none; border: 2px solid var(--accent); border-top-color: transparent; /* optical: a 2 px ring */ }
+.m-drow-live { background: none; border: 2px solid var(--accent); /* optical: a 2 px ring */ }
 
 /* jump to the newest message once you have scrolled away from it */
 .m-jump { position: sticky; bottom: var(--s-2); align-self: flex-end; flex: none; width: var(--h-lg); height: var(--h-lg); margin-top: calc(var(--h-lg) * -1); display: grid; place-items: center; background: var(--surface-4); border: 1px solid var(--border-strong); border-radius: 50%; box-shadow: var(--shadow); }
@@ -309,7 +309,7 @@ button.m-prow:active { background: var(--surface-3); }
 .m-drow[aria-current="true"] { background: var(--accent-wash); }
 .m-drow-icon { flex: none; display: grid; place-items: center; color: var(--text-3); }
 .m-drow-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m-drow-live { flex: none; box-sizing: border-box; width: var(--s-2); height: var(--s-2); border-radius: 50%; } /* running: the open ring above */
+.m-drow-live { flex: none; box-sizing: border-box; width: var(--s-2); height: var(--s-2); border-radius: 50%; } /* running: the ring above */
 .m-drawer-foot { position: absolute; left: var(--s-2); right: var(--s-2); bottom: max(var(--s-2), env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .m-drawer-foot > * { pointer-events: auto; }
 

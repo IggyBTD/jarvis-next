@@ -26,18 +26,10 @@ for (const dpr of [1, 1.5]) {
     const page = await (await browser.newContext({ viewport: null })).newPage();
     await page.goto(`http://localhost:${PORT}/index.html`);
     await page.waitForSelector('#chat-empty canvas.orb');
-    await page.evaluate(async () => { // and one drawn by the worker
-      const { meshIcon } = await import('/src/core/node-mesh.js');
-      const c = meshIcon({ keep: true, busy: true });
-      c.id = 'busy';
-      c.style.cssText = 'position:fixed;left:0;top:0;z-index:99;--orb-size:32px';
-      document.body.append(c);
-    });
     for (const zoom of [1, 1.3]) {
       if (zoom !== 1) await page.evaluate(async () => { const { zoomBy } = await import('/src/core/zoom.js'); zoomBy(3); }); // while the page is up
       await page.waitForTimeout(600);
       assert.deepEqual(await off(page), [], `zoom ${zoom}`);
-      assert.equal(await page.evaluate(() => document.getElementById('busy').width), Math.round(32 * dpr * zoom), 'the worker\'s icon');
     }
   });
 }

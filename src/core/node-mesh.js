@@ -13,8 +13,8 @@
 // damped spring. Every letter is felt, a fast writer opens it wide, a pause closes it gently.
 //
 // Performance: one requestAnimationFrame loop, only while at least one icon is connected, on screen (IntersectionObserver) and not resting.
-// The loading icon (meshIcon({ busy: true })) is drawn in a worker of its own (mesh-worker.js), so it keeps its 60 frames while the page lays
-// out a long reply. The simulation and the drawing are in mesh-core.js, for both.
+// The logo beside a running step and under a reply is a still picture; working.css rolls a highlight over it. The simulation and the drawing are
+// in mesh-core.js.
 
 import { step, project, draw, feed, forget, rippleAt as pressAt, dragStart, dragMove, dragEnd, sphereRadius, mix, setColours, isBusy, openness, placeClicksOn, holdTurn, turned } from './mesh-core.js';
 
@@ -26,19 +26,11 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export { dragStart, dragMove, dragEnd, sphereRadius, holdTurn, turned };
 export const rippleAt = (x, y) => { pressAt(x, y); start(); };
 
-// ---- the worker: asked for once, used only after it said it is there (an old browser or a blocked worker: the page draws the icon itself) ----
-let worker = null, ready = false;
-try {
-  worker = typeof OffscreenCanvas === 'function' && HTMLCanvasElement.prototype.transferControlToOffscreen ? new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' }) : null;
-  if (worker) worker.onmessage = () => { ready = true; worker.postMessage({ do: 'calm', on: calm.matches }); };
-} catch { /* the page draws it */ }
-const tell = (msg, transfer) => worker.postMessage(msg, transfer);
-const here = () => [...icons.values()].some((i) => !i.id && !i.frozen); // an icon the page itself is moving
+const here = () => [...icons.values()].some((i) => !i.frozen); // an icon the page is moving
 
 // Letters being written move the icons that are moving.
 export function feedMesh(text, weight = 1) {
   if (calm.matches || !text) return;
-  if ([...icons.values()].some((i) => i.id && !i.frozen)) tell({ do: 'feed', text, weight });
   if (here()) { feed(text, weight); start(); }
 }
 // The chat gives the text so far, not the new part: feed only what is new. A shorter text means a new round started.
@@ -73,11 +65,10 @@ function readColours(now) {
   const colours = { ink, core: mix(ink, text, 0.3), bright: mix(ink, text, 0.5), kit };
   setColours(colours);
   palette = colours;
-  if (ready) tell({ do: 'colours', colours });
 }
 
 // ---- icons and the one loop -------------------------------------------------------------------------------------------------------
-const icons = new Map();    // canvas -> { ctx, size, visible, keep, restAt, frozen, hero }, or with an id instead of a ctx when the worker draws it
+const icons = new Map();    // canvas -> { ctx, size, visible, keep, restAt, frozen, hero }
 let raf = 0, last = 0;
 // The backing store is the canvas's own size on the glass, in device pixels, so nothing is stretched: contentRect is in CSS pixels without
 // the app's zoom (zoom.js), devicePixelContentBoxSize has it, snapped to whole pixels. Safari lacks it and an emulated screen (DevTools, a
@@ -98,7 +89,6 @@ const sizes = new ResizeObserver((entries) => {
     if (!size || (size === icon.size && px === icon.px)) continue;
     icon.size = size;
     icon.px = px;
-    if (icon.id) { tell({ do: 'size', id: icon.id, size, px }); continue; }
     e.target.width = e.target.height = px;
     icon.ctx.setTransform(px / size, 0, 0, px / size, 0, 0);
     if (calm.matches || icon.frozen) paintOnce(icon);
@@ -107,7 +97,7 @@ const sizes = new ResizeObserver((entries) => {
 // asked for in device pixels, a zoom or a move to another screen is told too, though the CSS size stays the same
 const watch = (canvas) => { try { sizes.observe(canvas, { box: 'device-pixel-content-box' }); } catch { sizes.observe(canvas); } };
 const seen = new IntersectionObserver((entries) => {
-  for (const e of entries) { const icon = icons.get(e.target); if (icon) { icon.visible = e.isIntersecting; if (icon.id) tell({ do: 'seen', id: icon.id, on: icon.visible }); if (icon.hero && e.isIntersecting && !calm.matches) { icon.frozen = false; icon.restAt = performance.now() + 2600; } } } // the hero's short intro
+  for (const e of entries) { const icon = icons.get(e.target); if (icon) { icon.visible = e.isIntersecting; if (icon.hero && e.isIntersecting && !calm.matches) { icon.frozen = false; icon.restAt = performance.now() + 2600; } } } // the hero's short intro
   start();
 });
 
@@ -118,11 +108,11 @@ function paintOnce(icon) { readColours(performance.now()); const pts = view(icon
 // What another part of the page draws on top, in this same loop (jarvis-activity.js). dt 0: a still picture (reduced motion).
 const extra = (icon, pts, t, dt) => icon.over?.(icon.ctx, { size: icon.size, R: sphereRadius(icon.size, icon.share), pts, t, dt, colours: palette });
 export function drawOver(canvas, over) { const icon = icons.get(canvas); icon.over = over; return () => { if (calm.matches && icon.size) paintOnce(icon); }; } // returns: draw the still picture again
-const live = () => { for (const [cv, icon] of icons) if (!cv.isConnected && !icon.keep) { icons.delete(cv); sizes.unobserve(cv); seen.unobserve(cv); } return [...icons.values()].filter((i) => !i.id && i.visible && i.size && !i.frozen); };
+const live = () => { for (const [cv, icon] of icons) if (!cv.isConnected && !icon.keep) { icons.delete(cv); sizes.unobserve(cv); seen.unobserve(cv); } return [...icons.values()].filter((i) => i.visible && i.size && !i.frozen); };
 
 function frame(now) {
   raf = 0;
-  if (last && now - last < 8) { raf = requestAnimationFrame(frame); return; } // as in mesh-worker.js: every second picture on a 144 to 240 Hz screen
+  if (last && now - last < 8) { raf = requestAnimationFrame(frame); return; } // never under the screen's own 60; a 144 to 240 Hz screen gets every second one, the rest is only heat
   const on = live();
   if (!on.length) { last = 0; return; } // nothing to show: the loop ends here and the next icon starts it again
   const dt = Math.min((now - (last || now)) / 1000, 0.05);
@@ -140,28 +130,19 @@ function frame(now) {
 function start() { if (!raf && !calm.matches && icons.size) raf = requestAnimationFrame(frame); }
 
 // A new icon. Give it the class "orb" for its size (CSS --orb-size); it removes itself from the loop when it leaves the page, unless
-// keep is set (an icon that is moved around the page and put back). busy: the loading icon, drawn by the worker.
-let ids = 0;
-export function meshIcon({ keep = false, busy = false } = {}) {
+// keep is set (an icon that is moved around the page and put back).
+export function meshIcon({ keep = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'orb';
   canvas.setAttribute('aria-hidden', 'true');
-  const icon = { size: 0, visible: false, keep, restAt: 0, frozen: false };
-  if (busy && ready) {
-    icon.id = ids += 1;
-    const off = canvas.transferControlToOffscreen();
-    coloursAt = -1e9;
-    readColours(performance.now());
-    tell({ do: 'add', id: icon.id, canvas: off }, [off]);
-  } else icon.ctx = canvas.getContext('2d');
+  const icon = { ctx: canvas.getContext('2d'), size: 0, visible: false, keep, restAt: 0, frozen: false };
   icons.set(canvas, icon);
   watch(canvas);
   seen.observe(canvas);
   return canvas;
 }
 
-calm.addEventListener('change', () => { if (calm.matches) { cancelAnimationFrame(raf); raf = 0; forget(); for (const i of icons.values()) if (i.size && !i.id) paintOnce(i); } else start(); });
-calm.addEventListener('change', () => { if (ready) tell({ do: 'calm', on: calm.matches }); });
+calm.addEventListener('change', () => { if (calm.matches) { cancelAnimationFrame(raf); raf = 0; forget(); for (const i of icons.values()) if (i.size) paintOnce(i); } else start(); });
 
 export const meshLevel = openness; // how open the sphere is now (for tests)
 
@@ -171,13 +152,12 @@ export function restMesh(canvas, on, ms = 900) {
   if (!icon) return;
   icon.frozen = false;
   icon.restAt = on ? performance.now() + ms : 0;
-  if (icon.id) { icon.frozen = on; tell({ do: 'rest', id: icon.id, on, ms }); return; } // frozen: no more letters are sent, the worker closes it
   if (on && (calm.matches || !icon.size)) { icon.frozen = true; if (icon.size) paintOnce(icon); return; }
   start();
 }
 
 // A resting icon is a picture: redraw it when the theme changes.
-const repaintResting = () => { coloursAt = -1e9; readColours(performance.now()); for (const i of icons.values()) if (i.frozen && i.size && !i.id) paintOnce(i); };
+const repaintResting = () => { coloursAt = -1e9; readColours(performance.now()); for (const i of icons.values()) if (i.frozen && i.size) paintOnce(i); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaintResting);
 new MutationObserver(repaintResting).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
 

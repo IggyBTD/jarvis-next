@@ -55,14 +55,10 @@
 #jm-job b { font-weight: 400; color: var(--text); }
 #jm-job span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* what he is doing now, under the ring: small and muted, with a band of brightness passing through the letters, which runs only while he works */
+/* what he is doing now, under the ring: small, with the rolling highlight (working.css) while he works */
 #jm-status { position: absolute; left: 50%; top: calc(50% + var(--jm-ring) / 2 + var(--jm-gap) - var(--jm-row) - var(--s-2)); translate: -50% 0; margin: 0; max-width: min(calc(40 * var(--jm-words)), calc(100% - 2 * var(--jm-side))); font: 400 var(--fs-3)/var(--jm-row) var(--sans); color: var(--text-3); opacity: 0; transition: opacity var(--dur) var(--ease-out); pointer-events: none; }
 #page-jarvis[data-working] > #jm-status { opacity: 1; }
 #jm-status span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  #page-jarvis[data-working] > #jm-status span { color: transparent; background: linear-gradient(100deg, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%) 100% 0 / 300% 100%; background-clip: text; -webkit-background-clip: text; animation: jm-band 2.2s linear infinite; }
-}
-@keyframes jm-band { to { background-position: 0 0; } }
 /* below 900 px there is no line to spare between the ring and the caption: the status takes the first of the caption's two while he works */
 @container (max-height: 899px) {
   #jm-status { top: calc(50% + var(--jm-ring) / 2 + var(--jm-gap) + (var(--jm-line) - var(--jm-row)) / 2); }

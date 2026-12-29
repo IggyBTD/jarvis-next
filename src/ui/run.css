@@ -10,14 +10,13 @@
 .task-list > li { display: grid; grid-template-columns: var(--s-4) minmax(0, 1fr); align-items: start; gap: var(--s-3); color: var(--text-3); transition: color var(--dur-fast) var(--ease-out); }
 .task-list > li[data-status="doing"] { color: var(--text); }
 .task-text { overflow-wrap: anywhere; }
-/* done: a disc with a tick; doing: an open ring that turns while JARVIS works, a closed one with three dots once it stopped; to do: a dashed ring */
+/* done: a disc with a tick; doing: a ring in full teal, its words lit by the rolling highlight while JARVIS works (working.css), with three dots once it stopped; to do: a dashed ring */
 .task-mark { display: grid; place-items: center; box-sizing: border-box; width: var(--s-4); height: var(--s-4); margin-top: calc((var(--lh-md) - var(--s-4)) / 2); border: 1.5px dashed var(--text-3); /* optical: a 1.5 px ring */ border-radius: 50%; }
 [data-status="done"] > .task-mark { border: 0; background: var(--accent-mid); color: var(--on-accent); }
 [data-status="done"] > .task-mark .icon { display: grid; color: inherit; }
 [data-status="doing"] > .task-mark { border: 1.5px solid var(--accent); }
-.live [data-status="doing"] > .task-mark { border-width: 2px; border-top-color: transparent; animation: task-turn 900ms linear infinite; will-change: transform; } /* turns on the compositor, so a busy page cannot hold it up; only while it works */
+.live [data-status="doing"] > .task-mark { border-width: 2px; }
 :not(.live) > .task-card [data-status="doing"] > .task-mark::after { content: ""; width: var(--s-2); border-bottom: 2px dotted var(--accent); }
-@keyframes task-turn { to { transform: rotate(1turn); } }
 
 /* ---- the run row ---- */
 .steps { color: var(--text-3); font: 400 var(--fs-4)/var(--lh-md) var(--sans); }
@@ -93,7 +92,7 @@ li[data-state="queued"] > .step :is(.step-mark, .step-flag) { color: var(--warm)
 .step-sub > li[data-state="running"] { color: var(--accent); }
 .step-sub > li[data-state="failed"] { color: var(--danger); }
 
-@media (prefers-reduced-motion: reduce) { .live [data-status="doing"] > .task-mark, .step[open] > .step-body { animation: none; } :is(.steps-head, .step-line) > .icon, .task-list > li { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .step[open] > .step-body { animation: none; } :is(.steps-head, .step-line) > .icon, .task-list > li { transition: none; } }
 @media (forced-colors: active) { [data-status="done"] > .task-mark { forced-color-adjust: none; background: CanvasText; color: Canvas; } } /* a contrast theme takes backgrounds away */
 
 /* ---- taking back the latest step in a program (undo-button.js): one thin button and what it takes back ---- */

@@ -1,5 +1,5 @@
-// The node mesh itself: the simulation and the drawing, with nothing of the page in it (no DOM, no tokens), so it runs in the page
-// (node-mesh.js: the big logo and the still ones) and in a worker (mesh-worker.js: the loading icon) alike. What it is: see node-mesh.js.
+// The node mesh itself: the simulation and the drawing, with nothing of the page in it (no DOM, no tokens) (node-mesh.js).
+// What it is: see node-mesh.js.
 import { MESH_N, MESH_LINK, meshPoints } from './mesh-geometry.js';
 
 const N = MESH_N;

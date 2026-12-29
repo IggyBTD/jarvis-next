@@ -177,16 +177,16 @@ const setText = (el, text) => {
   if (!label) tellLine(el.classList.contains('error') ? 'error' : 'system', text);
 };
 
-// The loading icon is the node mesh from the old HUD (node-mesh.js). It opens and closes with the letters being written (feedMesh).
+// The loading icon is the node mesh (node-mesh.js) as a still picture, with the rolling highlight over it while JARVIS works (working.css).
 // The stamp: ONE logo that rests under the newest reply. When you send a message it glides down into the new reply (and is that
 // reply's loading icon while it is written), then rests under it. Ease-in-out, 280 ms; no glide with reduced motion.
 let logo = null;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function moveLogo(line, { rest = false } = {}) {
-  logo ??= meshIcon({ keep: true, busy: true });
+  if (!logo) { logo = meshIcon({ keep: true }); restMesh(logo, true); }
   const from = logo.isConnected ? logo.getBoundingClientRect() : null;
   if (logo.parentElement !== line) line.append(logo);
-  restMesh(logo, rest);
+  logo.classList.toggle('is-working', !rest);
   if (!from || calm.matches) return;
   const to = logo.getBoundingClientRect();
   const dy = (from.top - to.top) / pageZoom(), dx = (from.left - to.left) / pageZoom();
@@ -367,7 +367,9 @@ function thoughtBlock(before, lines) {
 function setThought(line, text, { secs = 0 } = {}) {
   line._text = text;
   if (line.querySelector('details').open) line.querySelector('.thought-body').textContent = text;
-  line.querySelector('.t-label').textContent = secs ? `Thought for ${secs}s` : 'Thinking';
+  const label = line.querySelector('.t-label');
+  label.textContent = secs ? `Thought for ${secs}s` : 'Thinking';
+  label.classList.toggle('is-working', !secs);
 }
 // Local mode: the reasoning of this reply, above its line.
 function renderThought(el, reasoning, { startedAt, answered }) {
@@ -1297,6 +1299,8 @@ function btw(question) {
   const body = document.createElement('div');
   body.className = 'btw-a';
   body.textContent = working ? 'Thinking (JARVIS is busy with your task, so this may be slow)...' : 'Thinking...';
+  body.classList.add('is-working');
+  const answered = (text) => { body.classList.remove('is-working'); body.textContent = text; };
   const close = rowButton('btw-x', 'close', 'Dismiss this answer');
   close.addEventListener('click', () => line.remove());
   line.replaceChildren(head, body, close);
@@ -1304,9 +1308,9 @@ function btw(question) {
   // Only the spoken text of the conversation: no tool traffic, so a turn in progress cannot leave a dangling call.
   const talk = history.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.tool_calls && messageText(m.content)).slice(-24);
   const messages = [...talk, { role: 'user', content: `(A side question. Answer briefly from the conversation so far. Do not use tools. It is not part of the conversation.)\n${question}` }];
-  chat(messages, { tools: null, think: false, onDelta: ({ content }) => { if (content) body.textContent = content; } })
-    .then(({ reply }) => { body.textContent = reply || '(no answer)'; })
-    .catch((e) => { body.textContent = `Could not answer: ${e.message ?? e}`; });
+  chat(messages, { tools: null, think: false, onDelta: ({ content }) => { if (content) answered(content); } })
+    .then(({ reply }) => { answered(reply || '(no answer)'); })
+    .catch((e) => { answered(`Could not answer: ${e.message ?? e}`); });
 }
 
 // --- actions on saved chats, asked for by the sidebar and the Projects page --------------------------

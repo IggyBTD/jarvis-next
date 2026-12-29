@@ -87,11 +87,11 @@ const syncEmpty = () => { app.dataset.empty = log.children.length ? 'false' : 't
 // ---- the logo: one mesh, resting under the newest reply, loading while JARVIS works ---------------------------------------------------
 let logo = null;
 function moveLogo(host, { rest = false } = {}) {
-  logo ??= meshIcon({ keep: true, busy: true });
+  if (!logo) { logo = meshIcon({ keep: true }); restMesh(logo, true); }
   logo.classList.add('m-logo');
   const from = logo.isConnected ? logo.getBoundingClientRect() : null;
   if (logo.parentElement !== host) host.append(logo);
-  restMesh(logo, rest);
+  logo.classList.toggle('is-working', !rest);
   if (!from || calm.matches) return;
   const to = logo.getBoundingClientRect();
   const dy = from.top - to.top, dx = from.left - to.left;
@@ -187,6 +187,7 @@ function setThought(t, secs = 0) {
   t.box._text = t.text;
   if (t.box.open) t.box.querySelector('.m-thought-body').textContent = t.text;
   t.box.querySelector('.m-thought-label').textContent = secs ? `Thought for ${secs}s` : 'Thinking';
+  t.box.querySelector('.m-thought-label').classList.toggle('is-working', !secs);
 }
 function settleThought() {
   if (!turn?.thought) return;

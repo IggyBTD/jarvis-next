@@ -71,10 +71,10 @@ body { background: var(--bg); }
 #sidebar .ci-more:hover { background: var(--rail-line); color: var(--rail-ink-1); }
 #sidebar .ci-edit { border-color: var(--rail-teal); background: var(--rail); color: var(--rail-ink-1); }
 #sidebar .chat-list-empty { color: var(--rail-ink-3); }
-#sidebar .chat-item[data-state="running"] .ci-state::before { border-color: transparent var(--rail-teal) var(--rail-teal); }
+#sidebar .chat-item[data-state="running"] .ci-state::before { border-color: var(--rail-teal); }
 #sidebar .chat-item[data-state="waiting"] .ci-state::before { border-color: var(--rail-teal); }
 #sidebar .chat-item[data-state="unseen"] .ci-state::before, #sidebar :is(.folder-item, .sec-toggle)[data-state="unseen"]::after { background: var(--rail-atom); }
-#sidebar :is(.folder-item, .sec-toggle)[data-state="running"]::after { border-color: transparent var(--rail-teal) var(--rail-teal); }
+#sidebar :is(.folder-item, .sec-toggle)[data-state="running"]::after { border-color: var(--rail-teal); }
 #sidebar :is(.folder-item, .sec-toggle)[data-state="waiting"]::after { border-color: var(--rail-teal); }
 #sidebar #chat-list { scrollbar-color: var(--rail-line) transparent; }
 #sidebar #chat-list::-webkit-scrollbar-thumb { background: var(--rail-line); }

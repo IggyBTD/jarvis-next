@@ -114,7 +114,7 @@ export function openChats({ onOpen, onNew }) {
   add.addEventListener('click', () => { sheet.close(); onNew(); });
 
   const load = () => (chatLock.status !== 'open' ? Promise.resolve(draw()) : listChats().then((c) => { items = c; draw(); }));
-  list.append(el('p', 'm-empty-list', 'Loading...'));
+  list.append(el('p', 'm-empty-list is-working', 'Loading...'));
   load().catch(() => { list.replaceChildren(el('p', 'm-empty-list', 'The chat list could not be loaded.')); });
   const unwatch = chatLock.onChange(() => { if (!sheet.root.isConnected) { unwatch(); return; } draw(); load().catch(() => {}); });
   // another device saved, renamed, pinned or deleted a chat: the open list follows (the server announces it)

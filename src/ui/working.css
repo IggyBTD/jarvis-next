@@ -1,0 +1,27 @@
+/* Work going on, said in one way everywhere: a band of light rolls over the words (or the logo) that say what is being done. The same highlight as
+   on the skeleton of an artifact (skeleton.css), for things that are already there. It replaced every ring that turned and the logo that moved
+   (owner, 2026-12-29). A mask, not a colour: it fits any words, icon or theme. The words stand in full text colour under it, so they stay readable
+   between two passes. It runs only while the work does, and nothing else on the page may loop to say the same.
+   Not here: the sphere of Jarvis Mode (it is his voice), the microphone while it listens, marks that wait for the person. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :is(
+    .is-working,
+    .steps.live > .steps-box:not([open]) .steps-label,
+    .steps.live .steps-list > li[data-state="running"] > .step .step-name,
+    .step-sub > li[data-state="running"],
+    .live > .task-card [data-status="doing"] > .task-text,
+    .think-label:not(:empty), .m-think-label:not(:empty),
+    .chat-item[data-state="running"] > .ci-name,
+    .m-drow:has(> .m-drow-live) > .m-drow-title,
+    .bg-item[data-state="running"] .bg-title,
+    #model-chip[data-loaded="loading"] .val,
+    .attach-chip.scanning,
+    #page-jarvis[data-working] > #jm-status span
+  ) { -webkit-mask: linear-gradient(100deg, rgb(0 0 0 / 0.65) 42%, #000 50%, rgb(0 0 0 / 0.65) 58%) 100% 0 / 300% 100%; mask: linear-gradient(100deg, rgb(0 0 0 / 0.65) 42%, #000 50%, rgb(0 0 0 / 0.65) 58%) 100% 0 / 300% 100%; animation: work-roll 1.8s steps(54) infinite; } /* 30 places a second: as smooth to the eye for a soft band, and half the painting (the window is drawn by the small GPU) */
+}
+@keyframes work-roll { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+/* as wide as its words, so that the light is not on its way through empty space most of the time */
+.live > .task-card [data-status="doing"] > .task-text, .steps.live .steps-list > li[data-state="running"] > .step .step-name { justify-self: start; }
+.bg-item[data-state="running"] .bg-title { align-self: start; max-width: 100%; }
+/* full text colour, or the dimmed part would be too faint to read */
+.steps.live > .steps-box:not([open]) .steps-label :is(.step-verb, .step-what), .steps.live .steps-list > li[data-state="running"] > .step .step-name :is(.step-verb, .step-what), .step-sub > li[data-state="running"], .think-label:not(:empty), .m-think-label:not(:empty), #page-jarvis[data-working] > #jm-status span { color: var(--text); }

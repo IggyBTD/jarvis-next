@@ -100,29 +100,6 @@ test('stopped halfway: the task being done stands still and is not called done',
   await page.waitForSelector('#dock-stop', { state: 'hidden' });
   assert.deepEqual(await statuses(page), ['doing', 'todo', 'todo']);
   assert.equal(await page.locator('.live').count(), 0);
-  assert.equal(await page.locator('.task-mark').first().evaluate((m) => getComputedStyle(m).animationName), 'none');
-  await page.context().close();
-});
-
-test('the loading icon has its own thread: it keeps its frames while the page is blocked, and rests when the turn is over', async () => {
-  const page = await open('index');
-  rig.model.script({ content: 'word '.repeat(300), chunk: 5, delayMs: 40 });
-  await page.keyboard.press('Control+Shift+O');
-  await page.send('a long story');
-  await page.waitForSelector('#chat-output .chat-line.assistant:has-text("word")');
-  const worker = page.workers().find((w) => /mesh-worker/.test(w.url()));
-  assert.ok(worker, 'drawn by the worker');
-  await worker.evaluate(() => { self.seen = []; const clear = OffscreenCanvasRenderingContext2D.prototype.clearRect; OffscreenCanvasRenderingContext2D.prototype.clearRect = function (...a) { self.seen.push(performance.now()); return clear.apply(this, a); }; });
-  await page.waitForTimeout(200);
-  await worker.evaluate(() => { self.seen.length = 0; });
-  await page.evaluate(() => { const end = performance.now() + 1500; while (performance.now() < end); }); // nothing on the page can run now
-  const frames = await worker.evaluate(() => self.seen.length);
-  assert.ok(frames >= 60, `${frames} pictures while the page stood still for 1.5 s`);
-  await page.click('#dock-stop');
-  await page.waitForSelector('#dock-stop', { state: 'hidden' });
-  await page.waitForTimeout(1400);
-  await worker.evaluate(() => { self.seen.length = 0; });
-  await page.waitForTimeout(400);
-  assert.equal(await worker.evaluate(() => self.seen.length), 0, 'at rest it costs nothing');
+  assert.equal(await page.locator('.task-text').first().evaluate((m) => getComputedStyle(m).animationName), 'none');
   await page.context().close();
 });

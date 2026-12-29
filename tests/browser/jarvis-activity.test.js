@@ -128,7 +128,7 @@ test('an answer spreads from the port over the links to every node; a question c
 });
 
 const status = () => page.evaluate(() => { const p = document.getElementById('jm-status'), s = p.firstElementChild; return document.getElementById('page-jarvis').hasAttribute('data-working') ? s.textContent : ''; });
-const bands = () => page.evaluate(() => document.getElementById('jm-status').getAnimations({ subtree: true }).filter((a) => a.animationName === 'jm-band' && a.playState === 'running').length);
+const bands = () => page.evaluate(() => document.getElementById('jm-status').getAnimations({ subtree: true }).filter((a) => a.animationName === 'work-roll' && a.playState === 'running').length);
 test('the status line says the real step, without what was asked for, moves only while he works, and is told once', async () => {
   svc.ms = 900;
   assert.deepEqual([await status(), await bands()], ['', 0], 'nothing to say, nothing moves');
