@@ -96,7 +96,7 @@ test('drive: search escapes the query; read exports Docs as text and Sheets as C
     if (url.includes('/files/sheet1/export')) { assert.match(url, /mimeType=text%2Fcsv/); return 'a,b\n1,2'; }
     if (url.includes('/files/doc1?')) return { name: 'Plan', mimeType: 'application/vnd.google-apps.document' };
     if (url.includes('/files/sheet1?')) return { name: 'Budget', mimeType: 'application/vnd.google-apps.spreadsheet' };
-    if (url.includes('/files/pic01?')) return { name: 'cat.png', mimeType: 'image/png', size: '1000' };
+    if (url.includes('/files/pic01?')) return { name: 'cat.gif', mimeType: 'image/gif', size: '1000' };
     throw new Error(`unexpected ${url}`);
   }, [ACCOUNTS[0]]);
   const s = await run('google_drive_search', { query: "Ann's \\ notes" });

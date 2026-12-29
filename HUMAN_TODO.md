@@ -124,3 +124,15 @@ None of this has run on a real Windows yet. After restarting the server and agen
 5. Try once each: next song, change the audio output, night light on and off, a PDF attached to a mail, "make a Word file of this", a reminder every weekday and cancelling it, sending a file to the Mac.
 6. If Windows Security stops `data\desktop\jarvis-desktop-....exe`, do not switch it off: write down what it says. The file is built from `agent/desktop/JarvisDesktop.cs` on your own PC.
 7. Mac, only for changing the audio output: `brew install switchaudio-osx`.
+
+### 16b. The newer parts (2026-12-29), after the Calculator works
+
+Run `npm install` once on the PC and on the Mac first (reading scans needs new packages).
+
+1. Task list: ask for a job with three or more steps in one program. A second row stands in the notch; the list hangs down for four seconds, never over a question.
+2. Undo: let him turn a switch or fill a field, then press Undo under the step. Do it again, but change the thing yourself first: he must refuse.
+3. Ask about this: Ctrl+Alt+Space, move over a few programs (does the mouse stay smooth?), click something. The program must not get the click. Try a password field (black in the picture) and your password manager (refused).
+4. Show JARVIS a task (Scheduled page): show him something short in two programs, with one text field. Read the steps before you save. Then Run. Also try: a password field, a browser ("Not watching"), Esc.
+5. Scans: drop a scanned worksheet into the chat and ask what question 2 is.
+6. The Mac: leave `computerUse.mac` off until all of this works on the PC.
+
