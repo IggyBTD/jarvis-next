@@ -10,6 +10,8 @@ import { askWords } from '../../shared/steps.js';
 const KEEP = 30 * 60_000, FRESH = 120_000; // a program stays allowed for half an hour after its last use in that chat
 const UNDO = 10 * 60_000, NOTHING = 'There is nothing to take back: only the latest step can be, for ten minutes, and only a field that was filled, a switch, a choice or a slider. Nothing was changed. Do not try Ctrl+Z.';
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\.exe$/, '').trim();
+const settled = (title) => String(title ?? '').replace(/[([]\d+\+?[)\]]|[•●*]/g, '').trim(); // "(3) #general" and "#general" are one window: only the count of new messages changed
+const ESC = 'The user pressed Esc: they want you to stop using the computer. Do not go on; say what is done and what is not.';
 const q = (s, n = 60) => `"${String(s).length > n ? `${String(s).slice(0, n)}...` : s}"`;
 // WINWORD is what Windows calls it; the person calls it Word
 const NICE = { winword: 'Word', excel: 'Excel', powerpnt: 'PowerPoint', olk: 'Outlook', outlook: 'Outlook', mspaint: 'Paint', notepad: 'Notepad', calculatorapp: 'Calculator', explorer: 'Explorer', vlc: 'VLC', 'ms-teams': 'Teams', obs64: 'OBS', steamwebhelper: 'Steam' };
@@ -42,7 +44,7 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
   const allowed = (c, app) => (c.allowed.get(plain(app)) ?? 0) > now();
   const use = (c, app) => c.allowed.set(plain(app), now() + KEEP);
   const newQuestion = () => `d${++n}-${Math.random().toString(36).slice(2, 10)}`;
-  const wait = (kind, chat, body, about, id = newQuestion()) => { for (const [k, p] of pending) if (p.until < now()) pending.delete(k); pending.set(id, { kind, chat, body, app: about.app, until: now() + FRESH }); return { needs: { id, kind, ...about, app: nice(about.app) } }; };
+  const wait = (kind, chat, body, about, id = newQuestion(), mark = null) => { for (const [k, p] of pending) if (p.until < now()) pending.delete(k); pending.set(id, { kind, chat, body, mark, app: about.app, until: now() + FRESH }); return { needs: { id, kind, ...about, app: nice(about.app) } }; };
 
   // The question as it stands on the screen. null: it does not fit there whole (a long text, or signs that cannot be seen), so it is read in JARVIS
   function cardOf(id, kind, { app, what, why, text }) {
@@ -62,12 +64,13 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
   async function look(c, w, { turn, find, picture, say = 'Reading the window' }) {
     const r = await helper.ask({ do: 'look', window: w.window, turn, picture: picture === true, app: nice(w.app), say });
     if (never(r)) throw new Error(`JARVIS does not use ${r.app}. It is ${never(r)}.`); // what came to the front is something else
-    Object.assign(c, { window: r.window, app: w.app, title: r.title, items: r.items, seen: turn }); use(c, w.app);
-    return { app: w.app, window: r.title, list: outline(r.items, { find }), ...(r.cut ? { note: 'The window holds more than was read: use find or scroll.' } : {}), ...(r.picture ? { picture: r.picture } : {}) };
+    Object.assign(c, { window: r.window, app: w.app, title: r.title, items: r.items, seen: turn, look: r.look, files: r.files === true }); use(c, w.app);
+    return { app: w.app, window: r.title, list: outline(r.items, { find }), ...(r.other && !never({ app: r.app, title: r.other }) ? { other: `Another window of this program is in front of it: ${q(r.other)}. To use that one, look again with its title as app.` } : {}), ...(r.cut ? { note: 'The window holds more than was read: use find or scroll.' } : {}), ...(r.picture ? { picture: r.picture } : {}) };
   }
   const SAY = { click: ['Clicking', 'click'], double: ['Double clicking', 'double click'], right: ['Right clicking', 'right click'], type: ['Typing in', 'type in'], key: ['Pressing', 'press'], scroll: ['Scrolling', 'scroll'] };
 
-  async function step(chat, body, { approved = false } = {}) {
+  // mark: what the person saw when they said yes. The step runs only if that is still so.
+  async function step(chat, body, { approved = false, mark = null } = {}) {
     const c = chatOf(chat), { kind, ref, text = '', point, turn, words = true, add } = body;
     if (!c.window) throw new Error('look at a program first: computer_look');
     const w = (await helper.ask({ do: 'windows' })).find((x) => x.window === c.window); if (!w) throw new Error('that window is closed: look again');
@@ -77,21 +80,28 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
     if (ref && !item) throw new Error(`there is no ${ref} in the last list: look again`);
     if (!ref && !point && ['click', 'double', 'right'].includes(kind)) throw new Error('say what: ref from the list, or point in a picture');
     if (point) item = await helper.ask({ do: 'at', window: c.window, turn, x: point[0], y: point[1] });
-    if (!item && ['type', 'key'].includes(kind)) item = c.items.find((i) => i.state?.includes('focused')) ?? null;
-    const need = judge({ app: c.app, kind, text, item, words, mac: w.bundle !== undefined }); // only the Mac's helper gives a bundle
+    // a key, and a text for no place in particular, go to what has the keyboard now, whatever the last list said
+    let unsure = false;
+    if (kind === 'key' || (kind === 'type' && !item)) {
+      const f = await helper.ask({ do: 'focus', window: c.window, turn, look: c.look, ...(ref ? { ref } : {}) });
+      unsure = f?.known !== true; item = unsure ? null : { role: f.role, name: f.name, password: f.password === true, value: f.value };
+    }
+    const shownNow = JSON.stringify([settled(w.title), ref && kind !== 'key' ? [c.look, ref] : null, item?.role, item?.name, kind === 'key' || kind === 'type' ? item?.value : null]);
+    if (approved && mark !== shownNow) throw new Error('it changed while the question was open, so nothing was done: look again');
+    const need = judge({ app: c.app, kind, text, item, words, files: c.files, unsure, title: c.title, mac: w.bundle !== undefined }); // only the Mac's helper gives a bundle
     if (need?.no) throw new Error(need.no);
     const on = kind === 'key' ? ` ${text}` : kind === 'scroll' ? ` ${text || 'down'}` : item?.name ? ` ${String(item.name).slice(0, 40)}` : kind === 'type' ? ' the open field' : ' here', what = `${SAY[kind][0]}${on}`;
     if (need?.ask && !approved) { // the thing is marked on the screen while the person decides, and a picture goes along for when they are not at it
       const id = newQuestion(), about = { app: nice(c.app), window: c.title, what: `${SAY[kind][1]}${on}`, why: need.ask, ...(kind === 'type' ? { text } : {}) }, card = cardOf(id, 'step', about);
-      const shown = await helper.ask({ do: 'ask', window: c.window, turn, app: nice(c.app), say: `Wants to ${SAY[kind][1]}${on}`, ...(ref ? { ref } : {}), ...(card ? { card } : {}) }).catch((e) => { if (/pressed Esc/.test(e.message)) throw e; return null; });
-      return wait('step', chat, body, { ...about, ...(shown?.picture ? { picture: shown.picture } : {}), ...(shown?.shown ? { onScreen: true } : {}) }, id);
+      const shown = await helper.ask({ do: 'ask', window: c.window, turn, app: nice(c.app), say: `Wants to ${SAY[kind][1]}${on}`, look: c.look, ...(ref ? { ref } : {}), ...(point ? { x: point[0], y: point[1] } : {}), ...(card ? { card } : {}) }).catch((e) => { if (/pressed Esc/.test(e.message)) throw e; return null; });
+      return wait('step', chat, body, { ...about, ...(shown?.picture ? { picture: shown.picture } : {}), ...(shown?.shown ? { onScreen: true } : {}) }, id, shownNow);
     }
     use(c, c.app);
     // Undo is kept only when it is certain how: a thing from the list, no deed, and (for a click) no question before it. The helper says the rest.
     c.undo = null;
     const keep = !!ref && !point && !!item && !isDeed(item) && ((kind === 'click' && !need) || (kind === 'type' && add !== true && !/[\n\t]/.test(text)));
     const before = JSON.stringify(c.items.map((i) => [i.role, i.name, i.value, i.state])), title = c.title;
-    const done = await helper.ask({ do: 'act', window: c.window, turn, kind, text, add: add === true, app: nice(c.app), say: what, ...(keep ? { undo: true } : {}), ...(ref ? { ref } : {}), ...(point ? { x: point[0], y: point[1] } : {}) });
+    const done = await helper.ask({ do: 'act', window: c.window, turn, kind, text, add: add === true, app: nice(c.app), say: what, look: c.look, ...(approved ? { approved: true } : {}), ...(keep ? { undo: true } : {}), ...(ref ? { ref } : {}), ...(point ? { x: point[0], y: point[1] } : {}) });
     if (keep && done?.undo) remember(c, item, done.undo);
     const after = await look(c, { window: c.window, app: c.app }, { turn, say: what }).catch((e) => { if (/closed/.test(e.message)) { c.window = null; return { app: c.app, window: 'closed', list: 'The window closed after this step.' }; } throw e; });
     // said by code, so the model need not guess from the list whether it worked
@@ -147,6 +157,7 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
   }
 
   async function run({ do: what, chat, id, ...body }) {
+    if (stopped !== null && body.turn === stopped && ['look', 'act', 'shown', 'confirm', 'card'].includes(what)) throw new Error(ESC); // also when the helper was started anew since
     if (watching.on() && ['look', 'act', 'shown', 'confirm', 'undo', 'card'].includes(what)) throw new Error('the user is showing JARVIS a task on that computer: nothing is done there until they finish');
     if (['look', 'act', 'shown', 'card', 'confirm'].includes(what)) { // one chat's list never stands beside another chat's work
       if (listed !== null && listed !== chat) { listed = null; if (helper.running()) await helper.ask({ do: 'tasks', tasks: [] }).catch(() => {}); }
@@ -160,7 +171,8 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
       return { shown: (await helper.ask({ do: 'ask', still: true, window: w.window, turn: body.turn, app: nice(p.app), say: 'May he use it?', card: cardOf(id, 'app', { app: nice(p.app) }) })).shown === true };
     }
     if (what === 'end') { on = listed = null; if (helper.running()) await helper.ask({ do: 'end' }); return { ended: true }; }
-    if (what === 'windows') return { windows: (await helper.ask({ do: 'windows' })).map((w) => ({ app: w.app, title: w.title, ...(w.front ? { front: true } : {}), ...(never(w) ? { off: never(w) } : {}) })) };
+    if (what === 'windows') return { windows: (await helper.ask({ do: 'windows' })).map((w) => ({ app: w.app, title: never(w) ? '' : w.title, // what a browser, a mail or a password manager has open is not his to read here
+      ...(w.front ? { front: true } : {}), ...(never(w) ? { off: never(w) } : {}) })) };
     if (what === 'look') { const c = chatOf(chat), w = await windowFor(c, body.app); return allowed(c, w.app) ? look(c, w, body) : wait('app', chat, { ...body, app: w.app }, { app: w.app, window: w.title }); }
     if (what === 'act') return step(chat, body);
     if (what === 'shown') return shown(chat, body);
@@ -169,7 +181,7 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
     if (what === 'confirm') {
       const p = pending.get(id); pending.delete(id);
       if (!p || p.until < now() || p.chat !== chat) throw new Error('that question is no longer open: look again');
-      if (p.kind === 'step') return step(chat, p.body, { approved: true });
+      if (p.kind === 'step') return step(chat, p.body, { approved: true, mark: p.mark });
       const c = chatOf(chat); use(c, p.app); return p.body.kind ? shown(chat, p.body) : look(c, await windowFor(c, p.app), p.body);
     }
     throw new Error('unknown desktop command');

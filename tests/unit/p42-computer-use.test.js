@@ -18,6 +18,7 @@ import { askWords } from '../../shared/steps.js';
 import { ROOT } from '../../server/core/config.js';
 import { makeRig } from '../rig.js';
 
+const focus = (w, b) => { const i = w.items.find((x) => (b.ref ? x.ref === b.ref : x.state?.includes('focused'))); return i ? { known: true, role: i.role, name: i.name, password: i.password === true, value: i.value } : { known: true, role: 'List', name: '' }; }; // what has the keyboard
 // A pretend Windows: windows with items, and what was done to them
 function pretend(windows) {
   const did = [];
@@ -29,6 +30,7 @@ function pretend(windows) {
     helper.turn = b.turn;
     const w = windows.find((x) => x.window === b.window); if (!w) throw new Error('that window is closed');
     if (b.do === 'at') return w.at ?? null;
+    if (b.do === 'focus') return w.focus ?? focus(w, b);
     if (b.do === 'act') { did.push([b.kind, b.ref ?? null, b.text]); w.on?.(b, w, windows); return true; }
     return { window: w.window, app: w.app, title: w.title, items: w.items, cut: false, ...(b.picture ? { picture: 'QUJD' } : {}) };
   } };

@@ -680,6 +680,21 @@ func at(_ w: Win, _ p: CGPoint) -> Any {
   let role = roleOf(e); return ["name": nameOf(e, role), "role": role, "password": AX.secure(e)] as Dict
 }
 
+// What has the keyboard in that window now, for the rules. With a ref the keyboard is put there first.
+func focused(_ c: Dict, _ w: Win) throws -> Dict {
+  if !Windows.inFront(w) { try Act.wait() }
+  try Windows.front(w); let n = int(c, "ref", 0)
+  if n > 0 {
+    guard let it = looked.items[n], it.window == w.id else { throw Refused("there is no \(n) in the list any more: look again") }
+    if AX.secure(it.element) { throw Refused("that is a password field: the user fills it in") }
+    AX.set(it.element, "AXFocused", kCFBooleanTrue); pause(60)
+    if AX.flag(it.element, "AXFocused") != true { throw Refused("the keyboard cannot be put there: click it first, then press the key") }
+  }
+  guard let f = AX.focused(w.pid) else { return ["known": false] }
+  let role = roleOf(f), secret = AX.secure(f); if role == "Window" { return ["known": false] }
+  return ["known": true, "role": role, "name": nameOf(f, role), "password": secret, "value": secret ? "" : AX.str(f, "AXValue") ?? ""]
+}
+
 func look(_ start: Win, _ app: String, _ say: String, _ pictured: Bool) throws -> Dict {
   var w = start
   if w.minimised { try Windows.front(w); pause(250) }
@@ -775,6 +790,7 @@ func command(_ c: Dict) throws -> Any {
   guard let id = (c["window"] as? NSNumber)?.uint32Value, let w = Windows.find(id) else { throw Refused("that window is closed") }
   if what == "look" { return try look(w, str(c, "app") ?? "", str(c, "say") ?? "Looking", bool(c, "picture")) }
   if what == "ask" { return try ask(c, w) }
+  if what == "focus" { return try focused(c, w) }
   if what == "at" { return at(w, try spot(w, int(c, "x", 0), int(c, "y", 0))) }
   if what == "act" { try act(c, w); return true }
   throw Refused("unknown command")

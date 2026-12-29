@@ -24,6 +24,7 @@ function pretend(windows) {
     if (b.do === 'ask') return {};
     const w = windows.find((x) => x.window === b.window); if (!w) throw new Error('that window is closed');
     if (b.do === 'look') return { window: w.window, app: w.app, title: w.title, items: structuredClone(w.items), cut: false };
+    if (b.do === 'focus') return { known: true, role: 'List', name: '' };
     const it = w.items.find((i) => i.ref === b.ref);
     if (b.do === 'undo') {
       const u = backs.get(b.key); backs.delete(b.key); if (!u) throw new Error('it cannot be taken back any more');

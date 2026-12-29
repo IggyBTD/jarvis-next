@@ -172,14 +172,14 @@ public static partial class JarvisDesktop {
   static string Read(AutomationElement e) { object p; if (!e.TryGetCurrentPattern(ValuePattern.Pattern, out p) || ((ValuePattern)p).Current.IsReadOnly) return null; return ((ValuePattern)p).Current.Value ?? ""; }
   // Follows the field that has the keyboard. True when that is a password field, which is never read.
   static bool Focus(IntPtr h) {
-    var f = AutomationElement.FocusedElement; if (f == null || f.Current.ProcessId == System.Diagnostics.Process.GetCurrentProcess().Id) return false;
+    var f = AutomationElement.FocusedElement; if (f == null || f.Current.ProcessId == System.Diagnostics.Process.GetCurrentProcess().Id || !Belongs(f, h)) return false; // the person may have gone to another program since h was asked about
     if (f.Current.IsPassword) { Flush(false); field = null; Secret(h, f); return true; }
     if (field != null && Automation.Compare(f, field.Thing.El)) {
       string v = Read(f); if (v == null) return false; if (field.Sent && v.Length == 0) field.Was = v; else if (v != field.Last) field.Sent = false; field.Last = v; return false;
     }
     Flush(false); field = null;
     string role = f.Current.ControlType.ProgrammaticName.Replace("ControlType.", ""); if (role != "Edit" && role != "ComboBox" && role != "Spinner" && role != "Document") return false;
-    string value = Read(f); if (value != null) field = new Field { Thing = Describe(f, h), Was = value, Last = value };
+    string value = Read(f); if (value != null && Win.GetForegroundWindow() == h) field = new Field { Thing = Describe(f, h), Was = value, Last = value };
     return false;
   }
   // The field was left, or Enter pressed: what it holds now, if that is not what it held before

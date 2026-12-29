@@ -49,6 +49,10 @@ public static class Win {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  public delegate bool ChildProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, ChildProc f, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUT { public uint size, time; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUT i);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -295,12 +299,14 @@ partial class Overlay {
   public void Hide() { Do(delegate { rest.Stop(); if (!shown) return; shown = false; foreach (var f in sides) f.Hide(); foreach (var f in corners) f.Hide(); pointer.Hide(); target.Hide(); ring.Hide(); notch.Hide(); Unhang(); aim = Rectangle.Empty; Drop(); if (Gone != null) Gone(); }); }
 }
 
-class Item { public AutomationElement El; public IntPtr Wnd; public Rectangle Box; public string Name, Role; public bool Password; }
+class Item { public AutomationElement El; public IntPtr Wnd; public Rectangle Box; public string Name, Role; public bool Password; public Rectangle? Asked; } // Asked: where in its window it stood when the person was asked about it
 class Refused : Exception { public Refused(string m) : base(m) { } }
 
 public static partial class JarvisDesktop {
   static Form ui; static Overlay show; static readonly object pipe = new object(); static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 40 };
   static Dictionary<int, Item> items = new Dictionary<int, Item>(); static IntPtr lookedAt;
+  // The list of each look, kept under its number: two chats look at two windows, and a number of one must never reach a thing of the other
+  static readonly Dictionary<int, Dictionary<int, Item>> looks = new Dictionary<int, Dictionary<int, Item>>(); static int lookNo;
   static volatile int lastUser, stoppedTurn = -1, turn; static IntPtr mouseHook, keyHook; static Win.HookProc onMouse, onKey; static Win.POINT lastMouse, press; static int pressAt; static bool pressReal;
 
   static void Send(object o) { string s = json.Serialize(o); lock (pipe) { Console.Out.WriteLine(s); Console.Out.Flush(); } }
@@ -333,7 +339,7 @@ public static partial class JarvisDesktop {
   static object Run(Dictionary<string, object> c) {
     string what = S(c, "do"); int t = I(c, "turn", -1); if (t >= 0) turn = t;
     if (what == "windows") return Windows();
-    if (what == "end") { show.Hide(); show.Tasks(null); items.Clear(); return true; }
+    if (what == "end") { show.Hide(); show.Tasks(null); items.Clear(); looks.Clear(); return true; }
     if (what == "tasks") { show.Tasks(ReadJob(c)); return true; }
     if (what == "say") { show.Say(S(c, "say") ?? "Thinking"); return true; }
     if (what == "hotkey" || what == "point" || what == "take") return Pointing(what, c); // "Ask about this", PointAt.cs
@@ -344,6 +350,7 @@ public static partial class JarvisDesktop {
     var h = new IntPtr(Convert.ToInt64(c["window"])); if (!Win.IsWindow(h)) throw new Refused("that window is closed");
     if (what == "look") return Look(h, S(c, "app"), S(c, "say"), B(c, "picture"));
     if (what == "ask") return Ask(c, h);
+    if (what == "focus") return Focused(c, h);
     if (what == "at") return At(h, I(c, "x", 0), I(c, "y", 0));
     if (what == "act") return Act(c, h);
     if (what == "undo") { Undo(c, h); return true; } // Undo.cs
@@ -363,7 +370,7 @@ public static partial class JarvisDesktop {
       if (!Win.IsWindowVisible(h)) return true; int cloaked; if (Win.DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true; // on another desktop, or asleep
       string title = Title(h); if (title.Length == 0 || (Win.GetWindowLong(h, -20) & 0x80) != 0) return true; uint pid; string proc = Proc(h, out pid); if (pid == me) return true;
       if (proc.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) { string inner = Inner(h); if (inner != null) proc = inner; }
-      list.Add(new Dictionary<string, object> { { "window", h.ToInt64() }, { "app", proc }, { "title", title }, { "front", h == front }, { "minimised", Win.IsIconic(h) } }); return true;
+      list.Add(new Dictionary<string, object> { { "window", h.ToInt64() }, { "app", proc }, { "title", title }, { "kind", Kind(h) }, { "front", h == front }, { "minimised", Win.IsIconic(h) } }); return true;
     }, IntPtr.Zero);
     return list;
   }
@@ -374,27 +381,47 @@ public static partial class JarvisDesktop {
     if (Win.IsIconic(h)) Win.ShowWindow(h, 9);
     for (int i = 0; i < 6; i++) {
       IntPtr f = Win.GetForegroundWindow(); if (Same(f, h)) return;
+      if (Over(f, h)) throw new Refused("a window of that program opened over it: look again");
       uint x, me = Win.GetCurrentThreadId(), other = Win.GetWindowThreadProcessId(f, out x); bool on = other != me && Win.AttachThreadInput(me, other, true);
       Win.BringWindowToTop(h); Win.SetForegroundWindow(h); if (on) Win.AttachThreadInput(me, other, false); Thread.Sleep(80);
     }
     if (!Same(Win.GetForegroundWindow(), h)) throw new Refused("Windows does not let that window come to the front: ask the user to click on it once");
   }
-  // the same window, or a dialog of the same program over it
+  static string Kind(IntPtr h) { var s = new StringBuilder(128); GetClassName(h, s, 128); return s.ToString(); }
+  // A window to open or save a file: Windows' own, whatever the program
+  static bool Files(IntPtr h) {
+    if (Kind(h) != "#32770") return false; bool found = false;
+    Win.EnumChildWindows(h, delegate (IntPtr c, IntPtr l) { string k = Kind(c); if (k == "DUIViewWndClassName" || k == "SHELLDLL_DefView") found = true; return !found; }, IntPtr.Zero); return found;
+  }
+  // f was opened by h, or by a window h opened
+  static bool Over(IntPtr f, IntPtr h) { IntPtr o = f; for (int i = 0; i < 8 && o != IntPtr.Zero; i++) { o = Win.GetWindow(o, 4); if (o == h) return true; } return false; }
+  // This very window, or a menu or list it dropped down (those have no title bar). Not another window of the same program: a second document, another
+  // chat, a dialog that has just come up. What was judged for this one says nothing about those.
   static bool Same(IntPtr f, IntPtr h) {
-    if (f == h) return true; if (f == IntPtr.Zero) return false; if (Win.GetWindow(f, 4) == h) return true;
+    if (f == h) return true; if (f == IntPtr.Zero) return false;
+    if ((Win.GetWindowLong(f, -16) & 0xC00000) == 0xC00000 && Title(f).Length > 0) return false; if (Over(f, h)) return true;
     uint a, b; Win.GetWindowThreadProcessId(f, out a); if (Win.GetWindowThreadProcessId(h, out b) == 0 || a != b || a == 0) return false;
     uint x; return !Proc(h, out x).Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase); // all Store apps share that one, so there it says nothing
   }
+  // This thing is part of that window. A Store app's things belong to another process than its frame, so then the way up decides.
+  static bool Belongs(AutomationElement e, IntPtr h) {
+    uint pid; Win.GetWindowThreadProcessId(h, out pid); if (e.Current.ProcessId == (int)pid) return true;
+    try { for (int i = 0; e != null && i < 60; i++) { if (e.Current.NativeWindowHandle == h.ToInt32()) return true; e = TreeWalker.ControlViewWalker.GetParent(e); } } catch (ElementNotAvailableException) { } return false;
+  }
+  static string Role(AutomationElement e) { return e.Current.ControlType.ProgrammaticName.Replace("ControlType.", ""); }
+  static string Name(AutomationElement e) { string n = Clean(e.Current.Name); return n.Length > 0 ? n : Clean(e.Current.HelpText); }
 
   // ---- looking
   static readonly HashSet<string> TAKES = new HashSet<string> { "Button", "CheckBox", "ComboBox", "Edit", "Hyperlink", "ListItem", "MenuItem", "RadioButton", "Slider", "Spinner", "SplitButton", "TabItem", "TreeItem", "DataItem", "Document", "HeaderItem" };
   static Dictionary<string, object> Look(IntPtr h, string app, string say, bool picture) {
     if (Win.IsIconic(h)) { Front(h); Thread.Sleep(250); }
-    IntPtr top = Win.GetForegroundWindow(); if (top != h && Same(top, h) && Title(top).Length > 0) h = top; // a dialog in front of it is what counts
+    IntPtr top = Win.GetForegroundWindow(); if (top != h && Over(top, h) && Title(top).Length > 0) h = top; // a dialog in front of it is what counts
     var w = Box(h); Watch(); show.Begin(h, w, app ?? "", say ?? "Looking", Mood.Working);
     var lines = new List<object>(); bool cut = false;
     for (int go = 0; go < 3; go++) { lines.Clear(); items = new Dictionary<int, Item>(); cut = Walk(h, w, lines); if (items.Count > 2 || go == 2) break; Thread.Sleep(500); } // Chromium programs build the list only once somebody asks
-    lookedAt = h; uint pid; var r = new Dictionary<string, object> { { "window", h.ToInt64() }, { "app", Proc(h, out pid) }, { "title", Title(h) }, { "items", lines }, { "cut", cut } };
+    lookedAt = h; looks[++lookNo] = items; looks.Remove(lookNo - 20);
+    var r = new Dictionary<string, object> { { "window", h.ToInt64() }, { "app", AppOf(h) }, { "title", Title(h) }, { "kind", Kind(h) }, { "files", Files(h) }, { "look", lookNo }, { "items", lines }, { "cut", cut } };
+    top = Win.GetForegroundWindow(); uint a, b; Win.GetWindowThreadProcessId(top, out a); Win.GetWindowThreadProcessId(h, out b); if (top != h && a == b && !Same(top, h)) r["other"] = Title(top); // another window of the same program came to the front
     if (picture) r["picture"] = Picture(h, w, 0);
     show.Say("Thinking"); return r; // from here on it is the model's turn, so nothing says he is clicking
   }
@@ -421,7 +448,7 @@ public static partial class JarvisDesktop {
           v = e.GetCachedPropertyValue(ExpandCollapsePattern.ExpandCollapseStateProperty, true); if (v is ExpandCollapseState && (ExpandCollapseState)v == ExpandCollapseState.Expanded) state.Add("open"); else if (v is ExpandCollapseState && (ExpandCollapseState)v == ExpandCollapseState.Collapsed) state.Add("closed");
           if (!c.IsEnabled) state.Add("greyed out"); if (c.HasKeyboardFocus && role != "Document") state.Add("focused");
           items[next] = new Item { El = e, Wnd = h, Box = box, Name = name, Role = role, Password = c.IsPassword };
-          lines.Add(new Dictionary<string, object> { { "ref", next++ }, { "role", role }, { "name", name }, { "value", value }, { "state", state }, { "depth", depth } }); if (name.Length > 0) said.Add(name);
+          lines.Add(new Dictionary<string, object> { { "ref", next++ }, { "role", role }, { "name", name }, { "value", value }, { "state", state }, { "password", c.IsPassword }, { "depth", depth } }); if (name.Length > 0) said.Add(name);
         } else if (name.Length > 0 && (role == "Text" || role == "Group" || role == "Window" || role == "Pane" || role == "List" || role == "Header" || role == "StatusBar") && said.Add(name)) lines.Add(new Dictionary<string, object> { { "role", role }, { "name", name }, { "depth", depth } });
       }
       if (depth < 40) { AutomationElementCollection kids; try { using (ask.Activate()) kids = e.FindAll(TreeScope.Children, Condition.TrueCondition); } catch (ElementNotAvailableException) { continue; } for (int i = kids.Count - 1; i >= 0; i--) stack.Push(new KeyValuePair<AutomationElement, int>(kids[i], depth + 1)); }
@@ -431,16 +458,17 @@ public static partial class JarvisDesktop {
   static string Clean(string s, int max = 160) { if (string.IsNullOrEmpty(s)) return ""; var b = new StringBuilder(); foreach (char ch in s) { if (char.IsWhiteSpace(ch)) { if (b.Length > 0 && b[b.Length - 1] != ' ') b.Append(' '); } else if (!char.IsControl(ch) && !(ch >= '\uE000' && ch <= '\uF8FF')) b.Append(ch); if (b.Length >= max) { b.Append("..."); break; } } return b.ToString().Trim(); }
 
   // A picture of that window alone, never of what lies beside or over it, with the numbers of the list on it
-  static string Picture(IntPtr h, Rectangle w, int only, Dictionary<int, Item> from = null) {
+  static string Picture(IntPtr h, Rectangle w, int only, Dictionary<int, Item> from = null, Rectangle? place = null) { // place: a spot that is no thing of the list, marked instead
     if (from == null) from = items;
     Win.RECT full; Win.GetWindowRect(h, out full); int fw = Math.Max(1, full.R - full.L), fh = Math.Max(1, full.B - full.T);
     using (var b = new Bitmap(fw, fh, PixelFormat.Format24bppRgb)) {
       using (var g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); try { if (!Win.PrintWindow(h, dc, 2)) throw new Refused("that window cannot be pictured"); } finally { g.ReleaseHdc(dc); } }
-      Item one; if (only > 0 && from.TryGetValue(only, out one)) w = Art.Near(one.Box, w);
+      Item one; if (only > 0 && from.TryGetValue(only, out one)) w = Art.Near(one.Box, w); else if (place != null) w = Art.Near(place.Value, w);
       double s = Math.Min(1, 1280.0 / Math.Max(w.Width, w.Height)); int ow = Math.Max(1, (int)(w.Width * s)), oh = Math.Max(1, (int)(w.Height * s));
       using (var o = new Bitmap(ow, oh, PixelFormat.Format24bppRgb)) {
         using (var g = Graphics.FromImage(o)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(b, new Rectangle(0, 0, ow, oh), new Rectangle(w.X - full.L, w.Y - full.T, w.Width, w.Height), GraphicsUnit.Pixel); }
         var marks = new List<KeyValuePair<int, Rectangle>>(); foreach (var i in from) { var r = i.Value.Box; if (i.Value.Password) using (var g = Graphics.FromImage(o)) g.FillRectangle(Brushes.Black, (float)((r.X - w.X) * s), (float)((r.Y - w.Y) * s), (float)(r.Width * s), (float)(r.Height * s)); if (only == 0 || i.Key == only) marks.Add(new KeyValuePair<int, Rectangle>(i.Key, new Rectangle((int)((r.X - w.X) * s), (int)((r.Y - w.Y) * s), (int)(r.Width * s), (int)(r.Height * s)))); }
+        if (place != null) { var r = place.Value; marks.Add(new KeyValuePair<int, Rectangle>(-1, new Rectangle((int)((r.X - w.X) * s), (int)((r.Y - w.Y) * s), (int)(r.Width * s), (int)(r.Height * s)))); }
         if (only == 0) Art.Marks(o, marks); else foreach (var m in marks) using (var g = Graphics.FromImage(o)) using (var t = Art.Target(m.Value.Width + 8, m.Value.Height + 8, 1, Mood.Asking)) g.DrawImageUnscaled(t, m.Value.X - 4, m.Value.Y - 4); // for the person: the same mark as on the screen, no numbers
         using (var m = new MemoryStream()) { var q = new EncoderParameters(1); q.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 78L); ImageCodecInfo jpg = null; foreach (var x in ImageCodecInfo.GetImageEncoders()) if (x.MimeType == "image/jpeg") jpg = x; o.Save(m, jpg, q); return Convert.ToBase64String(m.ToArray()); }
       }
@@ -448,21 +476,47 @@ public static partial class JarvisDesktop {
   }
   static Point Spot(IntPtr h, int x, int y) { var w = Box(h); if (x < 0 || y < 0 || x > 1000 || y > 1000) throw new Refused("a place in the picture is given from 0 to 1000 across and down"); return new Point(w.X + (int)(w.Width * x / 1000.0), w.Y + (int)(w.Height * y / 1000.0)); }
   // What is at a place in the picture, so that rules.js can judge it like anything else
-  static object At(IntPtr h, int x, int y) { var p = Spot(h, x, y); try { var e = AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); uint pid; Win.GetWindowThreadProcessId(h, out pid); if (e.Current.ProcessId != (int)pid) return null; return new Dictionary<string, object> { { "name", Clean(e.Current.Name) }, { "role", e.Current.ControlType.ProgrammaticName.Replace("ControlType.", "") }, { "password", e.Current.IsPassword } }; } catch (ElementNotAvailableException) { return null; } }
+  static object At(IntPtr h, int x, int y) {
+    var p = Spot(h, x, y);
+    try {
+      var e = AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); if (e == null || !Belongs(e, h)) return null;
+      // the words or the picture on a button: it is the button that is pressed
+      bool secret = false; AutomationElement pick = null, up = e; for (int i = 0; up != null && i < 5; i++) { if (up.Current.IsPassword) secret = true; if (pick == null && Usable(up)) pick = up; up = TreeWalker.ControlViewWalker.GetParent(up); }
+      if (pick == null) pick = e; string name = Name(pick); return new Dictionary<string, object> { { "name", name.Length > 0 ? name : Name(e) }, { "role", Role(pick) }, { "password", secret } };
+    } catch (ElementNotAvailableException) { return null; }
+  }
+  // What has the keyboard in that window now, for the rules: a key and a text go there, wherever the last list says it was. With a ref the keyboard is put there first.
+  static object Focused(Dictionary<string, object> c, IntPtr h) {
+    Watch(); if (!Same(Win.GetForegroundWindow(), h)) Wait(); Front(h); int n = I(c, "ref", 0);
+    if (n > 0) { Item it; if (!From(c).TryGetValue(n, out it) || it.Wnd != h) throw new Refused("there is no " + n + " in the list any more: look again"); if (it.El.Current.IsPassword) throw new Refused("that is a password field: the user fills it in"); Still(it); try { it.El.SetFocus(); Thread.Sleep(60); } catch (InvalidOperationException) { } if (!it.El.Current.HasKeyboardFocus) throw new Refused("the keyboard cannot be put there: click it first, then press the key"); }
+    var r = new Dictionary<string, object> { { "known", false } }; var f = AutomationElement.FocusedElement; if (f == null || !Belongs(f, h)) return r;
+    string role = Role(f); if (role == "Window" || (role == "Pane" && Name(f).Length == 0)) return r; // the program only says that its window has it
+    bool secret = f.Current.IsPassword; r["known"] = true; r["role"] = role; r["name"] = Name(f); r["password"] = secret; if (!secret) r["value"] = Read(f); return r; // value: kept by the agent for as long as a question is open, to see that it is still the same
+  }
+  static bool Secret() { try { var f = AutomationElement.FocusedElement; return f != null && f.Current.IsPassword; } catch (ElementNotAvailableException) { return false; } }
+  static Dictionary<int, Item> From(Dictionary<string, object> c) { int n = I(c, "look", 0); Dictionary<int, Item> d; if (n == 0) return items; if (!looks.TryGetValue(n, out d)) throw new Refused("that list is from before: look again"); return d; }
+  static readonly HashSet<string> HOLDS = new HashSet<string> { "Edit", "Document", "ComboBox", "Slider", "Spinner" }; // their name may be what they hold
+  static string Letters(string s) { var b = new StringBuilder(); foreach (char ch in s) if (!char.IsDigit(ch)) b.Append(ch); return b.ToString(); } // "Play 3:21" a second later
+  // It is still what the list says it is. A program can use the same row or button for something else.
+  static void Still(Item it) { if (Role(it.El) != it.Role || (!HOLDS.Contains(it.Role) && Letters(Name(it.El)) != Letters(it.Name))) throw new Refused("that is something else now: look again"); }
+  static Rectangle Now(Item it) { var r = it.El.Current.BoundingRectangle; return r.IsEmpty ? Rectangle.Empty : Rectangle.FromLTRB((int)r.Left, (int)r.Top, (int)r.Right, (int)r.Bottom); }
+  static Rectangle Inside(Item it) { var r = Now(it); var w = Box(it.Wnd); r.Offset(-w.X, -w.Y); return r; }
 
   // Before a step that needs the person's yes: the thing is marked on the screen, and a picture of it goes to where they answer, which may be the phone
   // With `card` the question stands on the screen as well, next to that thing, and can be answered there
   static object Ask(Dictionary<string, object> c, IntPtr h) {
     object o; var q = c.TryGetValue("card", out o) ? o as Dictionary<string, object> : null; if (B(c, "still")) return Still(c, h, q);
-    try { Front(h); } catch (Refused) { } // the mark means nothing on a window that lies behind another
-    var w = Box(h); Watch(); show.Begin(h, w, S(c, "app") ?? "", S(c, "say") ?? "", Mood.Asking); int n = I(c, "ref", 0); Item it = null; if (n > 0) items.TryGetValue(n, out it); var thing = Rectangle.Empty; var r = new Dictionary<string, object>();
+    lookedAt = h; Watch(); try { if (!Same(Win.GetForegroundWindow(), h)) Wait(); Front(h); } catch (Refused) { } Go(); // the mark means nothing on a window that lies behind another
+    var w = Box(h); show.Begin(h, w, S(c, "app") ?? "", S(c, "say") ?? "", Mood.Asking); int n = I(c, "ref", 0); Item it = null; var from = From(c); if (n > 0) from.TryGetValue(n, out it); var thing = Rectangle.Empty; Rectangle? place = null; var r = new Dictionary<string, object>();
+    if (it != null) { Still(it); it.Box = Rectangle.Intersect(Now(it), w); it.Asked = Inside(it); } // where it stands now, not where it stood when the list was read
+    else if (c.ContainsKey("x")) { var p = Spot(h, I(c, "x", 0), I(c, "y", 0)); thing = new Rectangle(p.X - 14, p.Y - 14, 28, 28); place = thing; show.Go(thing, p, delegate { return Stopped; }); }
     if (it != null) { var b = Rectangle.Intersect(it.Box, w); if (b.Width > 1 && b.Height > 1) { thing = b; show.Go(b, Art.Rest(b), delegate { return Stopped; }); } }
     Go(); if (q != null) { Card(q, thing); r["shown"] = true; }
-    try { r["picture"] = Picture(h, w, n > 0 ? n : -1); } catch (Refused) { } return r;
+    try { r["picture"] = Picture(h, w, n > 0 ? n : -1, from, place); } catch (Refused) { } return r;
   }
   // Before he may use a program at all: nothing of it is read or brought to the front. The question hangs under the notch, since there is no button yet that it is about.
   static object Still(Dictionary<string, object> c, IntPtr h, Dictionary<string, object> q) {
-    if (q == null) return new Dictionary<string, object>(); var w = Box(h); var mid = new Win.POINT { X = w.X + w.Width / 2, Y = w.Y + w.Height / 2 }; bool sight = !Win.IsIconic(h) && Win.GetAncestor(Win.WindowFromPoint(mid), 2) == h; Win.POINT m; Win.GetCursorPos(out m);
+    if (q == null) return new Dictionary<string, object>(); lookedAt = h; var w = Box(h); var mid = new Win.POINT { X = w.X + w.Width / 2, Y = w.Y + w.Height / 2 }; bool sight = !Win.IsIconic(h) && Win.GetAncestor(Win.WindowFromPoint(mid), 2) == h; Win.POINT m; Win.GetCursorPos(out m);
     Watch(); show.Begin(h, sight ? w : Screen.FromPoint(new Point(m.X, m.Y)).WorkingArea, S(c, "app") ?? "", S(c, "say") ?? "", Mood.Asking, !sight); Go(); Card(q, Rectangle.Empty); return new Dictionary<string, object> { { "shown", true } };
   }
   static void Card(Dictionary<string, object> q, Rectangle thing) {
@@ -474,8 +528,10 @@ public static partial class JarvisDesktop {
   // ---- acting
   static object Act(Dictionary<string, object> c, IntPtr h) {
     string kind = S(c, "kind"), text = S(c, "text"); Item it = null; int n = I(c, "ref", 0);
-    if (n > 0) { if (!items.TryGetValue(n, out it) || !Same(it.Wnd, h)) throw new Refused("there is no " + n + " in the list any more: look again"); if (it.Password) throw new Refused("that is a password field: the user fills it in"); if (!it.El.Current.IsEnabled) throw new Refused("that is greyed out and cannot be used now"); }
-    var w = Box(h); Watch(); show.Begin(h, w, S(c, "app") ?? "", S(c, "say") ?? "Working", Mood.Working); Front(h);
+    if (n > 0) { if (!From(c).TryGetValue(n, out it) || it.Wnd != h) throw new Refused("there is no " + n + " in the list any more: look again"); if (it.Password || it.El.Current.IsPassword) throw new Refused("that is a password field: the user fills it in"); if (!it.El.Current.IsEnabled) throw new Refused("that is greyed out and cannot be used now"); }
+    lookedAt = h; var w = Box(h); Watch(); show.Begin(h, w, S(c, "app") ?? "", S(c, "say") ?? "Working", Mood.Working);
+    if (!Same(Win.GetForegroundWindow(), h)) Wait(); Front(h); // not while the person types somewhere else: their next letters would land here
+    if (it != null) { Still(it); if (B(c, "approved") && it.Asked != null) { var a = it.Asked.Value; var b = Inside(it); if (Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Width - b.Width) + Math.Abs(a.Height - b.Height) > 6) throw new Refused("it moved while the question was open, so nothing was done: look again"); } }
     var box = Rectangle.Empty; Point to = Point.Empty;
     if (it != null) {
       object sp; if (it.El.TryGetCurrentPattern(ScrollItemPattern.Pattern, out sp) && !w.Contains(it.Box)) { try { ((ScrollItemPattern)sp).ScrollIntoView(); Thread.Sleep(120); } catch (InvalidOperationException) { } }
@@ -489,13 +545,14 @@ public static partial class JarvisDesktop {
       else if (kind == "double") { show.Press(delegate { return Stopped; }); Mouse(h, to, 2, false); }
       else if (kind == "right") { show.Press(delegate { return Stopped; }); Mouse(h, to, 1, true); }
       else if (kind == "type") { show.Press(delegate { return Stopped; }); Type(h, it, to, text ?? "", B(c, "add")); }
-      else if (kind == "key") { Wait(); Check(h); Press(text ?? ""); }
+      else if (kind == "key") { Wait(); Check(h); if (Secret() && !LEAVES.Contains((text ?? "").Replace(" ", "").ToLowerInvariant())) throw new Refused("that is a password field: the user fills it in"); Press(text ?? ""); }
       else if (kind == "scroll") Scroll(h, it, box.IsEmpty ? new Point(w.X + w.Width / 2, w.Y + w.Height / 2) : to, text ?? "down");
       else throw new Refused("unknown action");
     }
     Thread.Sleep(350);
     return After(back, text ?? "");
   }
+  static readonly HashSet<string> LEAVES = new HashSet<string> { "tab", "shift+tab", "esc", "escape" }; // the keys that only go away from a password field
   // Through the list: the person's own mouse stays where it is. False when this thing does not offer it.
   static bool ByList(Item it) {
     object p; Action a = null;
@@ -526,12 +583,12 @@ public static partial class JarvisDesktop {
       object p; if (it.El.TryGetCurrentPattern(ValuePattern.Pattern, out p) && !((ValuePattern)p).Current.IsReadOnly) { try { try { it.El.SetFocus(); } catch (InvalidOperationException) { } ((ValuePattern)p).SetValue(text); Thread.Sleep(80); if (((ValuePattern)p).Current.Value == text) return; } catch (InvalidOperationException) { } }
     }
     if (it != null) { bool on = false; try { it.El.SetFocus(); Thread.Sleep(60); on = it.El.Current.HasKeyboardFocus; } catch (InvalidOperationException) { } if (!on) Mouse(h, to, 1, false); } else if (!to.IsEmpty) Mouse(h, to, 1, false);
-    var f = AutomationElement.FocusedElement; if (f != null && f.Current.IsPassword) throw new Refused("that is a password field: the user fills it in");
+    if (Secret()) throw new Refused("that is a password field: the user fills it in");
     Wait(); Check(h); if (it != null && !add) { Press("Ctrl+A"); Thread.Sleep(40); }
     for (int i = 0; i < text.Length; i++) {
       if (i % 12 == 0) { Check(h); Thread.Sleep(15); }
       char ch = text[i]; if (ch == '\r') continue;
-      if (ch == '\n' || ch == '\t') { ushort vk = (ushort)(ch == '\n' ? 13 : 9); Input(new[] { K(vk, 0, 0), K(vk, 0, 2) }); } else Input(new[] { K(0, ch, 4), K(0, ch, 6) });
+      if (ch == '\n' || ch == '\t') { ushort vk = (ushort)(ch == '\n' ? 13 : 9); Input(new[] { K(vk, 0, 0), K(vk, 0, 2) }); if (i + 1 == text.Length) return; Thread.Sleep(ch == '\t' ? 60 : 15); Check(h); if (Secret()) throw new Refused("the next field is for a password, so nothing more was typed: the user fills it in"); } else Input(new[] { K(0, ch, 4), K(0, ch, 6) });
     }
   }
   static readonly Dictionary<string, ushort> KEYS = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase) { { "Enter", 13 }, { "Tab", 9 }, { "Escape", 27 }, { "Esc", 27 }, { "Backspace", 8 }, { "Delete", 46 }, { "Space", 32 }, { "Up", 38 }, { "Down", 40 }, { "Left", 37 }, { "Right", 39 }, { "Home", 36 }, { "End", 35 }, { "PageUp", 33 }, { "PageDown", 34 }, { "Insert", 45 }, { "Ctrl", 17 }, { "Shift", 16 }, { "Alt", 18 } };
@@ -561,10 +618,12 @@ public static partial class JarvisDesktop {
         return Win.CallNextHookEx(mouseHook, code, w, l);
       };
       onKey = delegate (int code, IntPtr w, IntPtr l) {
-        if (code >= 0) { var x = (Win.KBHOOK)Marshal.PtrToStructure(l, typeof(Win.KBHOOK)); if ((x.flags & 0x12) == 0) { lastUser = Environment.TickCount; if (x.vk == 27 && show.Shown) { if (w.ToInt32() == 0x100 && !Stopped) { stoppedTurn = turn; Send(new Dictionary<string, object> { { "event", "stopped" }, { "turn", turn } }); IntPtr h = lookedAt; ui.BeginInvoke((Action)delegate { if (Win.IsWindow(h)) show.Begin(h, Box(h), "", "Stopped", Mood.Stopped); }); } return new IntPtr(1); } } } // also while a question is open: it is a no, and the program under it does not get the key
+        if (code >= 0) { var x = (Win.KBHOOK)Marshal.PtrToStructure(l, typeof(Win.KBHOOK)); if ((x.flags & 0x12) == 0) { lastUser = Environment.TickCount; if (x.vk == 27 && show.Shown) { if (w.ToInt32() == 0x100 && !Stopped) { stoppedTurn = turn; Send(new Dictionary<string, object> { { "event", "stopped" }, { "turn", turn } }); IntPtr h = lookedAt; ui.BeginInvoke((Action)delegate { if (Win.IsWindow(h)) show.Begin(h, Box(h), "", "Stopped", Mood.Stopped); else show.Hide(); }); } return new IntPtr(1); } } } // also while a question is open: it is a no, and the program under it does not get the key
         return Win.CallNextHookEx(keyHook, code, w, l);
       };
       Win.GetCursorPos(out lastMouse); IntPtr mod = Win.GetModuleHandle(null); mouseHook = Win.SetWindowsHookEx(14, onMouse, mod, 0); keyHook = Win.SetWindowsHookEx(13, onKey, mod, 0);
+      if (keyHook == IntPtr.Zero || mouseHook == IntPtr.Zero) { Unwatch(); throw new Refused("Windows does not let JARVIS listen for Esc now, so he does nothing on the screen"); }
+      var last = new Win.LASTINPUT { size = 8 }; if (Win.GetLastInputInfo(ref last)) lastUser = unchecked((int)last.time); // the person may be typing already
     });
   }
   static void Unwatch() { if (keyHook != IntPtr.Zero) Win.UnhookWindowsHookEx(keyHook); if (mouseHook != IntPtr.Zero) Win.UnhookWindowsHookEx(mouseHook); keyHook = mouseHook = IntPtr.Zero; }
