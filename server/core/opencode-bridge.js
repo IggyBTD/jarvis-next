@@ -15,7 +15,7 @@ export { modeAnswer }; // lives in policy.js; re-exported for callers that read 
 
 // trusted(machine) -> folders the person has allowed the coding agent to use besides its workspace (the chosen project folder, policy.json trustedFolders)
 // protect(machine) -> JARVIS's own folder and data folder there: T3 in every mode, trusted or not (the agent's /info adds its own)
-export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, policy = createPolicy(policyCfg), machines, modes, trusted = () => [], protect = () => [], alert = () => {}, log = () => {}, reconnectDelayMs = 500 }) {
+export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, policy = createPolicy(policyCfg), machines, modes, trusted = () => [], protect = () => [], alert = () => {}, screen = () => {}, log = () => {}, reconnectDelayMs = 500 }) {
   const state = new Map();     // machine -> { routes, inflight: Map<permissionId, AbortController>, seen: Set }
   const stop = new AbortController();
   const get = (m) => { if (!state.has(m)) state.set(m, { routes: null, inflight: new Map(), seen: new Set(), replied: new Set() }); return state.get(m); };
@@ -210,6 +210,7 @@ export function createOpencodeBridge({ router, gate, audit, tasks, policyCfg, po
   }
 
   function onEvent(machine, ev) {
+    if (ev.sidecar === 'desktop') { screen(machine, ev); return; } // one event stream per machine, shared (screen-point.js)
     if (ev.sidecar === 'claude') { tasks?.onClaudeEvent?.(machine, ev); return; }
     if (ev.sidecar !== 'opencode') return;
     if (ev.type === 'permission.asked' || ev.type === 'permission.updated') { handle(machine, ev.properties).catch((e) => log(`permission failed: ${e.message}`)); return; }

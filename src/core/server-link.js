@@ -202,6 +202,7 @@ function handle(m) {
       if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: (id) => emit({ type: 'chat.saved', id, late: true }), lost: (message, known) => emit({ type: 'chat.unsent', message, known, reason: 'Your message did not reach the server.' }) }); }
       return;
     case 'chat.saved': outbox.take(m.id); emit(m); return;
+    case 'screen.pointed': emit(m); return; // point-at.js
     case 'mode': state.permissionMode = m.mode; emit({ type: 'mode' }); return;
     case 'backend': state.codeBackend = m.backend; emit({ type: 'backend' }); return;
     case 'target.changed': state.target = m.to; ingestActive(); emit({ type: 'target', from: m.from, to: m.to }); return;

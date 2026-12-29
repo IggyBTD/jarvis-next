@@ -48,7 +48,7 @@ function renderRow() {
     const chip = fileCard(previewOf(f), 'button');
     chip.type = 'button';
     chip.classList.add('attach-chip');
-    chip.title = `${f.name}. ${f.kind === 'image' ? 'Image' : `${f.content.length.toLocaleString()} characters of text`}. Click to remove`;
+    chip.title = `${f.name}. ${f.kind === 'image' ? 'Image' : f.kind === 'screen' ? 'Read from the screen' : `${f.content.length.toLocaleString()} characters of text`}. Click to remove`;
     chip.setAttribute('aria-label', `Remove ${f.name}`);
     chip.addEventListener('click', () => removeAttachment(i));
     return chip;

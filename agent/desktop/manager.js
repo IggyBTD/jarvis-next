@@ -3,6 +3,7 @@
 // that number, once, within two minutes, lets the very same step run.
 import { createHelper } from '../sidecars/desktop-helper.js';
 import { judge, never } from './rules.js';
+import { createPointing } from './pointing.js';
 import { askWords } from '../../shared/steps.js';
 
 const KEEP = 30 * 60_000, FRESH = 120_000; // a program stays allowed for half an hour after its last use in that chat
@@ -23,7 +24,7 @@ export function outline(items, { find = '', max = 120 } = {}) {
   return lines.join('\n') || (words.length ? `nothing here has ${q(find)}` : 'this program shows no list of its buttons and texts: look again with picture');
 }
 
-export function createDesktop({ dataDir, runProgram, helper = createHelper({ dataDir, runProgram }), now = Date.now }) {
+export function createDesktop({ dataDir, runProgram, helper = createHelper({ dataDir, runProgram }), now = Date.now, hotkey, emit, waits }) {
   const chats = new Map(); // chat -> { allowed: Map(app -> until), window, app, title, items, seen }
   const pending = new Map(); // id -> what waits for a yes
   let n = 0, queue = Promise.resolve(), stopped = null;
@@ -115,6 +116,7 @@ export function createDesktop({ dataDir, runProgram, helper = createHelper({ dat
     const said = () => (stopped !== null && stopped === turnOf(chat, turn) ? { stopped: true } : pending.get(id)?.chat === chat && pending.get(id).answer ? { answer: pending.get(id).answer } : null);
     return new Promise((resolve) => { const done = (r) => { clearTimeout(timer); listening.delete(look); resolve(r); }, look = () => { const r = said(); if (r) done(r); }, timer = setTimeout(() => done({}), ms); timer.unref?.(); listening.add(look); look(); });
   }
-  return { run: (b) => (b.do === 'answer' ? answer(b) : enqueue({ ...b, ...(b.turn === undefined ? {} : { turn: turnOf(b.chat, b.turn) }) })), stop: () => helper.stop() };
+  const pointing = createPointing({ helper, hotkey, emit, waits, name: (a) => (a ? nice(a) : ''), now }); // "Ask about this": the person's own, beside the queue
+  return { run: (b) => (b.do === 'point' ? pointing.command(b) : b.do === 'answer' ? answer(b) : enqueue({ ...b, ...(b.turn === undefined ? {} : { turn: turnOf(b.chat, b.turn) }) })), startPointing: (o) => pointing.start(o), stop: () => { pointing.stop(); helper.stop(); } };
   function enqueue(body) { return (queue = queue.catch(() => {}).then(() => run(body))); }
 }

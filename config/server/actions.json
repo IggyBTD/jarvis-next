@@ -3285,7 +3285,8 @@
               "no",
               "card",
               "answer",
-              "end"
+              "end",
+              "point"
             ]
           }
         },

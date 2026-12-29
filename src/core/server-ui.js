@@ -6,6 +6,7 @@ import { askWords } from '../../shared/steps.js';
 
 import { isPrivate } from './private-chat.js';
 import { onServerPc, setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
+import './point-at.js'; // "Ask about this": what was pointed at on the PC's screen, into the message box
 import { reportService } from './service-status.js';
 import { renderMarkdown } from './markdown.js';
 import { openWidget } from './whiteboard.js';

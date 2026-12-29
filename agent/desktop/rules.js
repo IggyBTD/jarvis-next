@@ -5,12 +5,14 @@
 //   run:    everything else, once the person has allowed the program for this chat.
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
+// programs that hold passwords or money: not even looked into when the person points at them (pointing.js)
+const HOLDS = [/^(1password|bitwarden|keepass\w*|lastpass|dashlane|proton ?pass|enpass|nordpass|authy\S*|winauth|exodus|ledger\S*|trezor\S*|electrum|atomic\S*|metamask|bitcoin-qt|metatrader\w*|terminal64|tws|ibkr\S*|tradingview|thinkorswim|binance)$/, 'a program that holds passwords or money'];
 const NEVER = [
   [/^(cmd|powershell|powershell_ise|pwsh|windowsterminal|wt|conhost|openconsole|mintty|bash|wsl\w*|ubuntu\w*|alacritty|wezterm\S*|hyper|tabby|putty|kitty|python\w*|node)$/, 'a terminal: a line typed there is a command'],
   [/^(code|code - insiders|cursor|windsurf|zed|idea64|pycharm64|webstorm64|rider64|devenv|sublime_text|claude|opencode\w*|lm studio)$/, 'a program that runs code: coding work goes through the coding agent, which the user starts'],
   [/^(regedit|mmc|taskmgr|msconfig|gpedit|secpol|sechealthui|securityhealth\w*|systemsettings|control|perfmon|resmon|eventvwr|dism\w*|msiexec|consent|credentialuibroker|logonui|lockapp|useraccountcontrolsettings|setup|installer|.*(setup|install|installer|uninst\w*))$/, 'a part of Windows that changes the system or its security'],
   [/^(startmenuexperiencehost|searchhost|searchapp|shellexperiencehost|textinputhost|powertoys\S*|flow\.launcher|everything|autohotkey\w*)$/, 'a launcher that can start anything: open_app starts programs'],
-  [/^(1password|bitwarden|keepass\w*|lastpass|dashlane|proton ?pass|enpass|nordpass|authy\S*|winauth|exodus|ledger\S*|trezor\S*|electrum|atomic\S*|metamask|bitcoin-qt|metatrader\w*|terminal64|tws|ibkr\S*|tradingview|thinkorswim|binance)$/, 'a program that holds passwords or money'],
+  HOLDS,
   [/^(mstsc|anydesk|teamviewer\w*|rustdesk|parsec\w*|vmware\w*|virtualbox\w*|vmconnect|quickassist)$/, 'a window on another computer'],
   [/^(msedge|chrome|firefox|brave|opera|opera_gx|vivaldi|arc|chromium|librewolf|waterfox|tor|zen|iexplore|msedgewebview2)$/, 'a browser: use the browser tools, or ask the user to lend you the tab'],
 ];
@@ -22,6 +24,12 @@ export function never({ app, title }) {
   if (!a) return 'a program Windows gives no name for';
   if (/^jarvis/.test(a) || /\bjarvis\b/i.test(title ?? '')) return 'JARVIS himself';
   return NEVER.find(([re]) => re.test(a))?.[1] ?? null;
+}
+
+/** Whether what the person points at may not be read at all. A program that cannot be told apart is treated the same. */
+export function secret({ app }) {
+  const a = plain(app).replace(/\.exe$/, '');
+  return !a || a === 'applicationframehost' || HOLDS[0].test(a);
 }
 
 // Words on a button that reach other people, cost money or cannot be taken back. Save, Cancel, Add and the like are not here: they stay on this computer.

@@ -333,6 +333,8 @@ public static partial class JarvisDesktop {
     if (what == "windows") return Windows();
     if (what == "end") { show.Hide(); items.Clear(); return true; }
     if (what == "say") { show.Say(S(c, "say") ?? "Thinking"); return true; }
+    if (what == "hotkey" || what == "point" || what == "take") return Pointing(what, c); // "Ask about this", PointAt.cs
+    if (pointing) throw new Refused("the user is pointing at something on the screen: wait a moment and try again");
     if (t >= 0 && t == stoppedTurn) throw new Refused(STOPPED);
     var h = new IntPtr(Convert.ToInt64(c["window"])); if (!Win.IsWindow(h)) throw new Refused("that window is closed");
     if (what == "look") return Look(h, S(c, "app"), S(c, "say"), B(c, "picture"));
@@ -423,15 +425,16 @@ public static partial class JarvisDesktop {
   static string Clean(string s, int max = 160) { if (string.IsNullOrEmpty(s)) return ""; var b = new StringBuilder(); foreach (char ch in s) { if (char.IsWhiteSpace(ch)) { if (b.Length > 0 && b[b.Length - 1] != ' ') b.Append(' '); } else if (!char.IsControl(ch) && !(ch >= '\uE000' && ch <= '\uF8FF')) b.Append(ch); if (b.Length >= max) { b.Append("..."); break; } } return b.ToString().Trim(); }
 
   // A picture of that window alone, never of what lies beside or over it, with the numbers of the list on it
-  static string Picture(IntPtr h, Rectangle w, int only) {
+  static string Picture(IntPtr h, Rectangle w, int only, Dictionary<int, Item> from = null) {
+    if (from == null) from = items;
     Win.RECT full; Win.GetWindowRect(h, out full); int fw = Math.Max(1, full.R - full.L), fh = Math.Max(1, full.B - full.T);
     using (var b = new Bitmap(fw, fh, PixelFormat.Format24bppRgb)) {
       using (var g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); try { if (!Win.PrintWindow(h, dc, 2)) throw new Refused("that window cannot be pictured"); } finally { g.ReleaseHdc(dc); } }
-      Item one; if (only > 0 && items.TryGetValue(only, out one)) w = Art.Near(one.Box, w);
+      Item one; if (only > 0 && from.TryGetValue(only, out one)) w = Art.Near(one.Box, w);
       double s = Math.Min(1, 1280.0 / Math.Max(w.Width, w.Height)); int ow = Math.Max(1, (int)(w.Width * s)), oh = Math.Max(1, (int)(w.Height * s));
       using (var o = new Bitmap(ow, oh, PixelFormat.Format24bppRgb)) {
         using (var g = Graphics.FromImage(o)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(b, new Rectangle(0, 0, ow, oh), new Rectangle(w.X - full.L, w.Y - full.T, w.Width, w.Height), GraphicsUnit.Pixel); }
-        var marks = new List<KeyValuePair<int, Rectangle>>(); foreach (var i in items) { var r = i.Value.Box; if (i.Value.Password) using (var g = Graphics.FromImage(o)) g.FillRectangle(Brushes.Black, (float)((r.X - w.X) * s), (float)((r.Y - w.Y) * s), (float)(r.Width * s), (float)(r.Height * s)); if (only == 0 || i.Key == only) marks.Add(new KeyValuePair<int, Rectangle>(i.Key, new Rectangle((int)((r.X - w.X) * s), (int)((r.Y - w.Y) * s), (int)(r.Width * s), (int)(r.Height * s)))); }
+        var marks = new List<KeyValuePair<int, Rectangle>>(); foreach (var i in from) { var r = i.Value.Box; if (i.Value.Password) using (var g = Graphics.FromImage(o)) g.FillRectangle(Brushes.Black, (float)((r.X - w.X) * s), (float)((r.Y - w.Y) * s), (float)(r.Width * s), (float)(r.Height * s)); if (only == 0 || i.Key == only) marks.Add(new KeyValuePair<int, Rectangle>(i.Key, new Rectangle((int)((r.X - w.X) * s), (int)((r.Y - w.Y) * s), (int)(r.Width * s), (int)(r.Height * s)))); }
         if (only == 0) Art.Marks(o, marks); else foreach (var m in marks) using (var g = Graphics.FromImage(o)) using (var t = Art.Target(m.Value.Width + 8, m.Value.Height + 8, 1, Mood.Asking)) g.DrawImageUnscaled(t, m.Value.X - 4, m.Value.Y - 4); // for the person: the same mark as on the screen, no numbers
         using (var m = new MemoryStream()) { var q = new EncoderParameters(1); q.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 78L); ImageCodecInfo jpg = null; foreach (var x in ImageCodecInfo.GetImageEncoders()) if (x.MimeType == "image/jpeg") jpg = x; o.Save(m, jpg, q); return Convert.ToBase64String(m.ToArray()); }
       }

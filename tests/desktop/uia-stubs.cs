@@ -9,6 +9,7 @@ namespace System.Windows.Automation {
   [Flags] public enum TreeScope { Element = 1, Children = 2, Descendants = 4, Subtree = 7 }
   public enum ToggleState { Off, On, Indeterminate } public enum ExpandCollapseState { Collapsed, Expanded, PartiallyExpanded, LeafNode } public enum ScrollAmount { LargeDecrement, SmallDecrement, NoAmount, LargeIncrement, SmallIncrement }
   public abstract class Condition { public static readonly Condition TrueCondition; }
+  public sealed class PropertyCondition : Condition { public PropertyCondition(AutomationProperty p, object value) { } }
   public static class Automation { public static readonly Condition ControlViewCondition; }
   public sealed class CacheRequest { public TreeScope TreeScope { get; set; } public Condition TreeFilter { get; set; } public void Add(AutomationProperty p) { } public IDisposable Activate() { return null; } }
   public class AutomationElementCollection : ICollection { public int Count { get { return 0; } } public AutomationElement this[int i] { get { return null; } } public void CopyTo(Array a, int i) { } public object SyncRoot { get { return null; } } public bool IsSynchronized { get { return false; } } public IEnumerator GetEnumerator() { return null; } }

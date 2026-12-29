@@ -5,7 +5,7 @@
 import { WebSocketServer } from 'ws';
 import { parseClientMessage, BROADCAST, MAX_FRAME } from './protocol.js';
 import { BusyError } from '../core/orchestrator.js';
-import { callerIp } from '../../shared/net.js';
+import { callerIp, isLoopback } from '../../shared/net.js';
 
 const DEFAULT_CONV = 'main';
 const MAX_BUFFER = 8 * 1024 * 1024;
@@ -32,6 +32,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   };
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false, handleProtocols: (protocols) => (protocols.has('jarvis.v1') ? 'jarvis.v1' : false) });
   const clients = new Set();
+  let uses = 0;
   const origins = cfg.machines.server.origins ?? [];
   const machines = cfg.machines.machines;
 
@@ -181,6 +182,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
         if (!parsed.ok) return reject(c, parsed.msg, parsed.error);
         const m = parsed.msg;
         if (!c.hello && m.type !== 'hello' && m.type !== 'ping') return send(c, { type: 'error', id: m.id, reason: 'send hello first' });
+        if (m.type !== 'ping') c.used = ++uses;
         const allowed = permission(c, m);
         if (!allowed.ok) return reject(c, m, allowed.reason || 'this device may not do that', m.id);
         try { await handlers[m.type](c, m); } catch (e) { log(`ws handler ${m.type}: ${e.stack ?? e}`); send(c, { type: 'error', id: m.id, reason: 'internal error' }); }
@@ -196,8 +198,14 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   const healthPush = setInterval(async () => { if (clients.size) broadcast({ type: 'health', ...(await health().catch(() => ({}))) }); }, 5000);
   healthPush.unref?.();
 
+  // The app window on this very computer that was used last. Decided from the socket (callerIp), never from what a client says of itself; a
+  // connection through a proxy is not one. For what was read from this screen (screen-point.js).
+  const here = () => [...clients].filter((c) => c.hello && c.ws.readyState === 1 && isLoopback(c.ip) && may(c, 'chat').ok).sort((a, b) => (b.used ?? 0) - (a.used ?? 0))[0];
+
   return {
     clientCount: () => clients.size,
+    hasLocal: () => !!here(),
+    toLocal: (obj) => { const c = here(); if (c) send(c, obj); return !!c; },
     buildState, broadcast, sweep,
     close() { clearInterval(beat); clearInterval(healthPush); for (const c of clients) c.ws.close(1001, 'server stopping'); wss.close(); },
   };

@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic, readJson, newId, wrapUntrusted } from '../../shared/util.js';
-import { stateOf, cleanState } from './taint.js';
+import { stateOf, cleanState, markTainted } from './taint.js';
+import { FROM_SCREEN } from './screen-point.js';
 import { summarizeSaved, resultState } from '../../shared/steps.js';
 
 // ponytail: a flat 4096 tokens per image, the most llama.cpp gives a Qwen-VL image. Work it out from the pixel size if older messages get dropped too early.
@@ -122,6 +123,8 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
       if (project && PROJECT_ID.test(project) && !c.messages.some((m) => m.role === 'user')) c.project = project;
       if (hidden && !c.messages.some((m) => m.role === 'user')) c.private = true;
       if (code) c.mode = 'code'; // marks the chat as a coding session
+      // what was read from the screen ("Ask about this") is someone else's text, unlike what is typed: the chat is tainted before it is read
+      if (FROM_SCREEN.test(text)) c.taint = markTainted(stateOf(c), 'pointed at on the screen', now().toISOString());
       c.messages.push({ ts: now().toISOString(), role: 'user', content: text, ...msg });
       try { save(c); } catch (e) { c.messages.pop(); if (first) c.title = ''; throw e; }
       return first;
