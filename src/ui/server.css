@@ -34,6 +34,15 @@
 .gate-sub { margin: var(--s-3) 0 var(--s-1); color: var(--text-3); font: 600 var(--fs-2)/var(--lh-xs) var(--sans); }
 .gate-pre { max-height: 160px; overflow: auto; padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .gate-shot { display: block; max-width: 100%; max-height: 240px; margin-top: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-sm); }
+/* a step in a program on the screen (askWords in shared/steps.js): the picture leads, the facts are lines of text as in the corners of Jarvis Mode */
+.gate-facts { display: none; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-4); margin: 0; font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
+.gate-facts dt { color: var(--text-3); }
+.gate-facts dd { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+#gate-dialog.plain .gate-facts { display: grid; }
+#gate-dialog.plain :is(.gate-meta, .gate-sub, #gate-args) { display: none; }
+#gate-dialog.plain .gate-body { display: flex; flex-direction: column; }
+#gate-dialog.plain .gate-shot { order: -1; flex: none; align-self: center; max-width: 100%; max-height: min(320px, 40dvh); margin: 0 0 var(--s-4); }
+#gate-dialog.plain .gate-head h2 { overflow-wrap: anywhere; }
 .gate-pin { display: grid; gap: var(--s-1); margin-bottom: var(--s-4); color: var(--text-2); font-size: var(--fs-3); }
 .gate-pin .set-input { width: min(320px, 100%); }
 /* equal columns, sized by the longer label: neither answer looks like the default by size */
@@ -63,6 +72,10 @@
 
 /* No server: one line directly above the message card. The empty element stays in the page, so a screen reader hears what is put in it. */
 #link-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font-size: var(--fs-3); line-height: var(--lh-sm); }
+/* a question that stands on the screen beside JARVIS's pointer: here only a line at the top edge, as the notch of Jarvis Mode */
+#gate-line { position: fixed; z-index: 60; top: 44px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: var(--s-3); max-width: min(560px, calc(100vw - var(--s-5) * 2)); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); color: var(--text); font-size: var(--fs-3); animation: gate-fade var(--dur) var(--ease-out); }
+#gate-line:empty { display: none; }
+#gate-line .av-btn { flex: none; }
 #link-banner:empty { position: absolute; padding: 0; border: 0; }
 #link-banner:not(:empty) { animation: gate-fade var(--dur) var(--ease-out); }
 #link-banner .srv-state { flex: 1; min-width: 0; }
@@ -73,7 +86,7 @@
 .set-input:focus-visible { border-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  #gate-dialog[open], #gate-dialog::backdrop, #link-banner:not(:empty) { animation: none; }
+  #gate-dialog[open], #gate-dialog::backdrop, #link-banner:not(:empty), #gate-line { animation: none; }
   .target-switch button { transition: none; }
 }
 

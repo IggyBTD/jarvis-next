@@ -260,3 +260,12 @@ export function summarizeKinds(rows) {
   const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '';
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}${failed ? `, ${failed} failed` : ''}`;
 }
+
+// How the approval of a step in a program reads, on the desktop and the phone alike: a question that names the program and the step, buttons that
+// say what they do, and every argument in words. null: the plain form for everything else.
+export function askWords({ action, args = {} }) {
+  const facts = (list) => list.filter(([, v]) => v !== undefined && v !== '');
+  if (action === 'computer_use') return { title: `Let JARVIS use ${args.app}?`, yes: 'Allow in this chat', no: "Don't allow", facts: facts([['Window', args.window]]) };
+  if (action === 'computer_step') return { title: `Let JARVIS ${args.step}?`, yes: 'Allow once', no: "Don't allow", facts: facts([['Program', args.app], ['Window', args.window], ['Text', args.text]]) };
+  return null;
+}

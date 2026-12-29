@@ -2,7 +2,7 @@
 import { openSheet } from './sheets.js';
 import { state, onLink, listChats, deleteChat, setMode, setTarget, getEffort, setEffort, getThinking, setThinking, forget, replyGate, getConvId, isOnline, listModels, chooseModel, getPrompt, savePersonal, chatLock } from './link.js';
 import { EFFORTS, EFFORT_LABELS, EFFORT_HINTS } from '../../shared/effort.js';
-import { describeCall } from '../../shared/steps.js';
+import { askWords, describeCall } from '../../shared/steps.js';
 import { prettyModelName } from '../core/model-name.js';
 import { DEFAULT_SHOWN, sameKey, shownOrder } from '../../shared/shown-models.js';
 import { icon, hydrateIcons } from '../icons/index.js';
@@ -229,19 +229,20 @@ const asText = (v) => { if (typeof v === 'string') return v; try { return JSON.s
 // Nothing about the request is hidden: all of it is in the box, hidden characters are shown as codes, and Approve stays off until the end of the
 // box has been on screen. Only the supporting notes (the server's summary, what a dry run would do, a page screenshot) sit behind "More details".
 export function openApproval(request, { index = 1, total = 1, onClose = null } = {}) {
-  const { doing } = describeCall(request.action, request.args);
+  const words = askWords(request), doing = words?.title ?? describeCall(request.action, request.args).doing;
   const content = el('div', 'm-approval');
   const meta = [label(request.target), total > 1 ? `${index} of ${total}` : '', request.tier === 'T3' ? 'needs your PIN' : '', SOURCE[request.source] ? `from ${SOURCE[request.source]}` : ''].filter(Boolean).join(' · ');
   content.append(el('p', 'm-appr-meta', meta), el('h3', 'm-appr-action', doing));
   const args = request.args && typeof request.args === 'object' ? request.args : {};
   const rows = Object.entries(args);
   const lines = [];
-  if (typeof args.command === 'string') lines.push(['$', args.command]);
+  if (words) lines.push(...words.facts); // a step in a program on the PC's screen, in plain words
+  else if (typeof args.command === 'string') lines.push(['$', args.command]);
   else lines.push([null, request.action]);
-  for (const [k, v] of rows) if (!(k === 'command' && typeof v === 'string')) lines.push([k, asText(v)]);
+  if (!words) for (const [k, v] of rows) if (!(k === 'command' && typeof v === 'string')) lines.push([k, asText(v)]);
   const total_chars = lines.reduce((n, [, v]) => n + String(v).length, 0);
   const tooLong = total_chars > MAX_SHOWN;
-  const box = el('div', 'm-appr-box');
+  const box = el('div', words ? 'm-appr-box words' : 'm-appr-box');
   if (tooLong) box.append(el('p', 'm-appr-line', 'This request is too long to check on the phone. Answer it on the desktop.'));
   else for (const [k, v] of lines) {
     const row = el('p', 'm-appr-line');
@@ -251,12 +252,15 @@ export function openApproval(request, { index = 1, total = 1, onClose = null } =
   }
   const end = el('span', 'm-appr-end', '');
   box.append(end);
+  const shown = words && typeof request.screenshot === 'string' && request.screenshot.startsWith('data:image/'); // there the picture is the point, so it is not folded away
+  if (shown) content.append(Object.assign(el('img', 'm-appr-shot'), { src: request.screenshot, alt: 'The window, with the thing he wants to use marked' }));
+  if (words && request.summary) content.append(el('p', 'm-appr-note', revealHidden(request.summary)));
   content.append(box);
   if (hasHidden(JSON.stringify(args))) content.append(el('p', 'm-appr-warn', 'It contains hidden characters, shown as [U+....].'));
   const extras = [];
-  if (request.summary) extras.push(el('p', 'm-appr-note', revealHidden(request.summary)));
+  if (request.summary && !words) extras.push(el('p', 'm-appr-note', revealHidden(request.summary)));
   if (request.dryRun) extras.push(el('p', 'm-appr-key', 'What it would do'), el('pre', 'm-appr-request', revealHidden(previewLines(request.dryRun))));
-  if (typeof request.screenshot === 'string' && request.screenshot.startsWith('data:image/')) extras.push(Object.assign(el('img', 'm-appr-shot'), { src: request.screenshot, alt: 'Screenshot of the page' }));
+  if (!shown && typeof request.screenshot === 'string' && request.screenshot.startsWith('data:image/')) extras.push(Object.assign(el('img', 'm-appr-shot'), { src: request.screenshot, alt: 'Screenshot of the page' }));
   if (extras.length) {
     const more = el('details', 'm-appr-details');
     more.open = !!request.dryRun; // it says which mail, event or file an id stands for
@@ -270,8 +274,8 @@ export function openApproval(request, { index = 1, total = 1, onClose = null } =
   const pin = request.tier === 'T3' ? Object.assign(el('input', 'm-pin'), { type: 'password', inputMode: 'numeric', autocomplete: 'off', placeholder: 'PIN' }) : null;
   if (pin) { pin.setAttribute('aria-label', 'PIN for this approval'); content.append(pin); }
   const buttons = el('div', 'm-appr-buttons');
-  const yes = el('button', 'm-primary', 'Approve');
-  const no = el('button', 'm-secondary', 'Deny');
+  const yes = el('button', 'm-primary', words?.yes ?? 'Approve');
+  const no = el('button', 'm-secondary', words?.no ?? 'Deny');
   yes.type = no.type = 'button';
   buttons.append(no, yes);
   yes.disabled = true;

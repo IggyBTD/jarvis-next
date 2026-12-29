@@ -22,7 +22,7 @@ export function createGate({ audit, bus, clientCount, dataDir, timeoutMs = 120_0
     tier: request.tier, decision, outcome, reason, taskId: request.taskId, id: request.id,
   }).catch(() => {});
 
-  const view = (r) => ({ id: r.id, action: r.action, args: r.args, tier: r.tier, target: r.target, source: r.source, taskId: r.taskId ?? null, summary: r.summary ?? '', expiresAt: r.expiresAt, screenshot: r.screenshot ?? null, queued: !!r.queued, dryRun: r.dryRun ?? null });
+  const view = (r) => ({ id: r.id, action: r.action, args: r.args, tier: r.tier, target: r.target, source: r.source, taskId: r.taskId ?? null, summary: r.summary ?? '', expiresAt: r.expiresAt, screenshot: r.screenshot ?? null, queued: !!r.queued, onScreen: !!r.onScreen, dryRun: r.dryRun ?? null });
 
   function finish(id, decision, by, reason) {
     const w = waiting.get(id);
@@ -36,7 +36,9 @@ export function createGate({ audit, bus, clientCount, dataDir, timeoutMs = 120_0
   }
 
   return {
-    // request: { action, args, tier, target, source, taskId?, summary?, why?, screenshot?, dryRun?, queueable? }
+    // request: { action, args, tier, target, source, taskId?, summary?, why?, screenshot?, dryRun?, queueable?, onScreen?, here? }
+    // here: a promise of 'approve' or 'deny' from the person at the computer it is about (the card beside JARVIS's pointer, computer-tools.js). Only code
+    // of the server can pass it. It is one more place to answer: the time limit, the log and "the first answer wins" hold for it too.
     requestApproval(input) {
       const request = { ...input, id: input.id ?? newId('g-'), expiresAt: now() + (input.timeoutMs ?? timeoutMs) };
       const unattended = request.source === 'scheduled' || clientCount() === 0;
@@ -55,6 +57,7 @@ export function createGate({ audit, bus, clientCount, dataDir, timeoutMs = 120_0
         const timer = setTimeout(() => finish(request.id, 'deny', null, 'approval timed out'), request.expiresAt - now());
         timer.unref?.();
         waiting.set(request.id, { request, resolve, timer });
+        input.here?.then((d) => finish(request.id, d === 'approve' ? 'approve' : 'deny', 'screen', `answered on the screen of ${request.target}`), () => {});
         // a caller that no longer wants the answer (a task was aborted, OpenCode restarted) withdraws the request: that is a denial
         if (input.signal) {
           if (input.signal.aborted) { finish(request.id, 'deny', null, 'cancelled'); return; }

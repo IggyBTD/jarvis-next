@@ -53,20 +53,20 @@ export function judge({ app, kind, text = '', item = null, words = true }) {
     if (!keyOk(text)) return { no: `the key ${text} is not one JARVIS presses` };
     const k = text.toLowerCase().replace(/\s/g, ''), last = k.split('+').at(-1);
     if (last === 'enter' && chat) return { ask: 'Enter sends what is written there' };
-    if (last === 'enter' && explorer) return { ask: 'Enter in Explorer can start a program' };
-    if (last === 'delete' && (explorer || /shift/.test(k))) return { ask: 'this deletes' };
-    if (last === 'enter' && item && isDeed(item)) return { ask: `this presses "${item.name}"` };
+    if (last === 'enter' && explorer) return { ask: 'Enter there can start a program' };
+    if (last === 'delete' && (explorer || /shift/.test(k))) return { ask: 'it deletes' };
+    if (last === 'enter' && item && isDeed(item)) return { ask: `it presses "${item.name}"` };
     return null;
   }
   if (kind === 'type') {
-    if (explorer) return { ask: 'text in Explorer can rename a file or start a program' };
-    if (!words) return { ask: 'the chat has read outside content, and this puts text into a program' };
+    if (explorer) return { ask: 'text there can rename a file or start a program' };
+    if (!words) return { ask: 'this chat has read a mail, a file or a page, and its words could end up in this program' };
     if (/\n/.test(text) && chat) return { ask: 'a new line sends what is written there' };
     return null;
   }
   if (kind === 'scroll') return null;
-  if (item && isDeed(item)) return { ask: `this presses "${item.name}"` };
-  if (kind === 'double' && explorer) return { ask: 'a double click in Explorer can start a program' };
+  if (item && isDeed(item)) return { ask: 'it may reach other people, cost money or not be undone' };
+  if (kind === 'double' && explorer) return { ask: 'a double click there can start a program' };
   if (!item && chat) return { ask: 'it cannot be told what lies at that place' };
   return null;
 }

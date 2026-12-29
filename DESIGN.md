@@ -517,3 +517,7 @@ The cards of the System and Server tabs are specimen-white 12 px cards with 12 p
 - **Don't** load web fonts; Segoe UI Variable and Cascadia Code are system faces.
 - **Don't** give resting cards, tiles or tool steps a shadow.
 - **Don't** describe the classic interface (classic.html, mobile-classic.html, src/styles/tokens.css) as this system; it is a separate layout.
+
+### On the screen of the PC
+
+While JARVIS uses a program (`agent/desktop/JarvisDesktop.cs`, class `Art`), the parts of Jarvis Mode stand on the desktop itself: its notch at the edge of the screen, one line of 13 px text (program in `text`, step in `text-2`, hint in `text-3`), a 2 px teal line around the window with 1 px of carbon inside it. Always the dark values, since it lies over windows of any colour. A disc is working, a dashed ring is asking, a grey square is stopped. Nothing glows, fills or repeats; the notch comes out of the edge once (200 ms), the pointer moves in 180 to 420 ms, a click is one ring of 200 ms. `tests/desktop/preview.cs` draws all states without Windows. The question is a card of 304 px (12 px corners, 1 px `border`, 32 px buttons, `accent` for the yes) 12 px from the thing it is about, over neither that thing nor the notch.

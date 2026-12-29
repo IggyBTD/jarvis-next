@@ -117,8 +117,8 @@ Until step 2 is done the Mac works as before, without the protection. A Mac set 
 
 None of this has run on a real Windows yet. After restarting the server and agent (section 15):
 
-1. Ask: "use the Calculator app on my screen, type 12 times 7". The first time takes some seconds longer, the helper is being built. You should see one question, then a teal frame, a pointer and a line saying what he does. If the build fails, the answer says why: copy it.
-2. Press Esc while he works: he must stop and say so. Move your mouse while he works: he must wait.
+1. Ask: "use the Calculator app on my screen, type 12 times 7". The first time takes some seconds longer, the helper is being built. You should see one question, then a notch at the top of the screen that says what he does, a teal line around the window and a teal pointer. If the build fails, the answer says why: copy it.
+2. Press Esc while he works: he must stop and say so. Press Esc while he asks before a step: the question must close by itself. The question must stand next to his pointer, beside the button; click "Don't allow", then try again with "Allow once". Move your mouse while he works: he must wait.
 3. Ask him to use the terminal, and to press Allow in JARVIS: he must refuse both.
 4. In Discord, let him type a message to yourself: he must ask before Enter.
 5. Try once each: next song, change the audio output, night light on and off, a PDF attached to a mail, "make a Word file of this", a reminder every weekday and cancelling it, sending a file to the Mac.

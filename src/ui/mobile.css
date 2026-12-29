@@ -357,6 +357,7 @@ button.m-art-card:active { transform: scale(0.98); background: var(--surface-3);
 .m-appr-box { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); background: var(--surface-1); border-radius: var(--r-sm); max-height: calc(var(--s-8) * 2); overflow: auto; color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--mono); }
 .m-appr-line { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .m-appr-key { margin-right: var(--s-2); color: var(--text-3); font: 400 var(--fs-3)/var(--lh-sm) var(--mono); }
+.m-appr-box.words, .m-appr-box.words .m-appr-key { font: 400 var(--fs-4)/var(--lh-sm) var(--sans); }
 .m-appr-prompt { margin-right: var(--s-2); color: var(--accent); }
 .m-appr-warn { margin-top: var(--s-2); color: var(--warm); font: 500 var(--fs-3)/var(--lh-sm) var(--sans); }
 .m-appr-buttons { grid-template-columns: 1fr 1fr; }

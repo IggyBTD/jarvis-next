@@ -9,6 +9,17 @@ export function renderScreen(d) {
   return `${app}, window "${title}"${Object.keys(rest).length ? `\n${Object.entries(rest).map(([k, v]) => `${k}: ${v}`).join('\n')}` : ''}\n\n${list}`;
 }
 
+const STOPPED = 'The user pressed Esc: they want you to stop using the computer. Do not go on; say what is done and what is not.';
+// The question to the person. It is in JARVIS on every device and, next to his pointer, on the screen of that computer; the first answer counts. A click
+// there comes from the agent on that computer, which only passes on real presses of the mouse: the same person at the same desk as an approval in
+// the app on the PC. The question closes by itself on Esc (a no) or when the reply is stopped, so nothing can be allowed that is already stopped.
+async function asked(ctx, call, id, request) {
+  const gone = new AbortController(); let stopped = false, open = true, say;
+  const here = new Promise((resolve) => { say = resolve; });
+  (async () => { while (open) { const r = await call({ do: 'answer', id }); if (!open) return; if (r.stopped) { stopped = true; gone.abort(); return; } if (r.answer) { say(r.answer); return; } } })().catch(() => {}); // the agent is gone: it can still be answered in JARVIS
+  try { const r = await ctx.escalate({ ...request, here, signal: ctx.signal ? AbortSignal.any([ctx.signal, gone.signal]) : gone.signal }); return stopped ? { approved: false, stopped } : r; } finally { open = false; }
+}
+
 export function registerComputerTools(router) {
   // turn: one number for each message of the person; Esc holds until they write again
   const about = (ctx) => ({ chat: ctx.conversation?.id ?? ctx.convId ?? 'none', turn: (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').length });
@@ -17,11 +28,14 @@ export function registerComputerTools(router) {
     const call = async (b) => { const r = await ctx.caps.desktop({ ...b, ...about(ctx) }); if (!r.ok) throw new Error(r.error === 'unsupported' ? 'using programs works on the Windows PC only so far' : /unknown action/.test(r.error ?? '') ? 'the helper on that computer is older than this app: update it' : r.error ?? 'no answer from the computer'); return r.data; };
     let r = await call(body);
     if (r.needs) {
-      const { id, kind, app, window: title, what, why, text } = r.needs, tier = kind === 'app' ? 'T2' : 'T3';
+      const { id, kind, app, window: title, what, why, text, picture, onScreen } = r.needs, tier = kind === 'app' ? 'T2' : 'T3';
       if (!(tier === 'T2' && ctx.runsUnasked?.('computer_use', tier))) {
-        const answer = await ctx.escalate({ action: kind === 'app' ? 'computer_use' : 'computer_step', tier, args: kind === 'app' ? { app, window: title } : { app, window: title, step: what, reason: why, ...(text !== undefined ? { text } : {}) },
-          summary: kind === 'app' ? `JARVIS wants to see and use ${app} ("${title}") on your screen, for this chat. Esc stops him at any time.` : `In ${app}, JARVIS wants to go on with: ${what}. He asks because ${why}.` });
-        if (!answer.approved) return { error: `The user did not approve (${answer.decision}). Do not retry it or look for a way around it.` };
+        const shown = onScreen ?? (await call({ do: 'card', id }).catch(() => null))?.shown === true;
+        const answer = await asked(ctx, call, id, { onScreen: shown, action: kind === 'app' ? 'computer_use' : 'computer_step', tier, args: kind === 'app' ? { app, window: title } : { app, window: title, step: what, reason: why, ...(text !== undefined ? { text } : {}) },
+          summary: kind === 'app' ? 'In this chat he can see its windows, click and type there. He asks again before anything that sends, pays or deletes. Esc on that computer stops him.' : `He asks because ${why}.`,
+          ...(picture ? { screenshot: `data:image/jpeg;base64,${picture}` } : {}) });
+        if (answer.stopped) return { error: STOPPED };
+        if (!answer.approved) { await call({ do: 'no' }).catch(() => {}); return { error: `The user did not approve (${answer.decision}). Do not retry it or look for a way around it.` }; }
       }
       r = await call({ do: 'confirm', id });
     }

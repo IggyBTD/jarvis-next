@@ -109,6 +109,7 @@ let fresh = false; // a new connection whose first `state` has not come yet
 // The desktop app starts on this computer's own address: a saved LAN or Tailscale address that is unreachable hangs for ~20 s before it fails.
 let viaLoopback = !!window.__TAURI_INTERNALS__;
 const isLoopback = (url) => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url.trim().replace(/^ws/i, 'http')).hostname); } catch { return false; } };
+export const onServerPc = () => isLoopback(savedOrLocal()); // this window is on the PC the server runs on
 const savedOrLocal = () => {
   if (servedHere) return ownUrl();
   if (!viaLoopback) return settings.url;

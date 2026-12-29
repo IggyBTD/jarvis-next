@@ -304,10 +304,12 @@
       </div>
     </section>
   </main>
-  <dialog id="gate-dialog" aria-labelledby="gate-title" aria-describedby="gate-summary">
+  <div id="gate-line" role="status"></div>
+    <dialog id="gate-dialog" aria-labelledby="gate-title" aria-describedby="gate-summary">
     <div class="gate-head"><span id="gate-target" class="target-pill">PC</span><h2 id="gate-title">Approve this action?</h2><span id="gate-count" class="gate-count"></span></div>
     <div class="gate-body">
     <p id="gate-summary" class="gate-summary"></p>
+    <dl id="gate-facts" class="gate-facts"></dl>
     <dl class="gate-meta"><div><dt>Action</dt><dd id="gate-action" class="mono-data"></dd></div><div><dt>Risk</dt><dd id="gate-tier"></dd></div><div><dt>Asked by</dt><dd id="gate-source"></dd></div></dl>
     <div id="gate-dry-wrap" hidden><h3 class="gate-sub">What it would do</h3><pre id="gate-dry" class="gate-pre"></pre></div>
     <h3 class="gate-sub">Exact arguments</h3>

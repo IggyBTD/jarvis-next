@@ -2,9 +2,10 @@
 // the Server tab (connection, approvals waiting, agent tasks, digest, recent activity), reminders, and the settings card.
 // Everything here reads server-link.js; nothing here talks to the network or decides anything.
 import { isShown, shownOrder } from './models-shown.js';
+import { askWords } from '../../shared/steps.js';
 
 import { isPrivate } from './private-chat.js';
-import { setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
+import { onServerPc, setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
 import { reportService } from './service-status.js';
 import { renderMarkdown } from './markdown.js';
 import { openWidget } from './whiteboard.js';
@@ -186,13 +187,30 @@ let trying = null; // { id, pin, what, at }: the PIN sent with the approval the 
 const whatOf = (r) => `${r?.target}:${r?.action}`;
 const keptPin = (r) => (kept && kept.what === whatOf(r) && Date.now() - kept.at < KEEP_MS ? kept.pin : '');
 
+// A question about a program on this PC stands on the screen, beside JARVIS's pointer (agent/desktop). Here it is then one line, and the dialog
+// only on request. On every other device it is the dialog as before.
+const openedHere = new Set();
+function paintGateLine(r) {
+  const line = $('gate-line');
+  if (!r) { line.replaceChildren(); return; }
+  if (line.dataset.for === r.id && line.firstChild) return;
+  line.dataset.for = r.id;
+  line.replaceChildren(el('span', { textContent: `${revealHidden(askWords(r)?.title ?? r.summary)} Answer next to his pointer.` }), button('Answer here', () => { openedHere.add(r.id); shownId = r.id; paintGate(); }));
+}
 function paintGate() {
-  const list = state.pending;
+  const there = (p) => p.onScreen && onServerPc() && !openedHere.has(p.id);
+  paintGateLine(state.pending.find(there));
+  const list = state.pending.filter((p) => !there(p));
   if (!list.length) { if (dlg.open) dlg.close(); shownId = null; return; }
   const r = list.find((p) => p.id === shownId) ?? list[0];
   shownId = r.id;
   $('gate-target').textContent = label(r.target);
-  $('gate-title').textContent = r.queued ? 'Approve a waiting action?' : 'Approve this action?';
+  const words = askWords(r); // a step in a program on the screen: a question in plain words, the picture first, no box of code
+  dlg.classList.toggle('plain', !!words);
+  $('gate-title').textContent = words ? revealHidden(words.title) : r.queued ? 'Approve a waiting action?' : 'Approve this action?';
+  $('gate-approve').textContent = words?.yes ?? 'Approve';
+  $('gate-deny').textContent = words?.no ?? 'Deny';
+  $('gate-facts').replaceChildren(...(words?.facts ?? []).flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: revealHidden(String(v)) })]));
   $('gate-count').textContent = list.length > 1 ? `${list.indexOf(r) + 1} of ${list.length}` : '';
   const summary = revealHidden(r.summary || r.action);
   $('gate-summary').textContent = r.queued ? `${summary} Waiting because nobody was connected to approve it.` : summary;
@@ -210,6 +228,7 @@ function paintGate() {
   $('gate-dry').textContent = revealHidden(dry);
   const shot = $('gate-shot');
   shot.hidden = !r.screenshot;
+  shot.alt = words ? 'The window, with the thing he wants to use marked' : 'Screenshot of the page';
   if (r.screenshot) shot.src = String(r.screenshot).startsWith('data:image/') ? r.screenshot : '';
   // T3 away from the desktop on the PC needs the owner's PIN; the field is cleared for every request
   $('gate-pin-row').hidden = r.tier !== 'T3';
@@ -273,7 +292,7 @@ function tabContent() {
 
   const waiting = state.pending;
   out.push(card('Waiting for approval', waiting.length ? String(waiting.length) : '', ...(waiting.length
-    ? waiting.map((p) => el('div', { className: 'srv-item' }, el('span', { textContent: revealHidden(p.summary || p.action) }), el('span', { className: 'meta', textContent: `${label(p.target)} | ${p.tier} | ${SOURCE[p.source] ?? p.source}${p.queued ? ' | queued' : ''}` }), el('div', { className: 'row' }, button('Deny', () => { replyGate(p.id, 'deny'); state.pending = state.pending.filter((x) => x.id !== p.id); paint(); }), button('Review', () => { shownId = p.id; paintGate(); }, 'av-btn primary'))))
+    ? waiting.map((p) => el('div', { className: 'srv-item' }, el('span', { textContent: revealHidden(p.summary || p.action) }), el('span', { className: 'meta', textContent: `${label(p.target)} | ${p.tier} | ${SOURCE[p.source] ?? p.source}${p.queued ? ' | queued' : ''}` }), el('div', { className: 'row' }, button('Deny', () => { replyGate(p.id, 'deny'); state.pending = state.pending.filter((x) => x.id !== p.id); paint(); }), button('Review', () => { openedHere.add(p.id); shownId = p.id; paintGate(); }, 'av-btn primary'))))
     : [el('div', { className: 'srv-empty', textContent: 'Nothing is waiting.' })])));
 
   const tasks = state.agentTasks;
