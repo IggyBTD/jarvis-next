@@ -10,6 +10,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { claudeArgs } from '../../shared/claude-args.js';
 import { MODES, PLAN_NOTE } from '../../shared/permission-modes.js';
 import { cleanEnv } from './opencode-manager.js';
+import { guardSettings } from './claude-guard.js';
 
 const SUBFOLDER = /^(?!.*\.\.)[\w .-]+(\/[\w .-]+)*$/;
 
@@ -29,7 +30,7 @@ export function createClaudeManager({ workspaceDir, policy = {}, protect = [], e
   function start({ runId, prompt, mode, folder }) {
     const cwd = folder ? path.join(workspaceDir, folder) : workspaceDir;
     const text = `${mode === 'plan' ? `${PLAN_NOTE}\n\n` : ''}${prompt}`;
-    const child = spawnFn(command, ['-p', ...claudeArgs(mode, policy.opencode ?? policy, { protect, prompt })], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: cleanEnv(env, {}, { allowSecret: [] }) });
+    const child = spawnFn(command, ['-p', ...claudeArgs(mode, policy.opencode ?? policy, { protect, prompt, settings: guardSettings({ os: process.platform === 'win32' ? 'win32' : 'darwin', workspace: cwd, protect }) })], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: cleanEnv(env, {}, { allowSecret: [] }) });
     runs.set(runId, child);
     let buf = '';
     let done = false;

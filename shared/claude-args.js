@@ -23,6 +23,7 @@ export function bashRule(glob) {
 export const absRule = (p) => { const s = String(p).replace(/\\/g, '/').replace(/^([a-z]):/i, (_, d) => `/${d.toLowerCase()}`).replace(/\/+$/, ''); return `/${s.startsWith('/') ? s : `/${s}`}`; };
 
 // extra.prompt: the person's task, for the sites he names in it (shared/fetch-scope.js).
+// extra.settings: settings of this run as JSON (the hook that checks every command, agent/sidecars/claude-guard.js).
 // extra.protect: JARVIS's own folder and data folder on this machine; nothing in them may be read or changed, in any mode.
 export function claudeArgs(mode, policy = {}, extra = {}) {
   const own = (extra.protect ?? []).flatMap((p) => [`Read(${absRule(p)}/**)`, `Edit(${absRule(p)}/**)`]);
@@ -37,7 +38,7 @@ export function claudeArgs(mode, policy = {}, extra = {}) {
   // Accept edits and Bypass (the owner's choice, 2026-11-18): any command and edit, except destructive commands, system changes, secret
   // reads and protected folders. Nested shells stay refused: a prefix rule cannot see "rm -rf" inside "bash -c ...".
   const wideFloors = [...always, ...NESTED.map((s) => `Bash(${s}:*)`), ...own];
-  const flags = ['--output-format', 'stream-json', '--verbose', '--setting-sources', 'project'];
+  const flags = ['--output-format', 'stream-json', '--verbose', '--setting-sources', 'project', ...(extra.settings ? ['--settings', extra.settings] : [])];
   const tools = (allowed, denied = []) => ['--allowedTools', ...allowed, ...(denied.length ? ['--disallowedTools', ...denied] : [])];
   switch (mode) {
     case 'plan': return [...flags, '--permission-mode', 'plan', ...tools(READ, ['Edit', 'Write', 'NotebookEdit', ...own])];

@@ -136,3 +136,11 @@ Run `npm install` once on the PC and on the Mac first (reading scans needs new p
 5. Scans: drop a scanned worksheet into the chat and ask what question 2 is.
 6. The Mac: leave `computerUse.mac` off until all of this works on the PC.
 
+
+## 17. After the fixes from the review (branch claude/friendly-rubin-kjqqjt)
+
+Restart the server and the agents first. Update the Mac too.
+
+1. Claude Code guard, on the PC and on the Mac: `node --test tests/real/claude-guard.test.js`. It starts your real `claude` against a pretend model (no cost, no sign-in) and must say `pass 1`, not `skipped`.
+2. Coding tasks: start one with OpenCode in Auto and let it run `git status`, then edit a file. Both must work without a question. If it uses a sub-agent and that one is refused everything, write it down.
+3. Press Stop while a question from JARVIS is open: the question must close at once, on the phone too.

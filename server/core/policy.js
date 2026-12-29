@@ -3,6 +3,7 @@
 // The coding agent's permissions (opencode-bridge.js) come through here too: the permission mode answers what it may, policy has the
 // last word.
 import { readOnly, pathsOf, resolveLexical, within, SYSTEM_VARS } from '../../shared/command-scope.js';
+import { destructiveCommand } from '../../shared/destructive.js';
 
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const EDIT_KINDS = new Set(['edit', 'write', 'patch', 'multiedit']);
@@ -109,6 +110,8 @@ export function classifyCommand(command, cfg, scope = null) {
   const variants = forms(c);
   const any = (list) => (list ?? []).some((g) => variants.some((v) => globAnywhere(g).test(v)));
   if (any(cfg.destructive)) return { class: 'destructive', tier: 'T3', reason: 'matches a destructive pattern' };
+  const gone = destructiveCommand(c); // the same, read from the words: whatever the order of the flags, and inside other commands
+  if (gone) return { class: 'destructive', tier: 'T3', reason: gone };
   if (any(cfg.system)) return { class: 'destructive', tier: 'T3', reason: 'changes the system (registry, services, scheduled tasks, security) or reads secrets' };
   // a command that prints the environment it runs in (OpenCode's own password is in it): set, env, printenv, export, declare -x
   // (also inside a nested shell, cmd /c set or bash -c env, and as PowerShell's env: drive), since nested shells are no longer T3 by themselves
