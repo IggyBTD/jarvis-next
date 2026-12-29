@@ -23,7 +23,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await vite?.close(); await api?.close(); await rig?.close(); });
 
-const list = (n) => ({ name: 'set_tasks', arguments: { title: 'Physics', tasks: ['Find it', 'Read it', 'Sum it up'].map((text, i) => ({ text, status: i < n ? 'done' : i === n ? 'doing' : 'todo' })) } });
+const list = (n) => ({ name: 'set_tasks', arguments: { title: 'Physics', tasks: ['Find it', 'Read it', 'Compare it', 'Check it', 'Sum it up'].map((text, i) => ({ text, status: i < n ? 'done' : i === n ? 'doing' : 'todo' })) } });
 // everything on the page that repeats without an end, by the name of its animation, and what it is on
 const loops = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getTiming().iterations === Infinity).map((a) => [a.animationName, a.effect.target.className || a.effect.target.id]));
 
@@ -33,8 +33,8 @@ for (const [name, file, scheme, calm] of [['nodes-dark', 'index', 'dark'], ['nod
     await page.addInitScript(([url, token, ui, theme]) => { localStorage.setItem('jarvis.server', JSON.stringify({ enabled: true, url, token })); localStorage.setItem('jarvis.ui', ui); localStorage.setItem('jarvis.theme', theme); }, [api.wsUrl, api.uiToken, file === 'index' ? 'nodes' : 'classic', scheme]);
     await page.goto(`${URL_}/${file}.html`); await page.waitForSelector('#target-switch:not([hidden])', { timeout: 15_000 }); await page.keyboard.press('Control+Shift+O');
   }
-  rig.model.script({ reasoning: 'Let me see. '.repeat(30), chunk: 6, delayMs: 40, toolCalls: [list(0), { name: 'get_volume', arguments: {} }] }, { reasoning: 'Now the next one. '.repeat(80), chunk: 6, delayMs: 50, toolCalls: [list(3)] }, { content: 'All of it is done, and here is what I found. '.repeat(20), chunk: 6, delayMs: 40 });
-  if (phone) { await page.fill('#m-input', 'check the volume'); await page.dispatchEvent('#m-send', 'click'); } else { await page.fill('#hud-chat-input', 'check the volume'); await page.keyboard.press('Enter'); }
+  rig.model.script({ reasoning: 'Let me see. '.repeat(30), chunk: 6, delayMs: 40, toolCalls: [list(0), { name: 'get_volume', arguments: {} }, { name: 'get_volume', arguments: {} }, { name: 'open_app', arguments: { app: 'notes' } }, { name: 'open_app', arguments: { app: 'notes' } }] }, { reasoning: 'Now the next one. '.repeat(80), chunk: 6, delayMs: 50, toolCalls: [list(5)] }, { content: 'All of it is done, and here is what I found. '.repeat(20), chunk: 6, delayMs: 40 });
+  if (phone) { await page.fill('#m-input', 'check the volume and open the notes app'); await page.dispatchEvent('#m-send', 'click'); } else { await page.fill('#hud-chat-input', 'check the volume and open the notes app'); await page.keyboard.press('Enter'); }
   const only = async () => { const l = await loops(page), names = new Set(l.map(([n]) => n)); names.delete('work-roll'); assert.deepEqual([...names], [], 'nothing else repeats'); return l.map(([, on]) => String(on)); };
   // first the thought alone, then the job with its list, then the answer
   await page.waitForFunction((c) => [...document.querySelectorAll('.t-label, .m-thought-label')].some((n) => n.textContent === 'Thinking') || c, false, { timeout: 15_000 }); await page.waitForTimeout(100);

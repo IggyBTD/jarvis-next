@@ -271,7 +271,7 @@
     },
     {
       "name": "set_tasks",
-      "description": "Keep a visible task checklist for a job with several steps. Send the WHOLE list every time (it replaces the old one). Statuses: todo, doing, done; at most one task is doing. Update it as you finish each step, so the user can see progress.",
+      "description": "Keep your task checklist for a job with several steps. The user sees it only when the job turns out long. Send the WHOLE list every time (it replaces the old one). Statuses: todo, doing, done; at most one task is doing. Update it as you finish each step.",
       "tier": "auto",
       "effect": "local-write",
       "parameters": {

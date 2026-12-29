@@ -203,7 +203,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
             // the chat's taint is read fresh for every call (a mail read earlier in this same batch counts), and set by any result that
             // carries someone else's text (server/core/taint.js); it is saved with the chat and lasts as long as the chat
             // a chat that looked back into his memory holds private things: from then on nothing leaves in an address unasked, as after a mail
-            const r = await router.invoke(c, { target, source, chatsLocked, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), taintScreen: conv.recalled ? null : screenOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
+            const r = await router.invoke(c, { target, source, actions: calls - (perTool.get('set_tasks') ?? 0), chatsLocked, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), taintScreen: conv.recalled ? null : screenOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
             const why = taintOf(c.name, r);
             if (r.ok && (c.name === 'recall' || c.name === 'list_memories')) conv.recalled = true;
             if (why) conv.taint = markTainted(stateOf(conv), why, now().toISOString());

@@ -22,4 +22,9 @@ export function parseTasks(list) {
   if (out.filter((t) => t.status === 'doing').length > 1) return { error: 'only one task can be doing at a time' };
   return { tasks: out };
 }
+// Whether the list is shown. The model keeps one for itself from three steps on; the person sees it only when the job is long and hard: planned
+// long and already well under way, or going on far longer than planned. Decided here and not by the model, from what a saved chat still holds, so
+// it looks the same when it is opened again. actions: the calls of this message so far, set_tasks not counted. These numbers are the ones to tune.
+export const LONG_JOB = { tasks: 5, actions: 4, manyActions: 12, fewTasks: 3 };
+export const longJob = (tasks, actions) => (tasks?.length >= LONG_JOB.tasks && actions >= LONG_JOB.actions) || (tasks?.length >= LONG_JOB.fewTasks && actions >= LONG_JOB.manyActions);
 export const cleanTitle = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : '');

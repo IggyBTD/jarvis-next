@@ -26,7 +26,8 @@ function pretend() {
   return { helper, lists: () => got.filter((b) => b.do === 'tasks').map((b) => b.tasks.map((t) => `${t.text}:${t.status}`).join(' ')) };
 }
 const call = (name, args) => ({ toolCalls: [{ name, arguments: JSON.stringify(args) }] });
-const tasks = (...s) => call('set_tasks', { tasks: s.map((status, i) => ({ text: `step ${i + 1}`, status })) });
+// a long job: five steps, the rest still to do unless all are done
+const tasks = (...s) => call('set_tasks', { tasks: [...s, ...Array(5 - s.length).fill(s.every((x) => x === 'done') ? 'done' : 'todo')].map((status, i) => ({ text: `step ${i + 1}`, status })) });
 
 async function rig() {
   const r = await makeRig(), p = pretend(), d = createDesktop({ helper: p.helper }), sent = [];
@@ -39,27 +40,28 @@ async function rig() {
   };
   return { r, d, sent, turn, ...p, count: () => sent.filter((b) => b.do === 'tasks').length };
 }
-const look = call('computer_look', { app: 'spotify' }), click = call('computer_act', { do: 'click', ref: 2 });
+const look = call('computer_look', { app: 'spotify' }), click = call('computer_act', { do: 'click', ref: 2 }), scroll = call('computer_act', { do: 'scroll' }), REST = ' step 3:todo step 4:todo step 5:todo';
 
 test('the list goes once he uses a program, again only when it changed, and the change at once', async () => {
   const x = await rig();
   try {
-    await x.turn('a', tasks('doing', 'todo'), look, click, click, tasks('done', 'doing'), call('computer_act', { do: 'scroll' }));
-    assert.deepEqual(x.lists(), ['step 1:doing step 2:todo', 'step 1:done step 2:doing']);
+    await x.turn('a', tasks('doing', 'todo'), look, click, click, scroll, tasks('done', 'doing'), scroll);
+    assert.deepEqual(x.lists(), [`step 1:doing step 2:todo${REST}`, `step 1:done step 2:doing${REST}`]);
     assert.equal(x.count(), 2, 'no call when nothing changed');
     const order = x.helper.got.map((b) => b.do).filter((w) => ['look', 'act', 'tasks', 'end'].includes(w));
-    assert.deepEqual(order, ['look', 'tasks', 'act', 'look', 'act', 'look', 'tasks', 'act', 'look', 'end'], 'after the first look, at the tick, before the screen is let go');
+    assert.deepEqual(order, ['look', 'act', 'look', 'act', 'look', 'act', 'look', 'tasks', 'tasks', 'act', 'look', 'end'], 'at the fourth action, at the tick, before the screen is let go');
     const body = x.sent.find((b) => b.do === 'tasks'); assert.equal(body.chat, 'a'); assert.equal(body.turn, undefined);
   } finally { await x.r.close(); }
 });
 
-test('no list, a list with no computer use, only the windows, or all done: nothing is sent', async () => {
+test('no list, a short job, a list with no computer use, only the windows, or all done: nothing is sent', async () => {
   const x = await rig();
   try {
-    await x.turn('a', look, click);
+    await x.turn('a', look, click, click, scroll);
+    await x.turn('e', tasks('doing'), look, click, click);
     await x.turn('b', tasks('doing', 'todo'));
     await x.turn('c', tasks('doing', 'todo'), call('computer_look', {}));
-    await x.turn('d', tasks('done', 'done'), look);
+    await x.turn('d', tasks('done', 'done'), look, click, click, scroll);
     assert.equal(x.count(), 0);
   } finally { await x.r.close(); }
 });
@@ -67,9 +69,9 @@ test('no list, a list with no computer use, only the windows, or all done: nothi
 test('the list is that of this turn and this chat alone', async () => {
   const x = await rig();
   try {
-    await x.turn('a', tasks('doing', 'todo'), look);
-    await x.turn('b', look, click);
-    await x.turn('a', click);
+    await x.turn('a', tasks('doing', 'todo'), look, click, click, scroll);
+    await x.turn('b', look, click, click, scroll);
+    await x.turn('a', click, scroll, look, click);
     assert.equal(x.count(), 1);
   } finally { await x.r.close(); }
 });
@@ -78,21 +80,21 @@ test('a helper that cannot show it fails nothing, and is not asked again for the
   const x = await rig();
   try {
     x.helper.broken = true;
-    await x.turn('a', tasks('doing', 'todo'), look, click, click);
+    await x.turn('a', tasks('doing', 'todo'), look, click, click, scroll, scroll);
     assert.equal(x.count(), 1);
     const results = x.r.conversations.get('a').messages.filter((m) => m.role === 'tool');
-    assert.equal(results.length, 4); assert.ok(results.every((m) => !/failed|unknown command/.test(m.content)));
+    assert.equal(results.length, 6); assert.ok(results.every((m) => !/failed|unknown command/.test(m.content)));
   } finally { await x.r.close(); }
 });
 
 test('no step waits for it, and what was not taken is sent again', async () => {
-  const signal = new AbortController().signal, ctx = { signal }, seen = [];
+  const signal = new AbortController().signal, ctx = { signal, actions: 4 }, seen = [];
   showTasks(ctx); const registered = []; registerTaskList({ register: (t) => registered.push(t) });
-  registered[0].handler({ tasks: ['one', 'two'] }, ctx);
+  registered[0].handler({ tasks: ['one', 'two', 'three', 'four', 'five'] }, ctx);
   showTasks(ctx, (l) => { seen.push(l); return new Promise(() => {}); }); // never answers: this returns all the same
   assert.equal(seen.length, 1);
-  const other = { signal: new AbortController().signal };
-  registered[0].handler({ tasks: ['one'] }, other);
+  const other = { signal: new AbortController().signal, actions: 12 };
+  registered[0].handler({ tasks: ['one', 'two', 'three'] }, other);
   let n = 0; const refused = () => { n += 1; return Promise.resolve({ ok: true, data: { taken: false } }); };
   showTasks(other, refused); await null; await new Promise((ok) => { setTimeout(ok, 5); }); showTasks(other, refused);
   assert.equal(n, 2);

@@ -122,7 +122,9 @@ test('replay: found by name after the list was reordered; the program is asked f
     const out = await t.run('clean up'); assert.equal(out.ok, true, out.content); assert.match(out.data.did, /Click Play in Spotify; Click Remove from playlist/);
     assert.deepEqual(t.acts().map((a) => a[1]), [3, 1]); assert.deepEqual(t.asked().map((q) => [q.action, q.tier]), [['computer_use', 'T2'], ['computer_step', 'T3']]);
     assert.equal((await t.run('clean up')).ok, true); stop(); assert.deepEqual(t.asked().slice(2).map((q) => q.action), ['computer_step'], 'a yes while showing or before is no yes now');
-    const tasks = t.helper.asked.filter((b) => b.do === 'tasks'); assert.ok(tasks.some((b) => b.tasks[0].status === 'done' && b.tasks[1].status === 'doing'));
+    const lists = () => t.helper.asked.filter((b) => b.do === 'tasks'); assert.equal(lists().length, 0, 'two steps: no list on the screen');
+    t.store.add('long one', Array(5).fill(click('Play'))); assert.equal((await t.run('long one')).ok, true);
+    assert.ok(lists().some((b) => b.tasks[0].status === 'done' && b.tasks[1].status === 'doing'), 'five: there it is');
     const no = t.r.approveNext('deny'), n = t.acts().length; const denied = await t.run('clean up'); no(); assert.match(denied.content, /did not approve/); assert.equal(t.acts().length, n + 1, 'only the step that needs no yes');
   } finally { await t.r.close(); }
 });

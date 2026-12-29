@@ -36,7 +36,7 @@ for (const [name, file, scheme] of [['nodes-dark', 'index', 'dark'], ['nodes-lig
   const shot = async (what) => { if (shots) await page.screenshot({ path: path.join(OUT, `${name}-${what}.png`) }); };
   rig.model.script({ ...think, toolCalls: [list(0), { name: 'find_files', arguments: { name: 'worksheet physics electric fields and potential, the long one from Xander', type: 'pdf', path: 'Downloads' } }] }, { ...think, toolCalls: [list(1), { name: 'get_volume', arguments: {} }] }, { toolCalls: [list(2), { name: 'open_app', arguments: { app: 'notes' } }] }, { ...slow, toolCalls: [list(4)] }, { content: 'Worksheet 4 is the one for tomorrow. I could not open Notes.' });
   if (phone) { await page.fill('#m-input', 'find the physics worksheet pdf files on my computer'); await page.dispatchEvent('#m-send', 'click'); } else { await page.fill('#hud-chat-input', 'find the physics worksheet pdf files on my computer'); await page.keyboard.press('Enter'); }
-  await page.waitForFunction(() => document.querySelectorAll('.steps.live .steps-list > li[data-state]').length === 3, null, { timeout: 20_000 }); assert.equal(await page.textContent('.task-count'), '2 of 4');
+  await page.waitForFunction(() => document.querySelectorAll('.steps.live .steps-list > li[data-state]').length === 3, null, { timeout: 20_000 }); assert.equal(await page.locator('.task-card').count(), 0, 'three actions: the list stays with the model');
   await page.click('.steps-head'); await page.waitForTimeout(450); await shot('live');
   if (phone) { // a sheet, and the very list goes on in it
     assert.equal(await page.locator('.m-sheet .steps-list').count(), 1); assert.equal(await page.locator('#m-log .steps-list').count(), 0);

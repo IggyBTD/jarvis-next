@@ -39,18 +39,16 @@ async function open(pg) {
   };
   return page;
 }
-const TEXT = ['Read the volume', 'Open notes', 'Write it up'];
-const tasks = (done) => ({ name: 'set_tasks', arguments: { title: 'I will check two things.', tasks: TEXT.map((text, i) => ({ text, status: i < done ? 'done' : i === done ? 'doing' : 'todo' })) } });
+const TEXT = ['Read the volume', 'Read it again', 'Open notes', 'Open them again', 'Write it up'], volume = { name: 'get_volume', arguments: {} }, notes = { name: 'open_app', arguments: { app: 'notes' } };
+const tasks = (done, of = 5) => ({ name: 'set_tasks', arguments: { title: 'I will check two things.', tasks: TEXT.slice(0, of).map((text, i) => ({ text, status: i < done ? 'done' : i === done ? 'doing' : 'todo' })) } });
 const think = { reasoning: 'Now the next thing. '.repeat(4), chunk: 8, delayMs: 40 };
 const statuses = (page) => page.locator('.task-list > li').evaluateAll((l) => l.map((x) => x.dataset.status));
 
 for (const pg of ['index', 'classic', 'mobile']) {
   test(`${pg}: a task card and one run row, folded, with everything in it`, async () => {
     const page = await open(pg);
-    rig.model.script({ ...think, toolCalls: [tasks(0), { name: 'get_volume', arguments: {} }] }, { ...think, toolCalls: [tasks(1), { name: 'open_app', arguments: { app: 'notes' } }] }, { ...think, toolCalls: [tasks(3)] }, { content: 'All good, notes is open.' });
+    rig.model.script({ ...think, toolCalls: [tasks(0), volume] }, { ...think, toolCalls: [tasks(1), volume] }, { ...think, toolCalls: [tasks(2), notes] }, { ...think, toolCalls: [tasks(3), notes] }, { ...think, toolCalls: [tasks(5)] }, { content: 'All good, notes is open.' });
     await page.send('check the volume and open the notes app');
-    await page.waitForSelector('.task-card');
-    assert.equal(await page.textContent('.task-title'), 'I will check two things.');
     // while it works: count what is on screen again and again; nothing may come and go beside the card and the row
     await page.waitForSelector('.steps.live .step', { state: 'attached' });
     assert.equal(await page.locator('.steps-box[open]').count(), 0, 'folded while it works');
@@ -60,27 +58,29 @@ for (const pg of ['index', 'classic', 'mobile']) {
       while (document.querySelector('.steps.live')) { out.add(`${shown('.task-card')} ${shown('.steps')} ${shown('.chat-line.pending, .m-think')}`); await new Promise((r) => setTimeout(r, 20)); }
       return [...out];
     });
-    assert.deepEqual(seen, ['1 1 0'], 'one card, one row, no waiting line');
+    assert.deepEqual(seen, ['0 1 0', '1 1 0'], 'one row, then the card above it when the job proves long, no waiting line');
+    assert.equal(await page.textContent('.task-title'), 'I will check two things.');
+    assert.equal(await page.evaluate(() => !!(document.querySelector('.task-card').compareDocumentPosition(document.querySelector('.steps-box')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, 'above the row');
     await waitFor(async () => /notes is open/.test(await page.textContent('body')));
-    assert.deepEqual(await statuses(page), ['done', 'done', 'done']);
+    assert.deepEqual(await statuses(page), Array(5).fill('done'));
     assert.equal(await page.locator('.task-card').count(), 1);
     const check = async () => {
-      assert.match(await page.textContent('.steps-label'), /^Checked your computer and opened an app or page$/);
-      await page.click('.steps-head');
-      assert.deepEqual(await page.locator('.steps-list > li .step-name').allTextContents().then((t) => t.filter((x) => !/^Thought/.test(x))), ['Read volume', 'Opened notes']);
-      await page.locator('.step-line').nth(1).click();
-      await page.waitForSelector('.steps-list > li:nth-child(2) .step-args');
-      assert.equal(await page.textContent('.steps-list > li:nth-child(2) .step-args'), 'Appnotes');
-      assert.match(await page.textContent('.steps-list > li:nth-child(2) .step-facts'), /^on PC/);
+      assert.match(await page.textContent('.steps-label'), /^Checked your computer and opened 2 apps or pages$/);
+      await (pg === 'mobile' ? page.tap('.steps-head') : page.click('.steps-head')); // on the phone the message field is still open here: the tap must land all the same
+      assert.deepEqual(await page.locator('.steps-list > li .step-name').allTextContents().then((t) => t.filter((x) => !/^Thought/.test(x))), ['Read volume', 'Read volume', 'Opened notes', 'Opened notes']);
+      await page.locator('.step-line').nth(2).click();
+      await page.waitForSelector('.steps-list > li:nth-child(3) .step-args');
+      assert.equal(await page.textContent('.steps-list > li:nth-child(3) .step-args'), 'Appnotes');
+      assert.match(await page.textContent('.steps-list > li:nth-child(3) .step-facts'), /^on PC/);
     };
     await check();
-    assert.match(await page.textContent('.steps-list > li:nth-child(2) .step-why summary'), /^Thought for \d+s$/, 'the thought belongs to the step it led to');
+    assert.match(await page.textContent('.steps-list > li:nth-child(3) .step-why summary'), /^Thought for \d+s$/, 'the thought belongs to the step it led to');
     // the request the model gets never holds the numbers kept for the app
     assert.ok(!JSON.stringify(rig.model.requests.at(-1).body.messages).includes('ttftMs'));
     if (pg === 'mobile') { await page.click('.m-sheet [aria-label="Close"]'); await page.waitForSelector('.m-sheet', { state: 'detached' }); }
     await page.reload();
     await page.waitForSelector('.task-card');
-    assert.deepEqual(await statuses(page), ['done', 'done', 'done']);
+    assert.deepEqual(await statuses(page), Array(5).fill('done'));
     assert.equal(await page.locator('.live').count(), 0);
     await check();
     if (pg !== 'mobile') assert.match(await page.locator('#chat-output .chat-line.assistant .chat-meta').last().textContent(), /\d\d.*PC/, 'a reopened reply has its time');
@@ -89,16 +89,30 @@ for (const pg of ['index', 'classic', 'mobile']) {
   });
 }
 
+for (const pg of ['index', 'classic', 'mobile']) test(`${pg}: a short job keeps its list to itself, now and when it is opened again`, async () => {
+  const page = await open(pg);
+  rig.model.script({ ...think, toolCalls: [tasks(0, 3), volume] }, { ...think, toolCalls: [tasks(1, 3), notes] }, { toolCalls: [tasks(3, 3)] }, { content: 'All good, notes is open.' });
+  await page.evaluate(() => { window.cards = 0; window.words = ''; new MutationObserver(() => { window.cards += document.querySelectorAll('.task-card').length; window.words += document.querySelector('.steps-label')?.textContent ?? ''; }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+  await page.send('check the volume and open the notes app');
+  await waitFor(async () => /notes is open/.test(await page.textContent('body')) && !await page.locator('.live').count(), { timeout: 20_000 });
+  assert.equal(await page.evaluate(() => window.cards), 0); assert.doesNotMatch(await page.evaluate(() => window.words), /task list/i);
+  assert.match(JSON.stringify(rig.model.requests.at(-1).body.messages), /Read it again/, 'the model still has its list');
+  assert.equal(await page.locator('.steps').count(), 1);
+  await page.reload(); await page.waitForSelector('.steps-head');
+  assert.equal(await page.locator('.task-card').count(), 0); assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
 test('stopped halfway: the task being done stands still and is not called done', async () => {
   const page = await open('index');
-  rig.model.script({ toolCalls: [tasks(0), { name: 'get_volume', arguments: {} }] }, { reasoning: 'hmm '.repeat(400), chunk: 4, delayMs: 60 });
+  rig.model.script({ toolCalls: [tasks(0), volume, volume, notes, notes] }, { reasoning: 'hmm '.repeat(400), chunk: 4, delayMs: 60 });
   await page.keyboard.press('Control+Shift+O');
-  await page.send('check the volume slowly');
-  await page.waitForSelector('.steps.live .step', { state: 'attached' });
+  await page.send('check the volume and open the notes app slowly');
+  await page.waitForSelector('.task-card');
   await page.waitForTimeout(300);
   await page.click('#dock-stop');
   await page.waitForSelector('#dock-stop', { state: 'hidden' });
-  assert.deepEqual(await statuses(page), ['doing', 'todo', 'todo']);
+  assert.deepEqual(await statuses(page), ['doing', 'todo', 'todo', 'todo', 'todo']);
   assert.equal(await page.locator('.live').count(), 0);
   assert.equal(await page.locator('.task-text').first().evaluate((m) => getComputedStyle(m).animationName), 'none');
   await page.context().close();

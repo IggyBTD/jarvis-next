@@ -3,6 +3,7 @@
 // each step that sends, pays, deletes or installs. Two tools with few choices, since a small model picks from a list better than it aims
 // at a picture; the answer to every step is the window as it is afterwards.
 import { showTasks } from './task-list.js';
+import { longJob } from '../../shared/tasks.js';
 import { niceApp, stepWords } from './shown-routines.js';
 
 export function renderScreen(d) {
@@ -71,7 +72,7 @@ export function registerComputerTools(router, bus = null, routines = null) {
   async function repeat(ctx, routine, values) {
     const of = about(ctx), call = caller(ctx, of), steps = routine.steps, done = [], plain = (a) => String(a).toLowerCase().replace(/\.exe$/, '');
     const list = steps.map((s) => ({ text: stepWords(s, { value: false }) }));
-    const board = (at) => call({ do: 'tasks', tasks: list.map((t, i) => ({ ...t, status: i < at ? 'done' : i === at ? 'doing' : 'todo' })) }).catch(() => {}); // only for the eye
+    const board = async (at) => longJob(list, steps.length) && call({ do: 'tasks', tasks: list.map((t, i) => ({ ...t, status: i < at ? 'done' : i === at ? 'doing' : 'todo' })) }).catch(() => {}); // only for the eye, and only for a long one
     let last = null, at = 0;
     const stopped = (why, seen = last) => ({ stopped: `at step ${at + 1} of ${steps.length} (${stepWords(steps[at], { value: false })}): ${why}`, done: done.join('; ') || 'nothing', left: steps.slice(at).map((s) => stepWords(s, { value: !s.variable })).join('; '), ...(seen?.list !== undefined ? { app: seen.app, window: seen.window, list: seen.list } : {}) });
     try {

@@ -1,6 +1,7 @@
 // set_tasks: the checklist the model keeps for a long job. It changes nothing on any computer and nothing is stored outside the chat: the
-// app draws the list from the call itself (src/core/run-row.js), so the answer only says that it was taken.
-import { parseTasks, STATUSES, MAX_TASKS } from '../../shared/tasks.js';
+// app draws the list from the call itself (src/core/run-row.js), so the answer only says that it was taken. Only a long, hard job shows it
+// (longJob in shared/tasks.js); otherwise the list is the model's own.
+import { parseTasks, STATUSES, MAX_TASKS, longJob } from '../../shared/tasks.js';
 
 // While he uses a program the list also stands by the notch there (agent/desktop/Tasks.cs). Kept by the turn's own stop signal: it is the list of
 // this turn alone, so no chat's list can come to another's work, and it goes when the turn does.
@@ -10,7 +11,7 @@ const boardOf = (ctx) => { const key = ctx?.signal ?? ctx?.conversation; if (!ke
 export function showTasks(ctx, send) {
   const b = boardOf(ctx); if (!b) return;
   if (send) b.send = send;
-  if (!b.send || !b.tasks) return;
+  if (!b.send || !b.tasks || (!b.sent && !longJob(b.tasks, ctx.actions ?? 0))) return;
   const list = JSON.stringify(b.tasks);
   if (list === b.sent || (!b.sent && b.tasks.every((t) => t.status === 'done'))) return;
   b.sent = list;
@@ -20,7 +21,7 @@ export function showTasks(ctx, send) {
 export function registerTaskList(router) {
   router.register({
     name: 'set_tasks', category: 'meta', tier: 'T0', alwaysOn: true,
-    description: 'Show the user a checklist for a job of three or more steps. Send the WHOLE list every time; it replaces the old one. At most one task is doing.',
+    description: 'Keep your checklist for a job of three or more steps. JARVIS shows it to the user only when the job turns out long. Send the WHOLE list every time; it replaces the old one. At most one task is doing.',
     params: {
       type: 'object',
       properties: {
@@ -34,7 +35,7 @@ export function registerTaskList(router) {
       if (r.error) return { error: r.error };
       const board = boardOf(ctx);
       if (board) { board.tasks = r.tasks; showTasks(ctx); }
-      return { shown: true, done: r.tasks.filter((t) => t.status === 'done').length, of: r.tasks.length };
+      return { kept: true, done: r.tasks.filter((t) => t.status === 'done').length, of: r.tasks.length };
     },
   });
 }

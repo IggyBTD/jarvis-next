@@ -20,7 +20,7 @@ export function phaseText(phase, { model, tool } = {}) {
   if (phase === 'cut') return 'Thought too long, writing the answer...';
   if (phase !== 'writing') return 'Waiting for the model...';
   if (tool === 'recall') return 'Thinking back...';
-  if (tool === 'set_tasks') return 'Updating the task list...';
+  if (tool === 'set_tasks') return 'Planning the next step...';
   if (/command|shell|powershell|terminal/.test(tool ?? '')) return 'Writing commands...';
   if (/^(write|edit|append|create)_|_(write|edit)$/.test(tool ?? '')) return 'Writing a file...';
   if (/search|fetch/.test(tool ?? '')) return 'Preparing a search...';

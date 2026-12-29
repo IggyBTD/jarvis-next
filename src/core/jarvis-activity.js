@@ -22,7 +22,7 @@ import { hydrateIcons, setIcon } from '../icons/index.js';
 import { SERVICES, siteLogo, hostOf, logoUrl, isMono, logoSize } from './brands.js';
 import { siteIcon, onSiteIcon, modelSite } from './site-icons.js';
 import { describeCall, clipText, phaseText } from '../../shared/steps.js';
-import { parseTasks } from '../../shared/tasks.js';
+import { parseTasks, longJob } from '../../shared/tasks.js';
 
 const MOST = 8;          // satellites at once; an older one that is done makes room
 const SHOWN_MS = 700;    // a call that takes 20 ms is still seen as one
@@ -96,7 +96,7 @@ export function mountActivity(page, { onChange = () => {} } = {}) {
   bar.setAttribute('aria-hidden', 'true'); // a screen reader hears it from #jm-live
   ring.after(box, job, bar);
 
-  let sats = [], tasks = [], mood = 'idle', over = true, conv = '', timer = 0, toldAt = -1e9;
+  let sats = [], tasks = [], kept = null, acts = 0, mood = 'idle', over = true, conv = '', timer = 0, toldAt = -1e9;
   let ringR = 0, orbit = 0, disc = 40, calls = 0; // px, from the size of the page
 
   // ---- satellites ----------------------------------------------------------------------------------------------------------------------
@@ -176,13 +176,15 @@ export function mountActivity(page, { onChange = () => {} } = {}) {
   function clear() {
     clearTimeout(timer);
     sats.forEach(drop);
-    tasks = [];
+    tasks = []; kept = null; acts = 0;
     job.hidden = true;
     still();
   }
   function call({ name, args, target }) {
     fresh();
-    if (name === 'set_tasks') { steps(args); return; }
+    if (name === 'set_tasks') kept = args; else acts += 1;
+    if (kept) steps(kept);
+    if (name === 'set_tasks') return;
     const kind = kindOf(name, { args, site: site(), machine: state.machines[target ?? state.target]?.label });
     if (!kind) return;
     if (/^browser_/.test(name) && args?.url) { went = hostOf(args.url); before = modelSite(); }
@@ -258,7 +260,8 @@ export function mountActivity(page, { onChange = () => {} } = {}) {
   // ---- the task list ---------------------------------------------------------------------------------------------------------------------
   function steps(args) {
     const list = parseTasks(args?.tasks).tasks;
-    if (!list?.length) return;
+    if (!list?.length || (job.hidden && !longJob(list, acts))) return;
+    if (!job.hidden && JSON.stringify(list) === JSON.stringify(tasks)) return;
     const at = list.findIndex((t) => t.status === 'doing'), count = (l) => l.filter((t) => t.status === 'done').length, done = count(list);
     if (done > count(tasks)) spread(nearest(0, -1), 0.7);
     tasks = list;

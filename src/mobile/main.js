@@ -97,6 +97,9 @@ for (const b of [send, $('m-plus'), $('m-model')]) {
   b.addEventListener('mousedown', (e) => e.preventDefault());
   for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, () => setTimeout(() => delete field.dataset.hold, 400)); // after the click has fired
 }
+// The same for a tap in the conversation while the field is open (a steps row, an artifact): the field closes only after the tap has landed.
+$('m-log').addEventListener('pointerdown', () => { if (document.activeElement === input) field.dataset.hold = 'true'; });
+for (const t of ['pointerup', 'pointercancel']) $('m-log').addEventListener(t, () => setTimeout(() => delete field.dataset.hold, 400));
 $('m-model').addEventListener('click', () => { if (sheetOpen()) return; input.blur(); openModels({ toast, onSwitching: (n) => { switching = n; renderBar(); } }); });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitMessage(); } }); // a hardware keyboard: Cmd+Enter sends; plain Return is a new line
 

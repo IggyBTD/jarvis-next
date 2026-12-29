@@ -1,11 +1,12 @@
 // How a long task looks while JARVIS works, on the desktop and the phone (styles: src/ui/run.css):
-//   the task card   the checklist the model keeps (set_tasks): done, doing, still to do. One card per turn, updated where it stands.
+//   the task card   the checklist the model keeps (set_tasks): done, doing, still to do. One card per turn, updated where it stands. Only a
+//                   long, hard job shows it (longJob in shared/tasks.js); until then the list stays with the model.
 //   the run row     one line for everything it does ("Reading report.pdf  7s"), folded. Opened, it is a line of steps from top to bottom: an
 //                   icon for the kind of step, what was done, what came of it. A step opens to its input and its output. On the phone the
 //                   steps open in a sheet (`open`), so the conversation behind keeps its place.
 // The rows say each state in words; the icon only says what kind of step it was.
 import { describeCall, summarizeKinds, phaseText, stepIcon, plainArgs } from '../../shared/steps.js';
-import { parseTasks, cleanTitle } from '../../shared/tasks.js';
+import { parseTasks, cleanTitle, longJob } from '../../shared/tasks.js';
 import { hydrateIcons } from '../icons/index.js';
 import { codeHead, highlightCode } from './markdown.js';
 
@@ -234,7 +235,7 @@ export function createRun(host, { still = false, open = null } = {}) {
 // into the run row. A run row goes on as long as it is the last thing in the conversation; after words or a question a new one starts.
 export function createWork({ place, onLead = () => {}, still = false, open = null }) {
   let run = null;
-  let card = null;
+  let card = null, kept = null, actions = 0, first = null; // kept: the newest list, shown or not; first: the first run row, the card stands above it
   const last = () => { let n = run.line.nextElementSibling; while (n?.hidden) n = n.nextElementSibling; return !n; };
   function drop() { if (!run) return; if (run.size) run.rest(); else run.line.remove(); run = null; }
   function row() {
@@ -243,21 +244,28 @@ export function createWork({ place, onLead = () => {}, still = false, open = nul
     const { line, host } = place('steps');
     run = createRun(host, { still, open });
     run.line = line;
+    if (!first?.isConnected) first = line;
     if (!still) onLead(run.lead);
     return run;
+  }
+  function list() {
+    if (!kept || (!card && !longJob(kept.tasks, actions))) return;
+    if (!card) {
+      const { line, host } = place('tasks');
+      if (first?.isConnected) first.before(line);
+      card = createTaskCard(host);
+    }
+    card.update(kept);
   }
   return {
     // A call: its row, or null when it was the task list.
     step(name, machine, state, args) {
-      if (!isTaskCall(name)) return row().add(name, machine, state, args);
-      if (!card) {
-        if (!parseTasks(args?.tasks).tasks?.length) return null;
-        drop(); // what comes next belongs under the list
-        const { host } = place('tasks');
-        card = createTaskCard(host);
-      }
-      card.update(args);
+      if (!isTaskCall(name)) { const r = row().add(name, machine, state, args); actions += 1; list(); return r; }
+      const { tasks } = parseTasks(args?.tasks);
+      if (!tasks?.length) return null;
+      kept = { title: args.title ?? kept?.title, tasks };
       if (!still) row();
+      list();
       return null;
     },
     finish(state, r) { run?.finish(state, r); },

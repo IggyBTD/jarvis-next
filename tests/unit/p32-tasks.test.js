@@ -1,7 +1,7 @@
 // The model's task list: what is accepted, that it never asks or taints, and that the saved chat keeps steps and numbers for the app only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTasks, cleanTitle } from '../../shared/tasks.js';
+import { parseTasks, cleanTitle, longJob } from '../../shared/tasks.js';
 import { fit } from '../../server/core/conversations.js';
 import { taintOf, askWhenTainted } from '../../server/core/taint.js';
 import { makeRig } from '../rig.js';
@@ -13,13 +13,19 @@ test('statuses small models write are understood; a list that makes no sense is 
   assert.equal(cleanTitle('  two\n lines '), 'two lines');
 });
 
+test('the list is shown for a long, hard job only', () => {
+  const n = (k) => Array(k).fill({ text: 'a', status: 'todo' });
+  for (const [tasks, actions, shown] of [[3, 3, false], [4, 11, false], [5, 3, false], [5, 4, true], [30, 0, false], [3, 12, true], [2, 40, false], [0, 40, false]]) assert.equal(longJob(n(tasks), actions), shown, `${tasks} tasks, ${actions} actions`);
+  assert.equal(longJob(undefined, 40), false);
+});
+
 test('set_tasks runs without asking, is audited, and does not taint', async () => {
   const r = await makeRig();
   try {
     registerTaskList(r.router);
     assert.ok(r.router.toolDefs('pc', { text: 'hello' }).names.includes('set_tasks'));
     const ok = await r.router.invoke({ name: 'set_tasks', args: { tasks: [{ text: 'one', status: 'done' }, { text: 'two', status: 'doing' }] } }, { target: 'pc', source: 'user', tainted: true });
-    assert.deepEqual(ok.data, { shown: true, done: 1, of: 2 });
+    assert.deepEqual(ok.data, { kept: true, done: 1, of: 2 });
     assert.equal(taintOf('set_tasks', ok), null);
     assert.equal(askWhenTainted('set_tasks', { tasks: [{ text: 'a' }] }), null);
     const bad = await r.router.invoke({ name: 'set_tasks', args: { tasks: [{ text: 'one', status: 'later' }] } }, { target: 'pc', source: 'user' });
