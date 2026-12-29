@@ -22,13 +22,13 @@ export function registerAttachmentTools(router, { services }) {
   const cache = new Map(); // the last two, so that the next part of one is not fetched again
   router.register({
     name: 'mail_attachment', tierOf: (a) => (a.save === true ? 'T2' : 'T1'), available: () => Object.values(services).some((s) => s.accounts.connected().length > 0), files: true,
-    async handler({ service, account, id, name, part, save }, ctx) {
+    async handler({ service, account, id, name, part, save, from_page: fromPage }, ctx) {
       const key = JSON.stringify([service, account, id, name]);
       if (!cache.has(key)) { cache.set(key, await services[service].attachment(account, id, chooser(name))); if (cache.size > 2) cache.delete(cache.keys().next().value); }
       const x = cache.get(key);
       if (save) return { name: x.name, ...(await put(ctx.caps.files, ctx.target, x.name, x.bytes)) };
       readable(x.name, x.bytes.length, x.mime);
-      const got = await textFromBytes(x.name, x.bytes, { mime: x.mime });
+      const got = await textFromBytes(x.name, x.bytes, { mime: x.mime, fromPage });
       return { name: x.name, ...(got.pages ? { pages: got.pages } : {}), ...onePart(got.text, part) };
     },
   });
