@@ -135,13 +135,18 @@ test('steps: tool calls fold into one plain line, which opens to short lines and
   assert.match(await steps.locator('.steps-label').textContent(), /^Checked your computer$/);
   assert.equal(await steps.locator('.steps-box').evaluate((d) => d.open), false, 'folded once the turn is over');
   await steps.locator('.steps-head').click();
-  assert.equal(await steps.locator('.steps-list > li').count(), 2);
-  const first = steps.locator('.step-line').first();
+  const sheet = page.locator('.m-sheet');
+  await page.waitForSelector('.m-sheet.open .steps-list');
+  assert.equal(await sheet.locator('.steps-list > li').count(), 2);
+  const first = sheet.locator('.step-line').first();
   const lineBox = await first.boundingBox();
   assert.ok(lineBox.height >= 44, `a step line is a 44 pt target (${lineBox.height})`);
   await first.click();
-  assert.match(await steps.locator('.step-facts').first().textContent(), /^on PC/);
+  assert.match(await sheet.locator('.step-facts').first().textContent(), /^on PC/);
+  await page.waitForTimeout(400);
   await shot('steps-dark');
+  await sheet.locator('[aria-label="Close"]').click();
+  await page.waitForSelector('.m-sheet', { state: 'detached' });
 });
 
 test('an approval is a sheet that has to be answered: no close button, tapping outside does nothing, Deny and Approve are 44+ pt', async () => {

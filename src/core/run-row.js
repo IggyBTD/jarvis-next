@@ -1,9 +1,10 @@
 // How a long task looks while JARVIS works, on the desktop and the phone (styles: src/ui/run.css):
 //   the task card   the checklist the model keeps (set_tasks): done, doing, still to do. One card per turn, updated where it stands.
-//   the run row     one line for everything it does ("Reading report.pdf  7s"), folded. Opened, it lists the steps and the thoughts between
-//                   them in one box, and a step opens to what was asked and what came back.
-// The rows say each state in words; there are no marks in front of them.
-import { describeCall, summarizeKinds, phaseText } from '../../shared/steps.js';
+//   the run row     one line for everything it does ("Reading report.pdf  7s"), folded. Opened, it is a line of steps from top to bottom: an
+//                   icon for the kind of step, what was done, what came of it. A step opens to its input and its output. On the phone the
+//                   steps open in a sheet (`open`), so the conversation behind keeps its place.
+// The rows say each state in words; the icon only says what kind of step it was.
+import { describeCall, summarizeKinds, phaseText, stepIcon, plainArgs } from '../../shared/steps.js';
 import { parseTasks, cleanTitle } from '../../shared/tasks.js';
 import { hydrateIcons } from '../icons/index.js';
 import { codeHead, highlightCode } from './markdown.js';
@@ -30,9 +31,12 @@ export function createTaskCard(host) {
   host.classList.add('live');
   const card = el('section', 'task-card');
   card.setAttribute('aria-label', 'Task list');
-  const title = el('p', 'task-title');
+  const title = el('span', 'task-title');
+  const count = el('span', 'task-count');
+  const head = el('p', 'task-head');
+  head.append(title, count);
   const list = el('ol', 'task-list');
-  card.append(title, list);
+  card.append(head, list);
   host.replaceChildren(card);
   return {
     update(args) {
@@ -40,7 +44,8 @@ export function createTaskCard(host) {
       if (!tasks?.length) return false;
       const said = cleanTitle(args.title);
       if (said) title.textContent = said;
-      title.hidden = !title.textContent;
+      if (!title.textContent) title.textContent = 'Tasks';
+      count.textContent = `${tasks.filter((t) => t.status === 'done').length} of ${tasks.length}`;
       while (list.children.length > tasks.length) list.lastChild.remove();
       tasks.forEach((t, i) => {
         let li = list.children[i];
@@ -63,7 +68,8 @@ export function createTaskCard(host) {
 const agentRows = new Map(); // coding-agent task id -> its row, so what the agent does later still lands under that step
 
 // Fills `host` (classes live and bad are set on it). still: a saved chat, nothing runs.
-export function createRun(host, { still = false } = {}) {
+// open(list, onClose): shows the steps somewhere else than under the row (the phone: a sheet) and calls onClose when they are put away.
+export function createRun(host, { still = false, open = null } = {}) {
   host.innerHTML = '<details class="steps-box"><summary class="steps-head"><span class="steps-lead"></span><span class="steps-label"></span><span class="steps-count"></span><span class="icon" data-icon="chevron-right" data-size="16" aria-hidden="true"></span></summary><ol class="steps-list"></ol></details>';
   hydrateIcons(host);
   const [box, head, lead, label, count, list] = ['.steps-box', '.steps-head', '.steps-lead', '.steps-label', '.steps-count', '.steps-list'].map((s) => host.querySelector(s));
@@ -79,7 +85,13 @@ export function createRun(host, { still = false } = {}) {
     count.textContent = still || s < 1 ? '' : clockTime(s);
   };
   if (live) timer = setInterval(tick, 1000);
-  head.addEventListener('click', (e) => { if (!list.childElementCount) e.preventDefault(); }); // nothing to open yet
+  if (open) head.setAttribute('aria-haspopup', 'dialog');
+  head.addEventListener('click', (e) => {
+    if (!list.childElementCount) { e.preventDefault(); return; } // nothing to open yet
+    if (!open) return;
+    e.preventDefault();
+    open(list, () => box.append(list), live); // the very same list, so it goes on filling while it is looked at
+  });
 
   const refresh = () => {
     const running = rows.find((r) => r.state === 'running');
@@ -94,22 +106,33 @@ export function createRun(host, { still = false } = {}) {
         : summarizeKinds(rows.map((r) => ({ name: r.name, args: r.args, failed: r.state !== 'ok' }))), alone);
   };
 
-  const line = () => {
+  const line = (icon) => {
     const li = el('li');
-    li.innerHTML = '<details class="step"><summary class="step-line"><span class="step-name"></span><span class="step-flag"></span><span class="icon" data-icon="chevron-right" data-size="14" aria-hidden="true"></span></summary><div class="step-body"></div></details>';
+    li.innerHTML = '<details class="step"><summary class="step-line"><span class="step-mark"></span><span class="step-words"><span class="step-name"></span><span class="step-note"><span class="step-flag"></span><span class="step-came"></span></span></span><span class="step-time"></span><span class="icon" data-icon="chevron-right" data-size="14" aria-hidden="true"></span></summary><div class="step-body"></div></details>';
+    li.querySelector('.step-mark').innerHTML = icon ? `<span class="icon" data-icon="${icon}" data-size="16" aria-hidden="true"></span>` : '<span class="step-dot"></span>'; // a thought is a dot: nothing was used
     hydrateIcons(li);
     list.append(li);
     return li;
   };
 
-  // The request as you would read it: a command as a command, anything else as its values. highlightCode escapes the text.
+  const cardOf = (facts, cls) => `<dl class="${cls} step-card">${facts.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>`;
+  // What came back: plain values as lines too, a list with one thing on each. Cut or nested, it stays as it came, set out to be read.
+  function result(text) {
+    if (!/^\s*[{[]/.test(text)) return escapeHtml(text);
+    let v; try { v = JSON.parse(text); } catch { return highlightCode(text, 'json'); }
+    const facts = Array.isArray(v) ? null : plainArgs(v, '\n');
+    return facts?.length ? cardOf(facts, 'step-lines') : highlightCode(JSON.stringify(v, null, 2), 'json');
+  }
+  // What was asked, as you would read it: plain values as lines, a command as a command, anything else as it was sent. highlightCode escapes the text.
   function request(args) {
+    const facts = typeof args?.command === 'string' ? null : plainArgs(args);
+    if (facts) return facts.length ? `<div class="step-part">Input</div>${cardOf(facts, 'step-args')}` : '';
     const command = typeof args?.command === 'string' ? args.command : null;
     let text = command;
     try { text ??= Object.keys(args ?? {}).length ? JSON.stringify(args, null, 2) : ''; } catch { text = ''; }
     if (!text) return '';
     const shown = text.length > 1500 ? `${text.slice(0, 1500)}…` : text;
-    return `<div class="code-box step-args">${codeHead('')}<pre><code class="hljs">${highlightCode(shown, command ? 'bash' : 'json')}</code></pre></div>`;
+    return `<div class="step-part">Input</div><div class="code-box step-args">${codeHead('')}<pre><code class="hljs">${highlightCode(shown, command ? 'bash' : 'json')}</code></pre></div>`;
   }
 
   function add(name, machine, state = 'running', args = {}) {
@@ -117,15 +140,15 @@ export function createRun(host, { still = false } = {}) {
     const why = thought;
     thought = null;
     why?.li.remove();
-    const li = line();
+    const li = line(stepIcon(name));
     li.dataset.tool = name; // undo-button.js finds the last step on the screen by it
     const q = (s) => li.querySelector(s);
-    q('.step-body').innerHTML = `<div class="step-facts"></div>${request(args)}<pre class="step-detail"></pre>`;
+    q('.step-body').innerHTML = `${request(args)}<div class="step-part">Output</div><div class="step-detail step-card"></div><div class="step-facts"></div>`;
     if (why) {
       const d = el('details', 'step-why');
       d.append(el('summary', '', why.secs ? `Thought for ${clockTime(why.secs)}` : 'Thought'), el('div', 'step-thought'));
       d.addEventListener('toggle', () => { if (d.open) d.lastChild.textContent = why.text; });
-      q('.step-body').append(d);
+      q('.step-body').prepend(d);
     }
     hydrateIcons(li);
     li.append(el('ol', 'step-sub'));
@@ -144,18 +167,19 @@ export function createRun(host, { still = false } = {}) {
           const card = r.card.querySelector('.tool-card') ?? r.card;
           card.open = true;
           q('.step-args')?.remove();
+          q('.step-body').querySelectorAll('.step-part').forEach((n) => n.remove());
           out.replaceWith(card);
         } else if (out) {
           const text = r.detail ?? '';
-          out.innerHTML = /^\s*[{[]/.test(text) ? highlightCode(text, 'json') : escapeHtml(text);
+          out.innerHTML = result(text);
           if (!text) out.textContent = s === 'running' ? 'Running' : s === 'queued' ? 'Waiting for your approval' : s === 'denied' || s === 'stopped' ? 'Did not run' : 'No output';
           out.classList.toggle('none', !text);
         }
         row.facts();
         refresh();
       },
-      // "on PC · 1.2 s · 5 messages", shown when the step is opened
-      facts() { q('.step-facts').textContent = [machine ? `on ${machine}` : '', secs(row.ms), row.summary, row.note].filter(Boolean).join(' · '); },
+      // under the name what came of it; when the step is opened "on PC · 1.2 s · 5 messages" at its end
+      facts() { q('.step-came').textContent = [row.summary, row.note].filter(Boolean).join(' · '); q('.step-time').textContent = row.ms >= 950 ? secs(row.ms) : ''; q('.step-facts').textContent = [machine ? `on ${machine}` : '', secs(row.ms), row.summary, row.note].filter(Boolean).join(' · '); },
       // something the coding agent did inside this step: a command, a file read or edited
       sub({ id, text, status: st = 'running', output }) {
         let item = subs.get(id);
@@ -208,7 +232,7 @@ export function createRun(host, { still = false } = {}) {
 // ---- both, for one turn --------------------------------------------------------------------------------------------------------------------
 // place(kind) puts an empty line at the end of the conversation ('steps' or 'tasks') and returns { line, host }. onLead(lead) moves the logo
 // into the run row. A run row goes on as long as it is the last thing in the conversation; after words or a question a new one starts.
-export function createWork({ place, onLead = () => {}, still = false }) {
+export function createWork({ place, onLead = () => {}, still = false, open = null }) {
   let run = null;
   let card = null;
   const last = () => { let n = run.line.nextElementSibling; while (n?.hidden) n = n.nextElementSibling; return !n; };
@@ -217,7 +241,7 @@ export function createWork({ place, onLead = () => {}, still = false }) {
     if (run && last()) return run;
     drop();
     const { line, host } = place('steps');
-    run = createRun(host, { still });
+    run = createRun(host, { still, open });
     run.line = line;
     if (!still) onLead(run.lead);
     return run;

@@ -246,6 +246,18 @@ const groupOf = (name) => {
   if (hit) return hit;
   return READONLY.test(name) ? [null, 'check', () => 'checked your computer'] : [null, 'tool', (n) => (n === 1 ? 'used a tool' : `used ${n} tools`)];
 };
+// The icon in front of a step (icons/icon-map.json), by its group above
+const ICON = { web: 'globe', mailsearch: 'mail', mailread: 'mail', mailsend: 'mail', mailchange: 'mail', calendar: 'calendar', calchange: 'calendar', drive: 'folder', drivechange: 'edit', github: 'github', githubchange: 'github', notion: 'notion', notionchange: 'notion',
+  fileread: 'file', filelook: 'search', filechange: 'edit', computer: 'computer', agent: 'code', app: 'apps', setting: 'sliders', memory: 'memory', command: 'terminal', check: 'system', tool: 'plug' };
+export const stepIcon = (name) => (/^(set_timer|set_reminder|cancel_reminder|list_schedules)$/.test(name) ? 'clock' : /volume|mute|audio|^media_/.test(name) ? 'sound' : /^web_search$/.test(name) ? 'search' : ICON[groupOf(name)[1]]);
+// The arguments of a call as lines to read: [['Query', 'invoices'], ...]. null when one of them is no plain value, or a text of its own.
+export function plainArgs(args, between = ', ') {
+  const list = Object.entries(args ?? {}).filter(([, v]) => v !== undefined && v !== null && v !== '');
+  const say = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : Array.isArray(v) ? v.join(between) : String(v));
+  const flat = (v) => ['string', 'number', 'boolean'].includes(typeof v) || (Array.isArray(v) && v.length < 20 && v.every((x) => ['string', 'number'].includes(typeof x)));
+  if (!list.every(([, v]) => flat(v) && say(v).length <= 400 && !String(v).includes('\n'))) return null;
+  return list.map(([k, v]) => { const word = k.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return [`${word.charAt(0).toUpperCase()}${word.slice(1)}`, say(v)]; });
+}
 // rows: [{ name, args, failed }] -> "Searched your email, read 2 emails and checked your computer"
 export function summarizeKinds(rows) {
   const order = [];

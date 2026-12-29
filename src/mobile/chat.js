@@ -9,6 +9,7 @@ import { meshIcon, feedMesh, resetMeshFeed, restMesh } from '../core/node-mesh.j
 import { createWork, agentEvent } from '../core/run-row.js';
 import { state, onLink, getConvId, undoStep } from './link.js';
 import { createUndoButton } from '../core/undo-button.js';
+import { openSheet } from './sheets.js';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 
 // Copy on a code block. The clipboard API needs a secure page; over plain http (the home network) the old way still works from a tap.
@@ -70,14 +71,16 @@ const follow = () => { if (stick) scrollToEnd(); };
 
 log.addEventListener('click', (e) => {
   const card = e.target.closest('.m-art-card[data-art]');
-  if (card) { openArtifact(card.dataset.art); return; }
+  if (card) openArtifact(card.dataset.art); else copyCode(e);
+});
+function copyCode(e) {
   const btn = e.target.closest('.copy-btn');
   const code = btn?.closest('.code-box')?.querySelector('code');
   if (!code) return;
   const ic = btn.closest('.steps-list') && btn.querySelector('[data-icon]'); // in a step the button is the icon alone
   if (ic) { copyText(code.textContent).then(() => 'check', () => 'close').then((n) => { setIcon(ic, n); setTimeout(() => setIcon(ic, 'copy'), 1400); }); return; }
   copyText(code.textContent).then(() => { btn.textContent = 'COPIED'; setTimeout(() => { btn.textContent = 'COPY'; }, 1400); }, () => { btn.textContent = 'FAILED'; setTimeout(() => { btn.textContent = 'COPY'; }, 1400); });
-});
+}
 
 const syncEmpty = () => { app.dataset.empty = log.children.length ? 'false' : 'true'; };
 
@@ -149,7 +152,13 @@ function addAssistant(text) {
 // ---- a turn -----------------------------------------------------------------------------------------------------------------------
 let turn = null; // { thinking, live, work, text, frame }
 // The task card and the run rows of one turn, as on the desktop (run-row.js).
-const newWork = (still = false) => createWork({ still, onLead: (lead) => moveLogo(lead), place(kind) { const line = el('div', kind); log.append(line); syncEmpty(); return { line, host: line }; } });
+// The steps open in a sheet: a long list pushes nothing in the conversation away. While JARVIS works it opens at the newest step.
+function openSteps(list, onClose, live) {
+  const { body } = openSheet({ title: 'Steps', content: list, onClose });
+  body.addEventListener('click', copyCode);
+  if (live) body.scrollTop = body.scrollHeight;
+}
+const newWork = (still = false) => createWork({ still, open: openSteps, onLead: (lead) => moveLogo(lead), place(kind) { const line = el('div', kind); log.append(line); syncEmpty(); return { line, host: line }; } });
 export const isBusy = () => !!turn;
 let onBusy = () => {};
 export const onBusyChange = (cb) => { onBusy = cb; };

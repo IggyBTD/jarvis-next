@@ -70,13 +70,14 @@ for (const pg of ['index', 'classic', 'mobile']) {
       assert.deepEqual(await page.locator('.steps-list > li .step-name').allTextContents().then((t) => t.filter((x) => !/^Thought/.test(x))), ['Read volume', 'Opened notes']);
       await page.locator('.step-line').nth(1).click();
       await page.waitForSelector('.steps-list > li:nth-child(2) .step-args');
-      assert.match(await page.textContent('.steps-list > li:nth-child(2) .step-args code'), /"app": "notes"/);
+      assert.equal(await page.textContent('.steps-list > li:nth-child(2) .step-args'), 'Appnotes');
       assert.match(await page.textContent('.steps-list > li:nth-child(2) .step-facts'), /^on PC/);
     };
     await check();
     assert.match(await page.textContent('.steps-list > li:nth-child(2) .step-why summary'), /^Thought for \d+s$/, 'the thought belongs to the step it led to');
     // the request the model gets never holds the numbers kept for the app
     assert.ok(!JSON.stringify(rig.model.requests.at(-1).body.messages).includes('ttftMs'));
+    if (pg === 'mobile') { await page.click('.m-sheet [aria-label="Close"]'); await page.waitForSelector('.m-sheet', { state: 'detached' }); }
     await page.reload();
     await page.waitForSelector('.task-card');
     assert.deepEqual(await statuses(page), ['done', 'done', 'done']);

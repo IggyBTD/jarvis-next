@@ -236,7 +236,8 @@ test('several steps in a row: every step reads as a sentence with where it ran, 
   assert.equal(await steps.locator('details.steps-box').evaluate((d) => d.open), false); // folded: the turn is over
   await steps.locator('.steps-head').click();
   assert.equal(await steps.locator('.steps-list > li').count(), 3);
-  assert.equal(await steps.locator('.step-flag:not(:empty), .step-dot, .step-meta').count(), 0); // quiet: no badges and no columns on a normal step
+  assert.equal(await steps.locator('.step-flag:not(:empty), .step-meta').count(), 0); // quiet: no badges on a normal step
+  assert.deepEqual(await steps.locator('.step-mark [data-icon]').evaluateAll((l) => l.map((x) => x.dataset.icon)), ['sound', 'apps', 'system']);
   assert.ok((await steps.locator('.step-facts').allTextContents()).every((r) => /^on PC/.test(r)), 'where it ran, how long and what came back are inside each step');
   await steps.locator('details.step .step-line').first().click();
   await steps.scrollIntoViewIfNeeded();

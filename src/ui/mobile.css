@@ -105,10 +105,22 @@ button { -webkit-appearance: none; appearance: none; touch-action: manipulation;
 
 /* ---- the task card and the run row (run.css), at finger size ---- */
 #m-log .steps-head { min-height: var(--tap); margin: calc((var(--lh-md) - var(--tap)) / 2) 0; }
-#m-log .steps-label { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-#m-log .step-line { min-height: var(--tap); }
-#m-log .steps-list { margin-top: var(--s-3); }
-.steps-list .code-box { position: relative; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface-1); }
+/* the steps, in their sheet: finger size, and an opened step has the full width */
+.m-sheet:has(.steps-list) .m-panel { height: calc(100% - var(--s-5) - env(safe-area-inset-top)); }
+.m-sheet .steps-list { margin: 0; color: var(--text-3); font: 400 var(--fs-5)/var(--lh-md) var(--sans); }
+.m-sheet .step-line { min-height: calc(var(--tap) + var(--s-2)); padding: var(--s-3) 0; list-style: none; -webkit-tap-highlight-color: transparent; }
+.m-sheet .step-line:active { opacity: 0.6; }
+.m-sheet .steps-list > li:not(:last-child)::before { top: calc(var(--s-3) + var(--mark) + var(--s-1)); bottom: calc(var(--s-1) - var(--s-3)); }
+.m-sheet .steps-list > li:has(> .step[open])::before { content: none; }
+.m-sheet .step-body { padding-left: 0; }
+.m-sheet .step-part { margin-left: var(--s-4); font-size: var(--fs-3); }
+.m-sheet .step-facts { margin-left: var(--s-4); }
+.m-sheet :is(.step-args, .step-lines).step-card, .m-sheet .step-detail.none { font-size: var(--fs-4); }
+.m-sheet .step-detail { font-size: var(--fs-3); }
+.m-sheet :is(.step-card, .code-box) { background: var(--surface-2); }
+.m-sheet .step-why > summary { display: flex; align-items: center; min-height: var(--tap); margin-left: var(--s-4); font-size: var(--fs-3); }
+.m-sheet .step-why > .step-thought { margin: 0 var(--s-4); }
+.steps-list .code-box { position: relative; overflow: hidden; }
 .steps-list .code-head { position: absolute; top: 0; right: 0; }
 .steps-list .code-lang { display: none; }
 .steps-list .copy-btn { display: grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; background: none; color: var(--text-3); }

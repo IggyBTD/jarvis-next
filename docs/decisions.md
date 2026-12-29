@@ -354,3 +354,11 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - CU-19 Refused keys hold in any order of the held keys: before, Shift+Alt+Tab and Shift+Ctrl+Esc passed.
 - OCR-01 Scans are read on the computer itself (`shared/ocr.js`, tesseract.js with English, Spanish and French), in one worker thread, 35 s for a call: six to eight pages, `from_page` for the rest. The text says that it comes from a scan and which pages were poor. A page counts as a scan with fewer than 40 letters and a picture on it. Not handled: pages upside down or sideways; handwriting and formulas will be poor.
 - OCR-02 A scanned PDF dropped into the chat goes to `/api/scan` (right to chat, 30 MB, memory only) and is not sent before it is read. The phone takes text files only, as before.
+
+## The steps, opened (2026-12-29)
+
+- ST-01 (owner, after Claude's app; changes J-01 in part) The conversation keeps one folded row. Opened, it is a line of steps with an icon for the kind of step and a thin line between them, in place of the box with hairlines. Icons come from the set the app has (`stepIcon` in `shared/steps.js`), so nothing new is loaded.
+- ST-02 On the phone the steps open in a sheet: a job of thirty steps no longer pushes the answer off the screen. It is the same list, moved there and back, so it goes on filling while it is open.
+- ST-03 Input and output are named and read as lines ("Name", "Type") wherever they are plain values. JSON is shown only where it is nested or was cut. What the model gets is unchanged.
+- ST-04 The second line of a step is what came of it, so the list can be read without opening anything; a failure stands there with its reason.
+- ST-05 Checked with the Impeccable, Apple HIG and Apple Design skills: 44 pt rows on the phone, state in words and shape and not only in colour, focus ring, reduced motion, light and dark, both designs.
