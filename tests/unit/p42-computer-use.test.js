@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { isDeed, judge, keyOk, never } from '../../agent/desktop/rules.js';
 import { createDesktop, outline } from '../../agent/desktop/manager.js';
-import { createHelper } from '../../agent/sidecars/desktop-helper.js';
+import { createHelper, sources } from '../../agent/sidecars/desktop-helper.js';
 import { registerComputerTools } from '../../server/core/computer-tools.js';
 import { cleanState, isWebOnly, markTainted, screenOnly, taintOf } from '../../server/core/taint.js';
 import { categoryScores } from '../../server/core/tool-select.js';
@@ -157,5 +157,5 @@ test('the words that bring it, and everyday ones that do not', () => {
 
 test('the Windows helper compiles as C# 5 and draws its overlay', { skip: spawnSync('mcs', ['--version']).status !== 0 && 'no C# compiler here' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-')), mcs = (...a) => { const r = spawnSync('mcs', ['-langversion:5', ...a], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); }; mcs('-target:library', `-out:${dir}/uia.dll`, path.join(ROOT, 'tests/desktop/uia-stubs.cs'));
-  mcs('-target:winexe', `-out:${dir}/jd.exe`, `-r:${dir}/uia.dll`, '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll', '-r:System.Web.Extensions.dll', path.join(ROOT, 'agent/desktop/JarvisDesktop.cs')); fs.rmSync(dir, { recursive: true });
+  mcs('-target:winexe', `-out:${dir}/jd.exe`, `-r:${dir}/uia.dll`, '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll', '-r:System.Web.Extensions.dll', ...sources()); fs.rmSync(dir, { recursive: true });
 });

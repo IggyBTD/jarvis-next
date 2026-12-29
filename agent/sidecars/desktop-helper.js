@@ -1,4 +1,4 @@
-// The helper program behind computer use (JarvisDesktop.cs): built on this computer from agent/desktop/JarvisDesktop.cs, with the compiler Windows
+// The helper program behind computer use (JarvisDesktop.cs): built on this computer from the .cs files in agent/desktop, with the compiler Windows
 // brings along, started when it is first needed, and spoken to in lines of JSON. It ends with the agent (its input closes).
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -9,16 +9,18 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { childEnv } from '../../shared/child-env.js';
 
-const SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'desktop', 'JarvisDesktop.cs');
-const BUILD = "$ErrorActionPreference='Stop'; Add-Type -Path $env:JARVIS_A_source -OutputAssembly $env:JARVIS_A_out -OutputType WindowsApplication -IgnoreWarnings -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing, System.Web.Extensions; 'built'";
+const SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'desktop');
+/** The C# files of the helper, in a fixed order */
+export const sources = (dir = SOURCE) => fs.readdirSync(dir).filter((f) => f.endsWith('.cs')).sort().map((f) => path.join(dir, f));
+const BUILD = "$ErrorActionPreference='Stop'; Add-Type -Path ($env:JARVIS_A_source -split '\|') -OutputAssembly $env:JARVIS_A_out -OutputType WindowsApplication -IgnoreWarnings -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing, System.Web.Extensions; 'built'";
 
 // The program for this very source; an older one is taken away
-export async function build({ dataDir, runProgram, source = SOURCE }) {
-  const dir = path.join(dataDir, 'desktop'), out = path.join(dir, `jarvis-desktop-${crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex').slice(0, 16)}.exe`);
+export async function build({ dataDir, runProgram, source = sources() }) {
+  const dir = path.join(dataDir, 'desktop'), out = path.join(dir, `jarvis-desktop-${crypto.createHash('sha256').update(source.map((f) => fs.readFileSync(f, 'utf8')).join('\n')).digest('hex').slice(0, 16)}.exe`);
   if (fs.existsSync(out)) return out;
   fs.mkdirSync(dir, { recursive: true });
   for (const f of fs.readdirSync(dir)) { try { fs.rmSync(path.join(dir, f)); } catch { /* still running: next time */ } }
-  const r = await runProgram({ file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', BUILD], env: { JARVIS_A_source: source, JARVIS_A_out: out }, timeoutMs: 60_000 });
+  const r = await runProgram({ file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', BUILD], env: { JARVIS_A_source: source.join('|'), JARVIS_A_out: out }, timeoutMs: 60_000 });
   if (r.code !== 0 || !fs.existsSync(out)) throw new Error(`the helper for using programs could not be built: ${(r.stderr || r.stdout || 'no answer').trim().slice(0, 300)}`);
   return out;
 }

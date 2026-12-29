@@ -6,6 +6,7 @@
 //   - Esc stops it. While the person uses the mouse or keyboard it waits. It notices only that they do and whether it was Esc; no key is kept.
 // Which programs it may touch and what needs a question is decided in rules.js and manager.js; here every action checks again that the window is
 // the one it was told, so nothing is typed into another program that came to the front.
+// Larger parts of their own stand in other .cs files of this folder (partial classes); they are built together.
 // Written in C# 5: that is what Windows' own compiler takes.
 using System;
 using System.Collections.Generic;
@@ -81,7 +82,7 @@ public static class Win {
 // light and dark alike, as the rail of the app is, since it lies over windows of any colour. Flat; nothing moves by itself or repeats. Kept apart
 // from the windows so that they can be looked at without Windows (tests/desktop/preview.cs). Colours: the dark values of src/nodes/tokens.css.
 public enum Mood { Working, Asking, Stopped }
-public static class Art {
+public static partial class Art {
   static readonly Color Bg = Color.FromArgb(18, 23, 24), Line = Color.FromArgb(54, 66, 68), Text = Color.FromArgb(233, 239, 237), Text2 = Color.FromArgb(179, 192, 190), Text3 = Color.FromArgb(148, 163, 161), Teal = Color.FromArgb(63, 193, 176);
   static Color Of(Mood m) { return SystemInformation.HighContrast ? SystemColors.Highlight : m == Mood.Stopped ? Text3 : Teal; } // stopping is the person's choice and no fault, so it is grey and not red
   static Color Hc(Color c, Color high) { return SystemInformation.HighContrast ? high : c; }
@@ -229,7 +230,7 @@ class Card : Layer {
   protected override void OnMouseUp(MouseEventArgs e) { int n = At(e.Location), was = down; down = -1; if (was >= 0 && was == n) Answer(n == 1); else Draw(); }
 }
 
-class Overlay {
+partial class Overlay {
   readonly Form ui; readonly Layer[] sides = { new Layer(), new Layer(), new Layer(), new Layer() }, corners = { new Layer(), new Layer(), new Layer(), new Layer() }; readonly Layer target = new Layer(), ring = new Layer(), pointer = new Layer(), notch = new Layer(); readonly Card card = new Card();
   readonly System.Windows.Forms.Timer rest = new System.Windows.Forms.Timer { Interval = 45000 }; readonly bool eleven = Build() >= 22000;
   Point at; bool shown, foot, grey; float k = 1, text = 1; IntPtr window; Rectangle box, notchBox; string app = "", what = ""; Mood mood; bool carded;
@@ -295,7 +296,7 @@ class Overlay {
 class Item { public AutomationElement El; public IntPtr Wnd; public Rectangle Box; public string Name, Role; public bool Password; }
 class Refused : Exception { public Refused(string m) : base(m) { } }
 
-public static class JarvisDesktop {
+public static partial class JarvisDesktop {
   static Form ui; static Overlay show; static readonly object pipe = new object(); static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 40 };
   static Dictionary<int, Item> items = new Dictionary<int, Item>(); static IntPtr lookedAt;
   static volatile int lastUser, stoppedTurn = -1, turn; static IntPtr mouseHook, keyHook; static Win.HookProc onMouse, onKey; static Win.POINT lastMouse, press; static int pressAt; static bool pressReal;
