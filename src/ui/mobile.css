@@ -391,6 +391,7 @@ button.m-art-card:active { transform: scale(0.98); background: var(--surface-3);
 .av-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .av-btn.danger { border-color: var(--danger); color: var(--danger); }
 #ask-dialog .av-btn { height: var(--tap); }
+#ask-dialog .av-input { height: var(--tap); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); color: var(--text); font: inherit; font-size: 16px; /* under 16 iOS zooms in */ }
 .av-select { min-height: var(--tap); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); color: var(--text); font: 400 var(--fs-5)/var(--lh-md) var(--sans); }
 #m-memory { padding: 0 var(--s-1); }
 #m-memory .mem-head { align-items: center; }

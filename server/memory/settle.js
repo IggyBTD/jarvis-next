@@ -212,16 +212,22 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
   let pause = 0;
   let timer = null;
   let off = null;
-  const stopped = new AbortController();
+  let run = new AbortController(); // ends what is under way: the server stops, or everything is forgotten
+  let era = 0; // one more each time everything is forgotten; what was asked of the model before that is never written down
+  let workEra = 0;
 
   // One small request. Throws PreemptedError when somebody wants the model.
-  function ask({ system, format, max }, data) {
-    return queue.run('idle', async (signal) => {
+  async function ask({ system, format, max }, data) {
+    const over = () => { if (workEra !== era) throw Object.assign(new Error('everything was forgotten'), { name: 'AbortError' }); };
+    over();
+    const answer = await queue.run('idle', async (signal) => {
       if (busy.size) throw new PreemptedError();
       if (!(await isLoaded(llm))) throw Object.assign(new Error('no model is loaded'), { name: 'NotLoaded' });
       const r = await llm.chat({ messages: [{ role: 'system', content: system }, { role: 'user', content: data }], tools: null, use: 'digest', signal, maxTokens: max, quiet: true, format });
       return readJson(r.content);
-    }, { signal: stopped.signal });
+    }, { signal: run.signal });
+    over();
+    return answer;
   }
   const learning = () => store.settings().learn !== false;
 
@@ -233,7 +239,7 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
     if (about?.kind === 'thread') all.push({ role: 'assistant', ts: conv.messages[0].ts, text: `Sir, may I ask after this: ${about.text}${about.ask ? ` ${about.ask}` : ''}` });
     let size = 0;
     let to = from;
-    let hidden = false;
+    let hidden = from > 0 && store.forgottenHas({ sources: [{ convId: conv.id, ts: conv.messages[from - 1].ts }] }); // the reply to something forgotten can stand first
     let cut = false;
     for (; to < conv.messages.length && size < CHUNK; to++) {
       const m = conv.messages[to];
@@ -327,7 +333,7 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
       }
 
       // the answers took a while: the chat may be gone, or he may have turned learning off
-      if (conversations.peek(convId)?.createdAt !== conv.createdAt || !learning()) { draft = { key: '' }; return true; }
+      if (conversations.peek(convId)?.createdAt !== conv.createdAt || !learning() || workEra !== era) { draft = { key: '' }; return true; }
       if (!d.checked) {
         tries.set(key, (tries.get(key) ?? 0) + 1);
         if (tries.get(key) < 2) return false; // once more, later
@@ -384,6 +390,7 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
   // A chat or the night, one at a time; whatever stopped it, it is tried again at a later tick.
   async function work(job) {
     if (working) return false;
+    workEra = era;
     working = job();
     try { return await working; } catch (e) {
       if (e instanceof PreemptedError || e.name === 'AbortError') return false;
@@ -421,7 +428,17 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
       timer ??= setInterval(() => { tick().catch((e) => log(`memory: ${e.name}`)); }, tickMs);
       timer.unref?.();
     },
-    stop() { clearInterval(timer); timer = null; off?.(); off = null; stopped.abort(); },
+    stop() { clearInterval(timer); timer = null; off?.(); off = null; run.abort(); },
+    // Everything goes: what he knows, what he is learning at this moment, and what was said up to now in chats he has not read yet.
+    forgetAll() {
+      era += 1;
+      run.abort();
+      run = new AbortController();
+      draft = { key: '' };
+      tries.clear();
+      store.clear();
+      quiet.clear();
+    },
     settle: settleOne,
     sleep: sleepNow,
     tick, // for tests, with idle()

@@ -316,17 +316,23 @@ export function mountMemory(root, host) {
       toggle('learn', learn, 'Learn from our chats', 'He writes a chat down once it has been quiet for ten minutes, and puts everything in order at night. Only what you type or say counts, not files, mail or web pages.'),
       toggle('forward', forward, 'Bring things up himself', 'One line a day at most, in the greeting of a new chat. Never about health, family, money or anything else that is delicate.'),
     ];
-    if (data.items.length || data.episodes.length || data.story?.lines?.length) rows.push(el('div', { className: 'mem-row' }, el('div', {}, el('span', { textContent: 'Forget everything' }), el('span', { className: 'mem-note', textContent: 'The whole book goes. Your chats stay.' })), Object.assign(button('Forget', forgetAll, { key: 'forget', cls: 'danger' }), { ariaLabel: 'Forget everything' })));
+    if (data.items.length || data.episodes.length || data.story?.lines?.length || Number(data.status?.waiting)) rows.push(el('div', { className: 'mem-row' }, el('div', {}, el('span', { textContent: 'Forget everything' }), el('span', { className: 'mem-note', textContent: 'The whole book goes, and what he has not read yet. Your chats stay. You are asked three times.' })), Object.assign(button('Forget', forgetAll, { key: 'forget', cls: 'danger' }), { ariaLabel: 'Forget everything' })));
     return section('Settings', ...rows);
   }
   async function forgetAll() {
     const n = (kinds) => data.items.filter((i) => kinds.includes(i.kind)).length;
     const lost = [data.story?.lines?.length && 'the story', n(['fact', 'habit', 'pattern', 'own', 'joke']) && count(n(['fact', 'habit', 'pattern', 'own', 'joke']), 'thing he knows', 'things he knows'), n(['person']) && count(n(['person']), 'entry about people', 'entries about people'), n(['thread']) && count(n(['thread']), 'thing to come back to', 'things to come back to'), data.episodes.length && count(data.episodes.length, 'diary entry', 'diary entries')].filter(Boolean);
     const list = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0];
-    if (!await host.ask({ title: 'Forget everything?', text: `JARVIS loses ${list}, also what you wrote yourself. Your chats stay. This cannot be undone.`, action: 'Forget everything', danger: true })) return;
+    // three boxes, each with one thing to know; Cancel or Esc in any of them ends it with nothing changed
+    const steps = [
+      { title: 'Forget everything?', text: list ? `JARVIS loses ${list}, also what you wrote here yourself.` : 'JARVIS has nothing written down yet, but there are chats he has still to read.', action: 'Continue' },
+      { title: 'Unread chats are forgotten too', text: 'Everything you have said until now counts as forgotten, also in chats he has not learned from yet. He will not learn it later or look it up. Your chats stay in the list, and inside an old chat he can still read that chat. What you say from now on he can learn again.', action: 'Continue' },
+      { title: 'This cannot be undone', text: 'There is no copy and no way back. Type FORGET to confirm.', action: 'Forget everything', type: 'FORGET' },
+    ];
+    for (const [i, s] of steps.entries()) if (!await host.ask({ ...s, note: `Step ${i + 1} of ${steps.length}. Nothing has been forgotten yet.`, danger: true })) return;
     for (const g of going.values()) clearTimeout(g.timer);
     going.clear();
-    try { await host.api('/memory', { method: 'DELETE', body: JSON.stringify({ all: true }) }); open.clear(); whole.clear(); search.value = query = ''; only = null; host.say('Everything is forgotten.'); } catch (e) { host.say(`Nothing was forgotten: ${e.message}`); }
+    try { await host.api('/memory', { method: 'DELETE', body: JSON.stringify({ all: true }) }); open.clear(); whole.clear(); search.value = query = ''; only = null; host.say('Everything is forgotten, unread chats too.'); } catch (e) { host.say(`Nothing was forgotten: ${e.message}`); }
     await load();
     addBtn.focus();
   }

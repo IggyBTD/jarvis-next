@@ -30,7 +30,7 @@ export function createMemoryRoutes({ mind, bus = null, now = () => new Date() })
       case 'GET ': return ok({ settings: store.settings(), status: keeper.status(), story: store.story(), items: store.items(), episodes: store.episodes() });
       case 'DELETE ':
         if ((await body()).all !== true) return bad('Send all: true to forget everything.');
-        return done(store.clear(), { ok: true });
+        return done(keeper.forgetAll(), { ok: true });
       case 'POST items': {
         const b = await body();
         if (!KINDS.includes(b.kind)) return bad('Choose what kind of memory this is.');

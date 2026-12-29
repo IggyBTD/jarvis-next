@@ -102,8 +102,11 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
   const kept = { error: 'the user keeps this one himself' };
   const gone = { error: 'the user had this forgotten' };
 
-  const forgottenHas = ({ text, sources } = {}) => (!!text && state.forgotten.texts.includes(hashOf(text))) || arr(sources).some((s) => s && state.forgotten.refs.includes(refOf(s)));
+  // before: when he had everything forgotten. All he said until then counts as forgotten, read or not, in every chat; a message without a readable time too.
+  const saidBefore = (ts) => !!state.forgotten.before && !(Date.parse(ts) > Date.parse(state.forgotten.before));
+  const forgottenHas = ({ text, sources } = {}) => (!!text && state.forgotten.texts.includes(hashOf(text))) || arr(sources).some((s) => s && (saidBefore(s.ts) || state.forgotten.refs.includes(refOf(s))));
   const forget = (texts, sources) => ({
+    ...state.forgotten,
     refs: [...new Set([...state.forgotten.refs, ...sources.map(refOf)])].slice(-MOST.forgotten), texts: [...new Set([...state.forgotten.texts, ...texts.map(hashOf)])].slice(-MOST.forgotten),
   });
   const storyWithout = (id) => ({ ...state.story, lines: state.story.lines.filter((l) => !l.from.includes(id)) });
@@ -230,12 +233,13 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
       if (faded.size) { keepItems(items.map((i) => (faded.has(i) ? { ...i, state: 'archived' } : i))); onChange(); }
       return { archived: faded.size };
     },
-    // Everything he knows, files set aside included. How far each chat was read stays, or he would learn it all again tonight.
+    // Everything he knows, files set aside included, and everything said up to now that he has not read yet (`before`).
+    // How far each chat was read stays. keeper.forgetAll() calls this: it also stops what is being learned at this moment.
     clear() {
       const forgotten = forget([...items.flatMap((i) => [i.text, ...i.was.map((w) => w.text)]), ...episodes.map((e) => e.text)], items.flatMap((i) => i.sources));
       for (const f of fs.readdirSync(dir)) if (/\.(?:damaged-\d+\.json|tmp)$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
       fs.rmSync(old, { force: true });
-      keepState({ ...blank(), forgotten, cursors: state.cursors, settings: state.settings, tookOver: true });
+      keepState({ ...blank(), forgotten: { ...forgotten, before: iso() }, cursors: state.cursors, settings: state.settings, tookOver: true });
       keepItems([]);
       keepEpisodes([]);
       onChange();

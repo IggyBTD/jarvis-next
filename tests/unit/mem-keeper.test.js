@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createKeeper, ownWords, resolveDay, readJson, checkItem } from '../../server/memory/settle.js';
 import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, COMPARE, THREADS, PATTERNS, UPDATES } from '../../server/memory/keeper-prompts.js';
 import { createStore } from '../../server/memory/store.js';
+import { createRecall } from '../../server/memory/recall.js';
 import { createConversations } from '../../server/core/conversations.js';
 import { createBus } from '../../server/core/event-bus.js';
 import { createQueue } from '../../server/core/llm-queue.js';
@@ -523,4 +524,44 @@ test('a later chat that makes a note untrue rewrites it, with his words as proof
   assert.equal(store.item(id).was.at(-1).text, 'Has a kayak with a leak.');
   assert.ok(texts(store).includes('Keeps the kayak in the shed.'));
   assert.ok(!c.asked.filter((a) => a.what === 'updates').at(-1).data.includes('shed'), 'his own note is not offered for rewriting');
+});
+
+test('forget everything: a chat he has not read yet is never learned, nor looked up; what is said afterwards is', async (t) => {
+  const { c, chat, learns, keeper, store, conversations, make } = setup(t);
+  keeper.start();
+  chat('c-old', 'I keep bees on the roof.', 'J: Admirable, sir.');
+  chat('c-half', 'I sing in a choir.');
+  c.at += 1000;
+  keeper.forgetAll();
+  assert.equal(keeper.status().waiting, 0);
+  const recall = createRecall({ store, conversations, now: () => new Date(c.at) });
+  assert.deepEqual(recall.search('bees roof'), []);
+  // the reply to a forgotten message, and something new, come after it
+  chat('c-half', 'J: A tenor, I presume.', 'I moved to Lyon.');
+  learns({ quote: 'I keep bees on the roof', text: 'Keeps bees.' }, { quote: 'I sing in a choir', text: 'Sings in a choir.' }, { quote: 'I moved to Lyon', text: 'Moved to Lyon.' });
+  const later = make(); // also after a restart
+  t.after(() => later.stop());
+  for (const id of ['c-old', 'c-half']) assert.equal(await later.settle(id), true);
+  assert.deepEqual(texts(store), ['Moved to Lyon.']);
+  assert.doesNotMatch(c.asked.map((a) => a.data).join('\n'), /bees|choir|tenor/, 'the model is not even shown it');
+});
+
+test('forget everything while he is learning: the answer that was under way is not written down', async (t) => {
+  for (const step of ['items', 'diary', 'check']) {
+    const { c, chat, keeper, store } = setup(t);
+    chat('c-1', 'I keep bees on the roof.');
+    let reached, release;
+    const there = new Promise((r) => { reached = r; }), held = new Promise((r) => { release = r; });
+    const usual = { items: { items: [note({ quote: 'I keep bees on the roof', text: 'Keeps bees.' })] }, diary: { ...ENTRY, text: 'He keeps bees.' } };
+    Object.assign(c.answers, usual, { [step]: async (data) => { reached(); await held; return usual[step] ?? verdicts(data); } });
+    const run = keeper.settle('c-1');
+    await there;
+    c.at += 1000;
+    keeper.forgetAll();
+    release();
+    await run;
+    c.answers = usual;
+    await keeper.settle('c-1');
+    assert.deepEqual([store.items().length, store.episodes().length], [0, 0], step);
+  }
 });

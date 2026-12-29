@@ -166,17 +166,34 @@ test('the whole book: its parts in order, guesses apart, faded ones folded, sear
   await p.context().close();
 });
 
-test('forget everything names what is lost and asks first', async () => {
+test('forget everything asks three times, says what each step means, and only the typed word does it', async () => {
   fact('Collects lighthouse postcards.');
   store().put({ kind: 'person', by: 'user', text: 'Older sister, reads law.', people: ['Marieke'] });
   await book();
   await page.click('[data-key="forget"]');
-  assert.match(await page.innerText('#ask-dialog'), /1 thing he knows and 1 entry about people[\s\S]*cannot be undone/);
+  assert.match(await page.innerText('#ask-dialog'), /1 thing he knows and 1 entry about people[\s\S]*Step 1 of 3/);
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
   await page.keyboard.press('Escape');
   assert.equal(store().items().length, 2);
+  const next = async (title) => { await page.click('#ask-dialog .danger'); await page.waitForSelector(`#ask-dialog h2:text-is("${title}")`); };
   await page.click('[data-key="forget"]');
-  await page.click('#ask-dialog .danger');
+  await next('Unread chats are forgotten too');
+  assert.match(await page.innerText('#ask-dialog'), /not learned from yet[\s\S]*Step 2 of 3/);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#ask-dialog', { state: 'detached', timeout: 3000 });
+  assert.equal(store().items().length, 2, 'left at the second step: nothing is gone');
+  await page.click('[data-key="forget"]');
+  await next('Unread chats are forgotten too');
+  await next('This cannot be undone');
+  assert.equal(await page.isDisabled('#ask-dialog .danger'), true);
+  await page.fill('#ask-dialog input', 'yes');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.isDisabled('#ask-dialog .danger'), true);
+  assert.equal(store().items().length, 2, 'another word does nothing');
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/forget-3.png` });
+  await page.fill('#ask-dialog input', 'forget');
+  await page.keyboard.press('Enter');
   await waitFor(() => store().items().length === 0);
   await page.waitForSelector('#page-memory:has-text("Nothing is written here yet")');
 });
@@ -380,3 +397,27 @@ test('the phone: the page from the drawer, a private chat, the follow-up', async
 });
 
 test('no script errors', () => assert.deepEqual(errors.filter((e) => !/transformCallback/.test(e)), []));
+
+test('the phone: forget everything is locked until the word is there, and the field can be tapped', async () => {
+  fact('Keeps bees.');
+  const p = await openPhone();
+  await p.click('#m-menu');
+  await p.waitForTimeout(350);
+  await p.click('#m-d-memory');
+  await p.click('[data-key="forget"]');
+  await p.click('#ask-dialog .danger');
+  await p.waitForSelector('#ask-dialog h2:text-is("Unread chats are forgotten too")');
+  await p.click('#ask-dialog .danger');
+  await p.waitForSelector('#ask-dialog input');
+  await p.waitForTimeout(300);
+  const look = () => p.evaluate(() => { const f = document.querySelector('#ask-dialog input'), b = document.querySelector('#ask-dialog .danger'); return { h: f.getBoundingClientRect().height, font: parseFloat(getComputedStyle(f).fontSize), off: b.disabled, pale: Number(getComputedStyle(b).opacity) < 0.6 }; });
+  const a = await look();
+  assert.ok(a.h >= 44 && a.font >= 16, JSON.stringify(a)); // under 16 px iOS zooms in
+  assert.deepEqual([a.off, a.pale], [true, true]);
+  if (process.env.SHOTS_DIR) await p.screenshot({ path: `${process.env.SHOTS_DIR}/forget-phone-3.png` });
+  await p.fill('#ask-dialog input', 'Forget');
+  assert.equal((await look()).off, false);
+  await p.click('#ask-dialog .danger');
+  await waitFor(() => store().items().length === 0);
+  await p.context().close();
+});
