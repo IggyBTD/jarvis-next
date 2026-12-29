@@ -57,6 +57,17 @@ For each note:
 One note for each thing, never two for the same.`,
 };
 
+// ---- a phrase of his own that he explained ----------------------------------------------------------------------------------------------
+export const PHRASES = {
+  max: 400,
+  format: obj({ phrases: list(obj({ phrase: str, means: str, again: oneOf('every time he says it', 'only this once') }), 2) }),
+  system: `You read a chat between USER and JARVIS, his assistant. Sometimes USER says a short phrase of his own that stands for a set of actions ("battle stations"), JARVIS does not know it and asks, and USER explains what to do. ${DATA}
+- phrase: the exact words of that phrase, copied from USER's message.
+- means: the exact words of USER that say what to do, copied and never translated or completed.
+- again: "every time he says it" only when the phrase is a name of his own for those actions. "only this once" for a plain request that lacked a detail: "play some music", "which?", "open Spotify, jazz" is only this once.
+No such phrase: {"phrases": []}. When unsure, leave it out.`,
+};
+
 // ---- what a later chat makes untrue -----------------------------------------------------------------------------------------------
 export const UPDATES = {
   max: 400,

@@ -9,7 +9,8 @@ import { isLoaded } from '../core/chat-names.js';
 import { PreemptedError } from '../core/llm-queue.js';
 import { localParts } from '../core/scheduler.js';
 import { isTainted, stateOf } from '../core/taint.js';
-import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, UPDATES } from './keeper-prompts.js';
+import { taught, explained, proven, keepPhrase, readPhrase } from './phrases.js';
+import { ITEMS, PHRASES, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, UPDATES } from './keeper-prompts.js';
 import { createSleep, wordsOf } from './sleep.js';
 import { isDelicate, isKin, langOf, ownWords, stems } from './text.js';
 
@@ -131,6 +132,7 @@ export function checkItem(x, { mine, convId, timezone }) {
   if (!['fact', 'habit', 'person', 'thread'].includes(x.kind)) return null;
   const from = [...mine].sort((a, b) => (b.n === x.message) - (a.n === x.message)).find((m) => holds(m.text, x.quote)); // the model counts badly, the words decide
   if (!from || HYPO.test(sentenceOf(from.text, x.quote))) return null;
+  if (readPhrase({ kind: 'habit', text: x.text }) || taught(from.text)) return null; // a phrase of his is kept in his own words (phrases.js), never in the model's
   let kind = x.kind;
   // the day may stand in another message than the proof ("it is on the 28th" ... "all right, I am going"): counted from the message that names it
   const named = typeof x.when === 'string' && flat(x.when) ? [from, ...mine.filter((m) => m !== from).reverse()].find((m) => ` ${flat(m.text)} `.includes(` ${flat(x.when)} `)) : null;
@@ -269,12 +271,22 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
       if (from >= conv.messages.length) return true;
       if (busy.has(convId)) return false;
       const p = piece(conv, from);
-      if (p.mine.every((m) => trivial(m.text))) { store.setCursor(convId, p.to); continue; }
-
       const key = `${convId}:${from}:${p.to}`;
       if (draft.key !== key) draft = { key };
       const d = draft;
       const data = wrapUntrusted('chat', p.shown, { max: 20_000 });
+      // "Lock me in." "What shall I do, sir?" "Open Spotify, jazz noir": a phrase of his, for the next time. Asked only of a chat that has that shape.
+      if (!d.phrases && explained(p.all)) {
+        const a = await ask(PHRASES, `${data}\n\nWhich phrase of his own did USER explain? Usually none: then an empty list.`);
+        if (!conversations.peek(convId) || !learning()) return true;
+        d.phrases = true;
+        for (const x of Array.isArray(a?.phrases) ? a.phrases.slice(0, 2) : []) {
+          const own = x?.again === 'every time he says it' ? proven(x, p.mine.map((m) => m.text)) : null;
+          if (own) keepPhrase(store, own, { by: 'jarvis', sources: [{ convId, ts: p.mine.at(-1).ts, quote: own.phrase }] });
+        }
+      }
+      if (p.mine.every((m) => trivial(m.text))) { store.setCursor(convId, p.to); continue; }
+
       const before = store.episodes({ convId }).at(-1);
       const goesOn = before && Date.parse(p.all[0].ts) - Date.parse(before.to) < DAY / 4 ? before : null; // the same sitting: its entry is written again, for the whole of it
       d.items ??= await ask(ITEMS, `${data}\n\nWrite down what USER said about himself that is worth keeping, or an empty list.`);
@@ -351,7 +363,7 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
     const told = wordsOf({ text: p.mine.map((m) => m.text).join(' '), cues: [], people: [] });
     const since = p.mine[0]?.ts ?? '';
     return store.items({ state: 'live' })
-      .filter((it) => ['fact', 'person', 'thread', 'habit'].includes(it.kind) && it.by !== 'user' && !it.pinned && it.sources.every((s) => s.ts < since))
+      .filter((it) => ['fact', 'person', 'thread', 'habit'].includes(it.kind) && it.by !== 'user' && !it.pinned && !readPhrase(it) && it.sources.every((s) => s.ts < since))
       .map((it) => ({ it, n: [...wordsOf(it)].filter((w) => told.has(w)).length }))
       .filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 8).map((x) => x.it);
   }

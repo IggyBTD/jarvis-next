@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createStore } from './store.js';
 import { createRecall } from './recall.js';
 import { createKeeper } from './settle.js';
+import { taught, phraseIn, keepPhrase, phraseNote, taughtNote } from './phrases.js';
 import { stateOf, isTainted } from '../core/taint.js';
 import { wrapUntrusted } from '../../shared/util.js';
 
@@ -54,6 +55,23 @@ export function createMind({ dataDir, llm, queue, conversations, bus, timezone =
       try { text = given('What you know of the user', 'your memory', recall.always()); } catch (e) { fault(e); }
       kept.set(conv.id, { text, at: now().getTime() });
       return text;
+    },
+    // A phrase of his own (phrases.js), taught in this message or said in it: { note, means }, or null. note goes with the message, in the request
+    // only; means: what it stands for when he says it, so that the tools for that are at hand.
+    phrase({ conv, text }) {
+      try {
+        const t = conv.private ? null : taught(text);
+        if (t) {
+          const r = keepPhrase(store, t, { sources: [{ convId: conv.id, ts: conv.messages.findLast((m) => m.role === 'user').ts, quote: t.phrase }] });
+          if (r.error) return null; // a password in it, a full disk: the model answers as to any message
+          if (!r.repeated) bus?.publish('memory.added', { id: r.id, text: r.text, convId: conv.id });
+          return { note: taughtNote(t), means: null };
+        }
+        const p = phraseIn(text, store.items({ kind: 'habit', state: 'live' }));
+        if (!p) return null;
+        if (p.exact) store.touch([p.id]);
+        return { note: phraseNote(p), means: p.means, exact: p.exact };
+      } catch (e) { fault(e); return null; }
     },
     // the person forgot or changed something: no chat goes on with the old block
     refresh: () => kept.clear(),

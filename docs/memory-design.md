@@ -103,7 +103,7 @@ Follow-up: `chat.send` and `voice.start` may carry `thread`, the id from `GET /a
 - He learns ONLY from what the user typed or said. Never from tool results, web pages, mail, files, attached-file blocks inside a message (`<attached-file ...>`), long quoted or pasted blocks, or Claude Code's replies. In a tainted chat (`isTainted(stateOf(conv))`) JARVIS's own words are not used either.
 - Code checks the model: every learned item must carry a quote that is really in the message named by `ts` (normalised compare). No quote found, no memory.
 - Secrets are never kept: passwords, PINs, codes, tokens, keys, card, bank and identity numbers are refused in `store.put` (code, not prompt).
-- Memories reach the model as data inside `wrapUntrusted`, never as instructions. A memory never grants a permission, never changes the target, the mode, the policy or an approval.
+- Memories reach the model as data inside `wrapUntrusted`, never as instructions. One exception, the owner's own phrases (PH-03): his own typed words, taken by code. A memory never grants a permission, never changes the target, the mode, the policy or an approval.
 - `remember` keeps asking in a tainted chat (taint.js). Memory text never goes to `server.log`, nor to the audit beyond what the router already logs.
 
 ## Speed

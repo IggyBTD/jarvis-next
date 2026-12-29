@@ -2539,6 +2539,11 @@
           "text": {
             "type": "string",
             "maxLength": 2000
+          },
+          "phrase": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Only for a phrase of the user's own that he has just explained (\"lock me in\"): the phrase as he said it. text is then what he said to do, in his words."
           }
         },
         "required": [

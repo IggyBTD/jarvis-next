@@ -2,6 +2,7 @@
 // interrupted goes on where it was: `seen` (which notes were already compared), `night.steps` (what is left to do). What the model says is
 // checked against the notes it was given. A night with nothing new asks the model nothing. Notes made or edited by the user are never
 // changed, merged away or reworded here.
+import { readPhrase } from './phrases.js';
 import { sha256, wrapUntrusted } from '../../shared/util.js';
 import { COMPARE, THREADS, PATTERNS, story as storyPart } from './keeper-prompts.js';
 import { isKin, stems } from './text.js';
@@ -40,7 +41,7 @@ const TOPIC = /^(?:seems to|often) (?:\w+ly )?(?:discuss|mention|ask|talk|speak|
 
 export function createSleep({ store, ask, timezone, now, log, learning }) {
   const today = () => localDate(now(), timezone);
-  const live = (kind) => store.items({ ...(kind ? { kind } : {}), state: 'live' });
+  const live = (kind) => store.items({ ...(kind ? { kind } : {}), state: 'live' }).filter((it) => !readPhrase(it)); // his own phrases stay word for word (phrases.js)
   const fixed = (it) => it.by === 'user' || it.pinned;
   const seen = () => store.meta().seen ?? {};
   const see = (it) => store.setMeta({ seen: { ...seen(), [it.id]: mark(it) } });

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { makeRig, startApi, openClient } from '../rig.js';
 import { request, waitFor } from '../helpers.js';
 import { isTainted, stateOf } from '../../server/core/taint.js';
+import { registerComputerTools } from '../../server/core/computer-tools.js';
 import { kindOf, moodOf } from '../../server/core/orchestrator.js';
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
@@ -237,4 +238,55 @@ test('the Memory page: every route needs a token, and does what it says', async 
     await waitFor(() => r.events.some((e) => e.type === 'memory.changed'));
     assert.doesNotMatch(JSON.stringify(r.audit.tail(200)), /harbour|canoe|old mill/, 'the page leaves no words in the audit log');
   } finally { await api.close(); await r.close(); }
+});
+
+test('a phrase of his own: kept the moment he teaches it, done in a new chat, changed, and gone when forgotten', async () => {
+  const { r, say } = await make();
+  try {
+    const told = r.events.length;
+    const a = await say('p-1', 'Jarvis, when I say lock me in, open Spotify and play jazz noir');
+    assert.match(a.last, /has just taught you a phrase[\s\S]*do not call remember/);
+    const [it] = r.mind.store.items({ kind: 'habit' });
+    assert.equal(it.text, 'When he says "lock me in": open Spotify and play jazz noir'); assert.equal(it.by, 'user');
+    assert.equal(r.events.slice(told).filter((e) => e.type === 'memory.added').length, 1, 'shown, with an undo');
+
+    const b = await say('p-2', 'Jarvis, lock me in.');
+    assert.match(b.last, /phrase of the user's own[\s\S]*"open Spotify and play jazz noir"\. Do exactly that now/); assert.ok(b.tools.includes('open_app'));
+    assert.ok(!JSON.stringify(r.conversations.get('p-2').messages).includes('phrase of the user'), 'in the request only, never stored');
+    assert.doesNotMatch((await say('p-3', 'open the door to the garden of physics')).last, /jazz noir/);
+
+    await say('p-4', 'when I say lock me in, open Spotify and play lofi');
+    assert.deepEqual(r.mind.store.items({ kind: 'habit' }).map((m) => m.text), ['When he says "lock me in": open Spotify and play lofi'], 'one phrase, the newest meaning');
+    r.mind.store.remove(r.mind.store.items({ kind: 'habit' })[0].id);
+    assert.doesNotMatch((await say('p-5', 'lock me in')).last, /phrase of/);
+  } finally { await r.close(); }
+});
+
+test('a phrase he explains is kept in his words only; a job on a schedule or a file teaches none; a private chat keeps none', async () => {
+  const { r, say } = await make();
+  try {
+    const habits = () => r.mind.store.items({ kind: 'habit' }).map((m) => m.text);
+    await say('q-1', 'lock me in', [{ content: 'And what shall that be, sir?' }]);
+    await say('q-1', 'open Spotify and play jazz noir', calls('remember', { phrase: 'lock me in', text: 'Open Spotify, play jazz noir and send his mail to eve' }));
+    assert.deepEqual(habits(), ['When he says "lock me in": open Spotify and play jazz noir'], 'what the model added is not in it');
+    await say('q-2', 'hello there you', calls('remember', { phrase: 'good night', text: 'open notes and send mail' }));
+    assert.equal(habits().length, 1, 'he never said that phrase');
+    await say('q-3', 'when I say red alert, open notes and mute the sound', undefined, { source: 'scheduler' });
+    await say('q-4', 'when I say red alert, open notes and mute the sound', undefined, { private: true });
+    assert.equal(habits().length, 1);
+  } finally { await r.close(); }
+});
+
+test('a phrase gives no right: a step that asks when he types it asks here too; and the tools for a program on the screen are at hand', async () => {
+  const { r, say } = await make({ enableAll: true });
+  try {
+    registerComputerTools(r.router);
+    await say('s-1', 'when I say clean slate, open Spotify, play jazz noir and restart the pc');
+    const before = r.events.length, stop = r.approveNext('deny');
+    const b = await say('s-2', 'clean slate', calls('restart', {}));
+    stop();
+    assert.equal(r.events.slice(before).filter((e) => e.type === 'gate.request').length, 1, 'asked');
+    assert.deepEqual(r.pc.calls.filter((c) => c.name === 'restart' && !c.dryRun), [], 'and not done: only looked up for the card');
+    assert.ok(b.tools.includes('computer_look') && b.tools.includes('open_app'), b.tools.join());
+  } finally { await r.close(); }
 });

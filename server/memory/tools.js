@@ -2,7 +2,8 @@
 // instructions, and the router wraps it as such. remember asks first in a chat that has read outside content (core/taint.js), and every
 // note it keeps is announced to every client with its whole text and an undo (memory.added), so a planted one is seen at once.
 import { stateOf, isTainted } from '../core/taint.js';
-import { stems } from './text.js';
+import { stems, ownWords } from './text.js';
+import { proven, keepPhrase } from './phrases.js';
 
 const LIST_MAX = 30;
 const LOCKED = 'The chats are locked. They can be opened with the padlock.'; // the sender's window is locked (core/chat-lock.js)
@@ -47,10 +48,14 @@ export function registerMemoryTools(router, { mind, conversations, bus = null })
   const { store, recall } = mind;
   const reg = (name, handler, extra = {}) => router.register({ name, handler, ...extra });
 
-  reg('remember', ({ text }, ctx) => {
+  reg('remember', ({ text, phrase }, ctx) => {
     const conv = ctx?.conversation;
     const said = conv?.private ? null : conv?.messages.findLast((m) => m.role === 'user'); // of a private chat only what he was asked to keep, not the words around it
-    const r = store.put({ kind: 'fact', text, by: 'user', sure: 'told', sources: said ? [{ convId: conv.id, ts: said.ts, quote: said.content.replace(/<attached-file[\s\S]*/, '').slice(0, 160) }] : [] });
+    // a phrase of his that he has just explained: kept in his words, not in the model's
+    const mine = phrase && conv ? conv.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => ownWords(m.content)) : [];
+    const own = mine.length ? proven({ phrase, means: text }, mine) ?? proven({ phrase, means: mine.at(-1) }, mine) : null;
+    if (phrase && !own) return { error: 'a phrase is kept only when the user said it as a message of its own and then said what to do. Ask him: "When you say it, what shall I do?"' };
+    const r = own ? keepPhrase(store, own, { sources: said ? [{ convId: conv.id, ts: said.ts, quote: own.phrase }] : [] }) : store.put({ kind: 'fact', text, by: 'user', sure: 'told', sources: said ? [{ convId: conv.id, ts: said.ts, quote: said.content.replace(/<attached-file[\s\S]*/, '').slice(0, 160) }] : [] });
     if (r.error) return { error: r.error };
     if (r.repeated) return { id: r.id, saved: true, note: 'already remembered' };
     bus?.publish('memory.added', { id: r.id, text: r.text, convId: ctx?.convId ?? null });

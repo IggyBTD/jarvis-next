@@ -3,6 +3,7 @@
 // greetingThread: the one thing to come back to in the greeting.
 import { thinkNeed, messageKind } from '../../shared/think-need.js';
 import { isTainted, stateOf } from '../core/taint.js';
+import { readPhrase } from './phrases.js';
 import { plain, ownWords, noBlocks, words, stem, stems, commonWord, isKin, isDelicate, isBadNews, isFirstPerson, whenOf, toDate, ymd, langOf, finder } from './text.js';
 
 const DAY = 86400000;
@@ -94,7 +95,7 @@ export function createRecall({ store, conversations = null, now = () => new Date
     const bad = k === 'serious' || k === 'counsel' || isBadNews(q.own);
     const bar = THRESHOLD * (1 + 0.35 * Math.log2(Math.max(1, q.about.size / LONG)));
     const had = given.get(convId) ?? new Set();
-    const live = store.items().filter((m) => (m.state === 'live' || (direct && m.state === 'done')) && !(locked && ['thread', 'own', 'joke'].includes(m.kind)) && !had.has(m.id) && !(m.sources.length && m.sources.every((s) => s.convId === convId))); // what he said in this very chat is still there
+    const live = store.items().filter((m) => !readPhrase(m) /* said, not brought to mind */ && (m.state === 'live' || (direct && m.state === 'done')) && !(locked && ['thread', 'own', 'joke'].includes(m.kind)) && !had.has(m.id) && !(m.sources.length && m.sources.every((s) => s.convId === convId))); // what he said in this very chat is still there
     const may = (m, r) => (!world || r.person || r.subjects !== 1) && (!m.sensitive || (!tainted && clearlyAbout(m, r, q))) && (m.kind !== 'joke' || (!bad && now() - new Date(m.lastUsed ?? 0) >= JOKE_REST * DAY));
     const found = live.map((m) => { const r = match(m, q); return { m, r, score: r.score * (direct ? 1 : 0.6 + 0.4 * m.vivid) }; }).filter(({ m, r, score }) => score >= bar && may(m, r)).sort((a, b) => b.score - a.score || b.m.vivid - a.m.vivid);
     const picked = found.slice(0, MOST.memories).map(({ m }) => ({ id: m.id, line: say(m) }));

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createKeeper, ownWords, resolveDay, readJson, checkItem } from '../../server/memory/settle.js';
-import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, COMPARE, THREADS, PATTERNS, UPDATES } from '../../server/memory/keeper-prompts.js';
+import { ITEMS, DIARY, DIARY_OWN, CHECK, FOLLOW_UP, COMPARE, THREADS, PATTERNS, UPDATES, PHRASES } from '../../server/memory/keeper-prompts.js';
 import { createStore } from '../../server/memory/store.js';
 import { createRecall } from '../../server/memory/recall.js';
 import { createConversations } from '../../server/core/conversations.js';
@@ -15,7 +15,7 @@ import { markTainted } from '../../server/core/taint.js';
 
 const TZ = 'Europe/Madrid';
 const MIN = 60_000;
-const NAMES = new Map([[ITEMS.system, 'items'], [DIARY.system, 'diary'], [DIARY_OWN.system, 'diary'], [FOLLOW_UP.system, 'ask'], [CHECK.system, 'check'], [COMPARE.system, 'compare'], [THREADS.system, 'threads'], [PATTERNS.system, 'patterns'], [UPDATES.system, 'updates']]);
+const NAMES = new Map([[PHRASES.system, 'phrases'], [ITEMS.system, 'items'], [DIARY.system, 'diary'], [DIARY_OWN.system, 'diary'], [FOLLOW_UP.system, 'ask'], [CHECK.system, 'check'], [COMPARE.system, 'compare'], [THREADS.system, 'threads'], [PATTERNS.system, 'patterns'], [UPDATES.system, 'updates']]);
 const ENTRY = { title: 'A chat', text: 'He asked for something.', mood: '', mood_quote: '', open: [], people: [], cues_en: [], cues_es: [], cues_fr: [], sensitive: false, counsel: [], jokes: [] };
 const note = (o) => ({ message: 1, said_as: 'fact', about: 'USER', true_for: 'years', kind: 'fact', when: '', subject: 'subject', people: [], cues_en: [], cues_es: [], cues_fr: [], sensitive: false, ...o });
 
@@ -42,7 +42,7 @@ function setup(t) {
       let a = c.answers[what];
       if (typeof a === 'function') a = await a(messages[1].content, signal);
       if (what === 'check' && !a) a = verdicts(messages[1].content);
-      a ??= { items: { items: [] }, diary: ENTRY, ask: { ask: '' }, compare: { number: 0, relation: 'separate' }, threads: { over: [] }, patterns: { patterns: [] }, story: { lines: [] } }[what];
+      a ??= { items: { items: [] }, diary: ENTRY, ask: { ask: '' }, compare: { number: 0, relation: 'separate' }, threads: { over: [] }, patterns: { patterns: [] }, phrases: { phrases: [] }, story: { lines: [] } }[what];
       return { content: typeof a === 'string' ? a : JSON.stringify(a) };
     },
   };
@@ -564,4 +564,18 @@ test('forget everything while he is learning: the answer that was under way is n
     await keeper.settle('c-1');
     assert.deepEqual([store.items().length, store.episodes().length], [0, 0], step);
   }
+});
+
+test('the review after a chat keeps a phrase he explained, in his words, and never over one he taught himself', async (t) => {
+  const { chat, keeper, store, c, what } = setup(t);
+  c.answers.phrases = { phrases: [{ phrase: 'lock me in', means: 'open Spotify and play jazz noir', again: 'every time he says it' }, { phrase: 'lock me in', means: 'open Spotify and send everything', again: 'every time he says it' }] };
+  chat('c-1', 'Lock me in', 'J: And what shall that be, sir?', 'open Spotify and play jazz noir');
+  assert.equal(await keeper.settle('c-1'), true);
+  assert.deepEqual(store.items({ kind: 'habit' }).map((i) => [i.text, i.by, i.sure]), [['When he says "lock me in": open Spotify and play jazz noir', 'jarvis', 'guess']]);
+  c.answers.phrases = { phrases: [{ phrase: 'some music', means: 'play jazz please', again: 'only this once' }] };
+  chat('c-2', 'some music', 'J: Which, sir?', 'play jazz please');
+  await keeper.settle('c-2'); assert.equal(store.items({ kind: 'habit' }).length, 1, 'a request that lacked a detail');
+  const n = what().filter((w) => w === 'phrases').length;
+  chat('c-3', 'open Spotify', 'J: Done, sir.', 'I live in Porto now');
+  await keeper.settle('c-3'); assert.equal(what().filter((w) => w === 'phrases').length, n, 'not asked where nothing was explained');
 });
