@@ -3,6 +3,7 @@
 // { ok, data?, error?, durationMs }. An action that is not implemented for this OS answers "unsupported" and is hidden from list().
 import fs from 'node:fs';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { validate } from '../../shared/schema.js';
 import { runProgram as realRun, expandHome } from './common.js';
 import { portable } from './portable.js';
@@ -22,12 +23,14 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
   const contract = new Map(cfg.actions.actions.map((a) => [a.name, a]));
   const workspaceDir = path.resolve(expandHome(machine.workspaceDir));
   const background = new Map();
+  const events = new EventEmitter(); // what this computer says by itself: what the person pointed at (agent/index.js sends it on /events)
 
   const ctx = {
     os, machineId, dataDir: cfg.dataDir, apps: cfg.apps, workspaces: cfg.workspaces, files: cfg.files, scripts: cfg.scripts, scriptsDir, workspaceDir, jarvisDir: machineId === 'pc' ? cfg.root : null,
     runProgram, fetch: fetchImpl, sleep, env, background, facts: null,
     call: (name, args) => execute(name, { args }),
-    desktop: () => (desktop ??= createDesktop({ dataDir: cfg.dataDir, runProgram, ...(desktopHelper ? { helper: desktopHelper } : {}) })), // using programs: started when first asked for
+    // using programs: the helper is started when first asked for, or by startScreen
+    desktop: () => (desktop ??= createDesktop({ dataDir: cfg.dataDir, runProgram, hotkey: machine.pointHotkey ?? 'Ctrl+Alt+Space', emit: (e) => events.emit('event', e), ...(desktopHelper ? { helper: desktopHelper } : {}) })),
   };
   let desktop = null;
 
@@ -76,7 +79,9 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
   }
 
   return {
-    ctx, execute, available,
+    ctx, execute, available, events,
+    // Windows: the hotkey of "Ask about this" needs the helper from the start (desktop/pointing.js)
+    startScreen(o) { if (os === 'win32' && available('desktop')) ctx.desktop().startPointing(o); },
     // what this machine can do right now: implemented for this OS (enabled or not, so the server can show what is switched off)
     list: () => [...contract.values()].filter((c) => available(c.name)).map((c) => ({ name: c.name, category: c.category, tier: c.tier, enabled: c.enabled })),
     // contract entries for this OS with no implementation: reported by tests and by doctor, hidden from the model

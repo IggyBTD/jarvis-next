@@ -20,6 +20,8 @@ export const SCHEMAS = {
       additionalProperties: obj({
         label: str, os: { enum: ['win32', 'darwin'] }, host: str, agentPort: port, workspaceDir: str, tokenFile: str,
         allowedCallers: strs, mac: { type: 'string' },
+        // "Ask about this" (Windows): a key with Ctrl, Alt or Win, or off
+        pointHotkey: { type: 'string', pattern: '^(off|((Shift\\+)?(Ctrl|Alt|Win)\\+)((Ctrl|Alt|Shift|Win)\\+){0,2}(Space|[A-Z0-9]|F([1-9]|1[0-2])))$' },
       }, ['label', 'os', 'host', 'agentPort', 'workspaceDir', 'tokenFile']),
     },
   }),

@@ -25,7 +25,7 @@ export async function build({ dataDir, runProgram, source = sources() }) {
   return out;
 }
 
-/** start: () => a child process with stdin and stdout. Events: 'stopped' ({ turn }) when the person pressed Esc. */
+/** start: () => a child process with stdin and stdout. Events: what the helper sends ('stopped', 'answer', 'hotkey', 'chosen'), and 'ended' when it ended by itself. */
 export function createHelper({ dataDir, runProgram, start = null }) {
   const events = new EventEmitter(), waiting = new Map();
   let child = null, starting = null, n = 0;
@@ -35,7 +35,7 @@ export function createHelper({ dataDir, runProgram, start = null }) {
     await new Promise((resolve, reject) => {
       const late = setTimeout(() => { c.kill(); reject(new Error('the helper for using programs did not start')); }, 15_000);
       c.once('error', (e) => { clearTimeout(late); reject(new Error(`the helper for using programs did not start: ${e.message}`)); });
-      c.once('exit', () => { clearTimeout(late); reject(new Error('the helper for using programs ended at once')); if (child === c) fail('the helper for using programs ended: try again'); });
+      c.once('exit', () => { clearTimeout(late); reject(new Error('the helper for using programs ended at once')); if (child === c) fail('the helper for using programs ended: try again'); if (!c.quit) events.emit('ended'); }); // pointing.js starts it again
       c.stdin.on('error', () => {}); // it went away: 'exit' says so
       readline.createInterface({ input: c.stdout }).on('line', (l) => {
         let m; try { m = JSON.parse(l); } catch { return; }
@@ -58,6 +58,6 @@ export function createHelper({ dataDir, runProgram, start = null }) {
       });
     },
     running: () => !!child,
-    stop() { const c = child; child = null; c?.stdin.end(); },
+    stop() { const c = child; child = null; if (c) c.quit = true; c?.stdin.end(); },
   };
 }

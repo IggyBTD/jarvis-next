@@ -105,15 +105,28 @@ export const hasImages = () => queue.items.some((i) => i.kind === 'image');
 export const hasAttachments = () => queue.items.length > 0;
 export const attachmentNames = () => queue.items.map((i) => i.name);
 
-// What a preview card draws for a file: a picture (src) or the start of its text.
-export const previewOf = (i) => (i.kind === 'image' ? { name: i.name, src: i.content } : { name: i.name, src: i.thumb, text: i.content.slice(0, 400) });
+// What the person pointed at on the screen (point-at.js): one card with its picture and its text. `sight` says whether the model can see now.
+let sight = () => false;
+export const setSight = (f) => { sight = f; };
+export const refreshScreen = () => { if (queue.items.some((i) => i.kind === 'screen')) notify(); };
+export function addScreen({ name, text, picture }) {
+  const file = picture ? new File([Uint8Array.from(atob(picture), (c) => c.charCodeAt(0))], 'screen.jpg', { type: 'image/jpeg' }) : null;
+  queue.items.push({ name, kind: 'screen', content: text, image: picture ? `data:image/jpeg;base64,${picture}` : null, file });
+  notify();
+}
+const seen = (i) => i.kind === 'screen' && !!i.image && sight();
 
-export function fileCard({ name, src, text = '', type = name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE' }, tag = 'div') {
+// What a preview card draws for a file: a picture (src) or the start of its text.
+export const previewOf = (i) => (i.kind === 'image' ? { name: i.name, src: i.content }
+  : i.kind === 'screen' ? (seen(i) ? { name: i.name, src: i.image, type: 'SCREEN', screen: true } : { name: i.name, text: i.image ? 'Text only: no vision now' : 'Text only: no picture', type: 'SCREEN', screen: true })
+    : { name: i.name, src: i.thumb, text: i.content.slice(0, 400) });
+
+export function fileCard({ name, src, text = '', type = name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE', screen = false }, tag = 'div') {
   const make = (t, className, textContent = '') => Object.assign(document.createElement(t), { className, textContent });
-  const card = make(tag, 'file-card');
+  const card = make(tag, screen ? 'file-card screen' : 'file-card');
   card.title = name;
   card.append(src ? Object.assign(make('img', 'file-pic'), { src, alt: name }) : make('span', 'file-peek', text), make('span', 'file-type', type));
-  if (!src) card.append(make('span', 'file-name', name));
+  if (!src || screen) card.append(make('span', 'file-name', name)); // what was pointed at is named under its picture too
   return card;
 }
 
@@ -141,17 +154,19 @@ export function sentParts(m) {
 export function takeAsContent(text, budget = TEXT_BUDGET) {
   const { items } = queue;
   const taken = items.splice(0);
-  const textFiles = fitToBudget(taken.filter((i) => i.kind === 'text'), budget);
-  const images = taken.filter((i) => i.kind === 'image');
-  const blocks = textFiles.map((f) => {
+  const texts = taken.filter((i) => i.kind !== 'image');
+  const textFiles = fitToBudget(texts, budget); // in the same order, and it keeps no `kind`
+  const images = taken.filter((i) => i.kind === 'image' || seen(i)).map((i) => (i.kind === 'image' ? { url: i.content, file: i.file } : { url: i.image, file: i.file }));
+  const files = taken.map(previewOf);
+  const blocks = textFiles.map((f, n) => {
     const note = f.truncated ? ` truncated="first ${f.text.length} of ${f.total} characters"` : '';
-    return `<attached-file name="${f.name.replace(/"/g, "'")}"${note}>\n${f.text}\n</attached-file>`;
+    // from="screen": someone else's words, so the server taints the chat (server/core/screen-point.js FROM_SCREEN)
+    return `<attached-file name="${f.name.replace(/"/g, "'").replace(/\n/g, ' ')}"${texts[n].kind === 'screen' ? ' from="screen"' : ''}${note}>\n${f.text}\n</attached-file>`;
   });
   const body = [text, ...blocks].join('\n\n');
-  const files = taken.map(previewOf);
   notify();
   const content = images.length
-    ? [{ type: 'text', text: body }, ...images.map((i) => ({ type: 'image_url', image_url: { url: i.content } }))]
+    ? [{ type: 'text', text: body }, ...images.map((i) => ({ type: 'image_url', image_url: { url: i.url } }))]
     : body;
   return { content, files, images: images.map((i) => i.file), putBack: () => { items.unshift(...taken); notify(); } };
 }

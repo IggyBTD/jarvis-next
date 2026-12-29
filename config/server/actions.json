@@ -3286,7 +3286,8 @@
               "card",
               "answer",
               "end",
-              "tasks"
+              "tasks",
+              "point"
             ]
           }
         },

@@ -58,6 +58,11 @@ export function agentOps({ capabilities, audit }) {
       },
       async abortClaude(target, { taskId }) { await recordIfPossible('claude_abort', target, {}, { taskId }); return capabilities(target).claude('POST', '/abort', { runId: taskId }); },
     },
+    // "Ask about this" (screen-point.js), after the person's own hotkey: start the pointing there, say why not, or bring JARVIS forward
+    async screenPoint(target, { say, came } = {}) {
+      if (!say && !came) await record('point_at_screen', target, {}, { component: 'screen', source: 'click' });
+      return capabilities(target).call('desktop', { do: 'point', ...(say ? { say } : {}), ...(came ? { came: true } : {}) }, { timeoutMs: 5000 });
+    },
     // the permission bridge (opencode-bridge.js), the only place that answers OpenCode
     bridge: {
       doc: (target) => capabilities(target).opencode('GET', '/doc'),

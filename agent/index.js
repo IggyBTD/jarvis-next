@@ -52,6 +52,9 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
     sc.events?.on?.('event', (e) => { const line = `data: ${JSON.stringify({ sidecar: name, ...e })}\n\n`; for (const r of sseClients) r.write(line); });
   }
 
+  // what the person pointed at on this screen (registry events), to the same listener
+  registry.events?.on('event', (e) => { const line = `data: ${JSON.stringify({ sidecar: 'desktop', ...e })}\n\n`; for (const r of sseClients) r.write(line); });
+
   // The body of a request that needs the server's signature; throws (403, with what to do) when it has none. The machine token is not enough.
   async function signedBody(req) {
     const raw = await readRaw(req);
@@ -149,6 +152,7 @@ if (isMain(import.meta.url)) {
   const bind = loopbackOnly ? { host: '127.0.0.1', reason: 'only local callers are allowed' } : resolveBind('tailscale'); // the tailnet or loopback, never the LAN
   const addr = await agent.listen(machine.agentPort, bind.host);
   log(`agent ${machineId} listening on ${addr.address}:${addr.port} (${bind.reason})`);
+  registry.startScreen({ log });
   const stop = async () => { await stopSidecars(); await agent.close(); process.exit(0); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

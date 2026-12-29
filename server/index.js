@@ -26,6 +26,7 @@ import { createOrchestrator, reportBack } from './core/orchestrator.js';
 import { createNamer } from './core/chat-names.js';
 import { createAgentTasks, registerAgentTaskTool } from './core/agent-tasks.js';
 import { createOpencodeBridge } from './core/opencode-bridge.js';
+import { createScreenPoint } from './core/screen-point.js';
 import { createPermissionMode } from './core/permission-mode.js';
 import { createCodeBackend } from './core/code-backend.js';
 import { registerBrowserTools } from './core/browser-tools.js';
@@ -120,7 +121,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
   registerAgentTaskTool(router, tasks);
   registerBrowserTools(router, { notify: (m) => bus.publish(m.type, m) });
-  const bridge = createOpencodeBridge({ router, gate, audit, tasks, policyCfg: cfg.policy, policy, machines, modes, log, alert: (reason) => bus.publish('security.alert', { reason }), protect: (m) => (m === 'pc' ? [cfg.root, cfg.dataDir] : []), trusted: (m) => [...(m === 'pc' ? [folders.picked()] : []), ...(cfg.policy.opencode.trustedFolders?.[m] ?? [])].filter(Boolean) });
+  const pointAt = createScreenPoint({ router, machines, windows: { hasLocal: () => !!wsApi?.hasLocal(), toLocal: (m) => !!wsApi?.toLocal(m) }, log });
+  const bridge = createOpencodeBridge({ screen: (m, ev) => pointAt.on(m, ev), router, gate, audit, tasks, policyCfg: cfg.policy, policy, machines, modes, log, alert: (reason) => bus.publish('security.alert', { reason }), protect: (m) => (m === 'pc' ? [cfg.root, cfg.dataDir] : []), trusted: (m) => [...(m === 'pc' ? [folders.picked()] : []), ...(cfg.policy.opencode.trustedFolders?.[m] ?? [])].filter(Boolean) });
 
   // The head of the audit chain, sent to the Mac (system action audit_anchor; an old Mac agent without it is skipped). A PC-side rewrite
   // of the whole log cannot match anchors kept on another machine.
