@@ -126,7 +126,7 @@ test('helper: speaks in lines, passes on Esc, and starts again after it went awa
 
 test('helper: the build hands Windows every C# file, in a form that PowerShell takes apart again', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-')); let call; await build({ dataDir: dir, runProgram: async (c) => { call = c; fs.writeFileSync(c.env.JARVIS_A_out, 'x'); return { code: 0 }; } });
-  assert.match(call.args.at(-1), /-Path \$env:JARVIS_A_source\.Split\('\|'\) /); assert.deepEqual(call.env.JARVIS_A_source.split('|'), sources()); fs.rmSync(dir, { recursive: true });
+  assert.match(call.args.at(-1), /-Path \(\$env:JARVIS_A_source\.Split\('\|'\)\) /); assert.deepEqual(call.env.JARVIS_A_source.split('|'), sources()); fs.rmSync(dir, { recursive: true });
 });
 
 test('taint: what is on the screen counts as outside text; his own words may go back only into that one program', () => {

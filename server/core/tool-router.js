@@ -2,6 +2,7 @@
 // (only this file imports agent-client; scripts/check-chokepoint.js and a test enforce it). The router validates the call
 // against the contract, refuses any attempt to name a target, binds the target the turn started with, asks policy, asks the
 // gate when needed, writes the audit lines and returns a size-bounded, target-tagged, untrusted-wrapped result.
+import { switchedOff } from '../../shared/computer-switch.js';
 import { validate } from '../../shared/schema.js';
 import { wrapUntrusted, clip } from '../../shared/util.js';
 import { createAgentClient, AgentUnreachable } from './agent-client.js';
@@ -145,13 +146,13 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
   }
 
   const osOf = (target) => machines[target].os;
-  const offerable = (a, os) => a.enabled && !a.system && a.platforms.includes(os) && (!a.internal || (internal.has(a.name) && internal.get(a.name).available?.() !== false));
+  const offerable = (a, os) => a.enabled && !a.system && a.platforms.includes(os) && !switchedOff(cfg, a, os) && (!a.internal || (internal.has(a.name) && internal.get(a.name).available?.() !== false));
 
   function lookup(name, target) {
     const os = osOf(target);
     const c = contract.get(name);
     if (c) {
-      if (!c.enabled || !c.platforms.includes(os) || c.system) return null; // system actions are for the server's own use (tasks), never for the model
+      if (!c.enabled || !c.platforms.includes(os) || c.system || switchedOff(cfg, c, os)) return null; // system actions are for the server's own use (tasks), never for the model
       if (c.internal) {
         const h = internal.get(name);
         return h ? { ...h, kind: 'internal', tier: h.tier ?? c.tier, params: c.params, description: c.description, category: c.category, maxResultChars: c.maxResultChars } : null;
