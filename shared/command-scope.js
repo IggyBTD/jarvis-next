@@ -7,13 +7,31 @@ import path from 'node:path';
 const OPS = ['&&', '||', '>>', ';', '|', '&', '>', '<', '(', ')', '{', '}', '\n', '\r'];
 const DYNAMIC = /[`$@]|%[A-Za-z_][\w()]*%/; // PowerShell and shell variables, substitutions and splats, cmd %VAR%
 
-// Words and operators; quotes are removed from words. null when a quote is not closed.
-export function tokenize(s) {
+// The same word as Git Bash or cmd would read it on Windows: \ and ^ take themselves out (.\./x is ../x), /c/x is c:/x. null when what is left
+// is one plain name, which reaches nothing else.
+function shellReading(w) {
+  const s = w.replace(/[\\^]/g, '').replace(/^\/([a-z])(?=\/|$)/i, '$1:');
+  const p = /^[a-z]:\//i.test(s) ? s : s.replace(/^[a-z]:/i, '');
+  return p.includes('/') || p === '..' ? p : null;
+}
+// A wildcard the shell fills in itself, where it could name something else than what is checked here: in a folder part (link*/x) or
+// after a leading dot (.* is also ..).
+const hidesPath = (w) => w.split(/[\\/]/).some((seg, i, all) => /[*?[]/.test(seg) && (i < all.length - 1 || seg.startsWith('.')));
+
+// Words and operators; quotes are removed from words. null when a quote is not closed. posix: a backslash takes itself out, as in bash and zsh.
+export function tokenize(s, { posix = false } = {}) {
   const out = [];
   let cur = null;
   const push = () => { if (cur !== null) { out.push({ word: cur }); cur = null; } };
   for (let i = 0; i < s.length;) {
     const ch = s[i];
+    if (posix && ch === '\\') { if (i + 1 >= s.length) return null; cur = (cur ?? '') + (s[i + 1] === '\n' ? '' : s[i + 1]); i += 2; continue; }
+    if (posix && ch === '"') {
+      cur ??= '';
+      for (i++; s[i] !== '"'; i++) { if (i >= s.length) return null; if (s[i] === '\\' && /["\\$`\n]/.test(s[i + 1] ?? '')) { i++; if (s[i] === '\n') continue; } cur += s[i]; }
+      i++;
+      continue;
+    }
     if (ch === "'" || ch === '"') { const j = s.indexOf(ch, i + 1); if (j === -1) return null; cur = (cur ?? '') + s.slice(i + 1, j); i = j + 1; continue; }
     if (ch === ' ' || ch === '\t') { push(); i++; continue; }
     const op = OPS.find((o) => s.startsWith(o, i));
@@ -122,7 +140,10 @@ const ALIAS = { gci: 'get-childitem', gc: 'get-content', gi: 'get-item', gp: 'ge
 export const CLAUDE_SAFE = ['git status*', 'git rev-parse*', 'git branch', 'pwd', 'Get-Location', 'Get-Date*', 'node --version', 'npm --version'];
 
 const isFlag = (w) => /^-/.test(w);
-const refOk = (w) => !/^([a-z]:|[\\/]|~)/i.test(w) && !w.split(/[\\/]/).includes('..');
+const refOk = (w) => [w, shellReading(w) ?? ''].every((x) => !/^([a-z]:|[\\/]|~)/i.test(x) && !x.split(/[\\/]/).includes('..')) && !hidesPath(w);
+// Commands that show what is in a file: a wildcard could pick a link that leads out of the workspace, which only a written-out name shows.
+const SHOWS = new Set(['cat', 'head', 'tail', 'wc', 'get-content', 'select-string']);
+const PATTERN_FLAG = /^-(pattern|filter|include|exclude|delimiter|encoding)$/i; // the word after it is no path
 
 // { ok, reason }: a single read-only command whose flags are on its list and whose paths resolve inside the workspace.
 // enabled: the commands policy.json lists (allowCommands, written as "git status" or the older glob "git status*").
@@ -134,6 +155,7 @@ export function readOnly(command, { os, workspace, enabled }) {
   if (/^\$psversiontable(\.\w+)?$/.test(exact)) return on.has('$psversiontable') ? { ok: true, reason: 'read-only allowlist' } : no('not on the allowlist');
   if (/[;&|<>(){}\n\r]/.test(c)) return no('chained, redirected or substituted command');
   if (DYNAMIC.test(c)) return no('uses a variable or substitution');
+  if (os !== 'win32' && c.includes('\\')) return no('has a backslash, which the shell takes out');
   if (SPEC[exact]?.exact) return on.has(exact) ? { ok: true, reason: 'read-only allowlist' } : no('not on the allowlist');
   const t = tokenize(c);
   if (!t?.length) return no('cannot be parsed');
@@ -147,13 +169,15 @@ export function readOnly(command, { os, workspace, enabled }) {
   if (spec?.subs) { const sub = (rest[0] ?? '').toLowerCase(); spec = Object.hasOwn(spec.subs, sub) ? spec.subs[sub] : null; key = `${name} ${sub}`; rest = rest.slice(1); }
   if (!spec || spec.exact || !on.has(key)) return no('not on the allowlist');
   let afterDashes = false;
-  for (const w of rest) {
+  for (const [i, w] of rest.entries()) {
+    const pattern = PATTERN_FLAG.test(rest[i - 1] ?? '');
     if (!afterDashes && w === '--' && spec.args === 'refs') { afterDashes = true; continue; }
     if (!afterDashes && isFlag(w)) {
       if (spec.anyFlags) continue;
       if (spec.ps) {
         const [flag, value] = w.split(/:(.*)/s);
         if (!spec.flags.has(flag.toLowerCase())) return no(`flag ${flag} is not on the list for ${key}`);
+        if (value !== undefined && spec.args === 'paths' && !PATTERN_FLAG.test(flag) && !shown(value)) return no(`${value} has a wildcard`);
         if (value !== undefined && spec.args === 'paths' && !inside(value)) return no(`${value} is outside the workspace`);
         continue;
       }
@@ -167,12 +191,20 @@ export function readOnly(command, { os, workspace, enabled }) {
     if (spec.args === 'any') continue;
     if (spec.args === 'words' && !/^[\w.*-]+$/.test(w)) return no(`${w} is not a plain name`);
     if (spec.args === 'refs' && !refOk(w)) return no(`${w} points outside the repository`);
+    if (spec.args === 'paths' && !pattern && !shown(w)) return no(`${w} has a wildcard`);
     if (spec.args === 'paths' && !inside(w)) return no(`${w} is outside the workspace`);
   }
   return { ok: true, reason: 'read-only allowlist' };
 
   // PowerShell reads a,b as two paths, so each part is resolved on its own
-  function inside(w) { return w.split(',').every((part) => { const r = resolveLexical(part, { os, cwd: workspace }); return !!r && within(r, workspace, os); }); }
+  function inside(w) {
+    return w.split(',').every((part) => [part, os === 'win32' ? shellReading(part) : null].every((x, i) => {
+      if (i && x === null) return true;
+      const r = resolveLexical(x, { os, cwd: workspace });
+      return !!r && within(r, workspace, os);
+    }));
+  }
+  function shown(w) { return !hidesPath(w) && !(SHOWS.has(key) && /[*?[]/.test(w)); }
 }
 
 const CD = /^(cd|chdir|set-location|sl|pushd|push-location)$/i;
@@ -184,7 +216,7 @@ const URL_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 export function pathsOf(command, { os, workspace }) {
   const c = String(command ?? '');
   if (DYNAMIC.test(c)) return { dynamic: true, paths: [] };
-  const t = tokenize(c);
+  const t = tokenize(c, { posix: os !== 'win32' });
   if (!t) return { dynamic: true, paths: [] };
   const paths = [];
   let cwd = workspace;
@@ -199,7 +231,11 @@ export function pathsOf(command, { os, workspace }) {
       if (URL_RE.test(w)) continue;
       if (isFlag(w)) { const v = w.match(/^-{1,2}[^=:]+[=:](.+)$/)?.[1]; if (v && !URL_RE.test(v)) for (const part of v.split(',')) paths.push(resolve(part)); continue; }
       const v = w.match(/^[A-Za-z_][\w.-]*=(.+)$/)?.[1]; // NAME=value arguments (make OUT=..\x)
-      for (const part of (v ?? w).split(',')) paths.push(resolve(part)); // PowerShell reads a,b as two paths
+      for (const part of (v ?? w).split(',')) { // PowerShell reads a,b as two paths
+        paths.push(resolve(part));
+        const other = os === 'win32' ? shellReading(part) : null;
+        if (other && other !== part) { const r = resolve(other); if (r) paths.push(r); } // what Git Bash would make of it
+      }
     }
   };
   for (const x of t) { if (x.op) flush(); else seg.push(x.word); }
