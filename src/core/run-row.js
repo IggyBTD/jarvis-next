@@ -1,6 +1,6 @@
 // How a long task looks while JARVIS works, on the desktop and the phone (styles: src/ui/run.css):
 //   the task card   the checklist the model keeps (set_tasks): done, doing, still to do. One card per turn, updated where it stands. Only a
-//                   long, hard job shows it (longJob in shared/tasks.js); until then the list stays with the model.
+//                   long, hard job shows it (longJob in shared/tasks.js); else the list stays with the model.
 //   the run row     one line for everything it does ("Reading report.pdf  7s"), folded. Opened, it is a line of steps from top to bottom: an
 //                   icon for the kind of step, what was done, what came of it. A step opens to its input and its output. On the phone the
 //                   steps open in a sheet (`open`), so the conversation behind keeps its place.

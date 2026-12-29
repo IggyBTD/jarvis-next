@@ -22,9 +22,14 @@ export function parseTasks(list) {
   if (out.filter((t) => t.status === 'doing').length > 1) return { error: 'only one task can be doing at a time' };
   return { tasks: out };
 }
-// Whether the list is shown. The model keeps one for itself from three steps on; the person sees it only when the job is long and hard: planned
-// long and already well under way, or going on far longer than planned. Decided here and not by the model, from what a saved chat still holds, so
-// it looks the same when it is opened again. actions: the calls of this message so far, set_tasks not counted. These numbers are the ones to tune.
-export const LONG_JOB = { tasks: 5, actions: 4, manyActions: 12, fewTasks: 3 };
-export const longJob = (tasks, actions) => (tasks?.length >= LONG_JOB.tasks && actions >= LONG_JOB.actions) || (tasks?.length >= LONG_JOB.fewTasks && actions >= LONG_JOB.manyActions);
+// Whether the list is shown. The model keeps one for itself from three steps on; the person sees it only when the job is long and hard. A long
+// plan shows it at once, with the very first call, so it costs no request of its own. A job that was planned short and goes on and on shows it
+// later: the fallback. Decided here and not by the model, from what a saved chat still holds, so it looks the same when it is opened again.
+// actions: the calls of this message so far, set_tasks not counted. These numbers are the ones to tune.
+export const LONG_JOB = { tasks: 5, fewTasks: 3, actions: 8 };
+const TALK = /^(?:tell|report|answer|reply|respond|confirm|let|inform|say|finish|done|dime|decir|responder|contestar|confirmar|informar|dire|repondre|répondre|confirmer|informer)(?![\p{L}])/iu; // what every job ends with is no step of its own
+export function longJob(tasks, actions = 0) {
+  const n = (tasks ?? []).filter((t) => !TALK.test(t.text)).length;
+  return n >= LONG_JOB.tasks || (n >= LONG_JOB.fewTasks && actions >= LONG_JOB.actions);
+}
 export const cleanTitle = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : '');

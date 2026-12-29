@@ -15,7 +15,8 @@ test('statuses small models write are understood; a list that makes no sense is 
 
 test('the list is shown for a long, hard job only', () => {
   const n = (k) => Array(k).fill({ text: 'a', status: 'todo' });
-  for (const [tasks, actions, shown] of [[3, 3, false], [4, 11, false], [5, 3, false], [5, 4, true], [30, 0, false], [3, 12, true], [2, 40, false], [0, 40, false]]) assert.equal(longJob(n(tasks), actions), shown, `${tasks} tasks, ${actions} actions`);
+  for (const [tasks, actions, shown] of [[5, 0, true], [30, 0, true], [3, 3, false], [4, 7, false], [3, 8, true], [2, 40, false], [0, 40, false]]) assert.equal(longJob(n(tasks), actions), shown, `${tasks} tasks, ${actions} actions`);
+  assert.equal(longJob([...n(4), { text: 'Tell the user where it is' }]), false, 'the answer is no task');
   assert.equal(longJob(undefined, 40), false);
 });
 

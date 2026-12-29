@@ -58,7 +58,7 @@ for (const pg of ['index', 'classic', 'mobile']) {
       while (document.querySelector('.steps.live')) { out.add(`${shown('.task-card')} ${shown('.steps')} ${shown('.chat-line.pending, .m-think')}`); await new Promise((r) => setTimeout(r, 20)); }
       return [...out];
     });
-    assert.deepEqual(seen, ['0 1 0', '1 1 0'], 'one row, then the card above it when the job proves long, no waiting line');
+    assert.deepEqual(seen, ['1 1 0'], 'the card from the start, one row under it, no waiting line');
     assert.equal(await page.textContent('.task-title'), 'I will check two things.');
     assert.equal(await page.evaluate(() => !!(document.querySelector('.task-card').compareDocumentPosition(document.querySelector('.steps-box')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, 'above the row');
     await waitFor(async () => /notes is open/.test(await page.textContent('body')));
@@ -88,6 +88,15 @@ for (const pg of ['index', 'classic', 'mobile']) {
     await page.context().close();
   });
 }
+
+test('a job planned short that goes on and on shows its list later, above the steps', async () => {
+  const page = await open('index'), more = (n) => [volume, volume, notes, notes, { name: 'open_app', arguments: { app: 'calculator' } }, { name: 'open_app', arguments: { app: 'spotify' } }, { name: 'open_app', arguments: { app: 'discord' } }, { name: 'open_app', arguments: { app: 'steam' } }].slice(...n);
+  rig.model.script({ toolCalls: [tasks(0, 3), ...more([0, 7])] }, { ...think, reasoning: think.reasoning.repeat(6), toolCalls: more([7]) }, { content: 'All good, notes is open.' });
+  await page.keyboard.press('Control+Shift+O'); await page.send('open the notes app and the others');
+  await waitFor(async () => await page.locator('.steps-list > li[data-state="ok"]').count() === 7, { timeout: 20_000 }); assert.equal(await page.locator('.task-card').count(), 0);
+  await page.waitForSelector('.task-card'); assert.equal(await page.evaluate(() => !!(document.querySelector('.task-card').compareDocumentPosition(document.querySelector('.steps-box')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  await waitFor(async () => !await page.locator('.live').count(), { timeout: 20_000 }); await page.context().close();
+});
 
 for (const pg of ['index', 'classic', 'mobile']) test(`${pg}: a short job keeps its list to itself, now and when it is opened again`, async () => {
   const page = await open(pg);

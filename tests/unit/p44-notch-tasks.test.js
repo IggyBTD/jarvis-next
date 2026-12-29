@@ -49,7 +49,7 @@ test('the list goes once he uses a program, again only when it changed, and the 
     assert.deepEqual(x.lists(), [`step 1:doing step 2:todo${REST}`, `step 1:done step 2:doing${REST}`]);
     assert.equal(x.count(), 2, 'no call when nothing changed');
     const order = x.helper.got.map((b) => b.do).filter((w) => ['look', 'act', 'tasks', 'end'].includes(w));
-    assert.deepEqual(order, ['look', 'act', 'look', 'act', 'look', 'act', 'look', 'tasks', 'tasks', 'act', 'look', 'end'], 'at the fourth action, at the tick, before the screen is let go');
+    assert.deepEqual(order, ['look', 'tasks', 'act', 'look', 'act', 'look', 'act', 'look', 'tasks', 'act', 'look', 'end'], 'after the first look, at the tick, before the screen is let go');
     const body = x.sent.find((b) => b.do === 'tasks'); assert.equal(body.chat, 'a'); assert.equal(body.turn, undefined);
   } finally { await x.r.close(); }
 });
@@ -58,7 +58,7 @@ test('no list, a short job, a list with no computer use, only the windows, or al
   const x = await rig();
   try {
     await x.turn('a', look, click, click, scroll);
-    await x.turn('e', tasks('doing'), look, click, click);
+    await x.turn('e', call('set_tasks', { tasks: [1, 2, 3, 4].map((n) => ({ text: `step ${n}` })) }), look, click, click);
     await x.turn('b', tasks('doing', 'todo'));
     await x.turn('c', tasks('doing', 'todo'), call('computer_look', {}));
     await x.turn('d', tasks('done', 'done'), look, click, click, scroll);

@@ -280,8 +280,6 @@ test('the same kind again counts; the ninth kind makes the oldest finished one l
 
 test('a task list is progress along the ring', async () => {
   await call('set_tasks', { title: 'x', tasks: [{ text: 'Find the flights', status: 'done' }, { text: 'Compare the prices', status: 'doing' }, { text: 'Look at hotels' }, { text: 'Look at trains' }, { text: 'Write the summary' }] });
-  for (const query of ['a', 'b', 'c']) { await call('web_search', { query }); await result('web_search'); }
-  await pause(150); assert.equal(await page.isVisible('#jm-job'), false, 'not before the job proves long');
   await call('web_search', { query: 'flights' });
   await waitFor(async () => await page.isVisible('#jm-job'));
   assert.equal(await page.textContent('#jm-job'), 'Step 2 of 5Compare the prices');

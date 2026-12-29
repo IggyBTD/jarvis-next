@@ -21,7 +21,7 @@ export function showTasks(ctx, send) {
 export function registerTaskList(router) {
   router.register({
     name: 'set_tasks', category: 'meta', tier: 'T0', alwaysOn: true,
-    description: 'Keep your checklist for a job of three or more steps. JARVIS shows it to the user only when the job turns out long. Send the WHOLE list every time; it replaces the old one. At most one task is doing.',
+    description: 'Keep your checklist for a job of three or more steps. JARVIS shows it to the user only when the job is long. A task is a real piece of work: finding, opening and reading one file is one task. Send the WHOLE list every time; it replaces the old one. At most one task is doing.',
     params: {
       type: 'object',
       properties: {
