@@ -264,7 +264,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     if (verdict.mode === 'ask') {
       let dryRun = null;
       try { dryRun = def.dryRun ? await Promise.race([def.dryRun(args), new Promise((_, no) => { setTimeout(() => no(new Error('no answer in time')), 10_000).unref(); })]).catch((e) => ({ note: `This could not be looked up first: ${clip(e.message, 200)}` })) : def.kind === 'agent' ? (await agent.call(target, call.name, args, { dryRun: true, signal: ctx.signal, timeoutMs: 8000 })).data ?? null : null; } catch { /* the preview is a courtesy */ }
-      const answer = await gate.requestApproval({ action: call.name, args, tier, target, source, taskId: ctx.taskId, summary, why: taintAsk?.reason, dryRun });
+      const answer = await gate.requestApproval({ action: call.name, args, tier, target, source, taskId: ctx.taskId, summary, why: taintAsk?.reason, dryRun, signal: ctx.signal }); // Stop takes the question back
       if (!answer.approved) {
         await audit.append({ ...base, action: call.name, args, tier, decision: answer.decision, outcome: 'not_run', reason: answer.reason, durationMs: now() - started }).catch(() => {});
         return envelope(false, target, name, `[${tag(target)}] The user did not approve ${call.name} (${answer.decision}). Do not retry it or look for a way around it.`, { denied: true });
@@ -276,6 +276,10 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
 
   async function execute({ def, name, args, tier, how, ctx, started, base }) {
     const target = ctx.target;
+    if (ctx.signal?.aborted) { // Stop came between the yes and here
+      await audit.append({ ...base, action: name, args, tier, decision: how, outcome: 'not_run', reason: 'stopped', durationMs: now() - started }).catch(() => {});
+      return envelope(false, target, name, `[${tag(target)}] ${name} was not run: the user pressed Stop.`, { refused: true });
+    }
     // a T2 or T3 action runs only once the audit log holds the line saying it started, from the queue too: no line, no action (F1-5)
     if (tier === 'T2' || tier === 'T3') {
       try { await audit.append({ ...base, action: name, args, tier, decision: how, outcome: 'started' }); } catch { return envelope(false, target, name, `[${tag(target)}] ${name} was not run: the audit log could not be written, and a ${tier} action never runs unrecorded.`, { refused: true }); }
@@ -294,7 +298,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
         const caps = toolCaps(def, target, ctx);
         // runsUnasked: whether a T2 step inside a tool (the first typing on a site) runs in this mode, by the same rules as a T2 tool
         const runsUnasked = (step, t) => policy.decide({ name: step, tier: t, source: ctx.source ?? 'user', job: ctx.job, taintAsk: ctx.tainted ? { reason: 'the chat has read outside content' } : null }).mode === 'auto';
-        data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
+        data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, signal: ctx.signal, ...req }) });
         if (data && typeof data === 'object' && data.yours === true) { const { yours, lentSite, ...rest } = data; own = { private: yours, ...(lentSite ? { lentSite } : {}) }; data = rest; } // from a tab the person lent: private text (taint.js)
         if (data && typeof data === 'object' && typeof data.picture === 'string') { const { picture, ...rest } = data; own = { ...own, picture: `data:image/jpeg;base64,${picture}` }; data = rest; } // for the model's eyes (orchestrator.js), not for its text
         if (data && typeof data === 'object' && data.error && Object.keys(data).length === 1) { ok = false; error = data.error; }
