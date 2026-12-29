@@ -2306,7 +2306,7 @@
     },
     {
       "name": "computer_act",
-      "description": "Do one step in the program you looked at last. You get the list back as it is afterwards: read it to see whether it worked. For websites use the browser tools, for files, sound, mail and apps their own tools.",
+      "description": "Do one step in the program you looked at last. You get the list back as it is afterwards: read it to see whether it worked. do: undo, alone, takes back your latest step, when that can be done for certain. For websites use the browser tools, for files, sound, mail and apps their own tools.",
       "category": "computer",
       "tier": "T1",
       "platforms": [
@@ -2324,7 +2324,8 @@
               "right",
               "type",
               "key",
-              "scroll"
+              "scroll",
+              "undo"
             ]
           },
           "ref": {
@@ -3288,6 +3289,8 @@
               "no",
               "card",
               "answer",
+              "undo",
+              "held",
               "end",
               "tasks",
               "point"

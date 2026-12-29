@@ -343,7 +343,8 @@ public static partial class JarvisDesktop {
     if (what == "look") return Look(h, S(c, "app"), S(c, "say"), B(c, "picture"));
     if (what == "ask") return Ask(c, h);
     if (what == "at") return At(h, I(c, "x", 0), I(c, "y", 0));
-    if (what == "act") { Act(c, h); return true; }
+    if (what == "act") return Act(c, h);
+    if (what == "undo") { Undo(c, h); return true; } // Undo.cs
     throw new Refused("unknown command");
   }
   const string STOPPED = "The user pressed Esc: they want you to stop using the computer. Do not go on; say what is done and what is not.";
@@ -469,7 +470,7 @@ public static partial class JarvisDesktop {
   static bool Pressed(Rectangle on) { return pressReal && Environment.TickCount - pressAt < 1500 && on.Contains(press.X, press.Y); }
 
   // ---- acting
-  static void Act(Dictionary<string, object> c, IntPtr h) {
+  static object Act(Dictionary<string, object> c, IntPtr h) {
     string kind = S(c, "kind"), text = S(c, "text"); Item it = null; int n = I(c, "ref", 0);
     if (n > 0) { if (!items.TryGetValue(n, out it) || !Same(it.Wnd, h)) throw new Refused("there is no " + n + " in the list any more: look again"); if (it.Password) throw new Refused("that is a password field: the user fills it in"); if (!it.El.Current.IsEnabled) throw new Refused("that is greyed out and cannot be used now"); }
     var w = Box(h); Watch(); show.Begin(h, w, S(c, "app") ?? "", S(c, "say") ?? "Working", Mood.Working); Front(h);
@@ -480,6 +481,7 @@ public static partial class JarvisDesktop {
       System.Windows.Point cp; to = it.El.TryGetClickablePoint(out cp) && box.Contains((int)cp.X, (int)cp.Y) ? new Point((int)cp.X, (int)cp.Y) : new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
     } else if (c.ContainsKey("x")) { to = Spot(h, I(c, "x", 0), I(c, "y", 0)); box = new Rectangle(to.X - 14, to.Y - 14, 28, 28); }
     if (!box.IsEmpty) show.Go(box, to, delegate { return Stopped; }); Go();
+    var back = B(c, "undo") && it != null && (kind == "click" || kind == "type") ? Before(it, kind) : null;
     {
       if (kind == "click") { show.Press(delegate { return Stopped; }); if (it == null || !ByList(it)) Mouse(h, to, 1, false); }
       else if (kind == "double") { show.Press(delegate { return Stopped; }); Mouse(h, to, 2, false); }
@@ -490,6 +492,7 @@ public static partial class JarvisDesktop {
       else throw new Refused("unknown action");
     }
     Thread.Sleep(350);
+    return After(back, text ?? "");
   }
   // Through the list: the person's own mouse stays where it is. False when this thing does not offer it.
   static bool ByList(Item it) {
@@ -504,7 +507,7 @@ public static partial class JarvisDesktop {
     if (bad is ElementNotAvailableException) throw bad; return bad == null;
   }
   // Before the real mouse or keyboard is used: not while the person uses theirs, and only while the right program is in front
-  static void Wait() { int from = Environment.TickCount; bool said = false; while (Environment.TickCount - lastUser < 1200) { if (!said) { said = true; show.Say("Waiting for your mouse and keyboard"); } Go(); if (Environment.TickCount - from > 20000) throw new Refused("the user is using the mouse or keyboard now: ask them to say when you may go on"); Thread.Sleep(80); } Go(); }
+  static void Wait() { int from = Environment.TickCount; bool said = false; while (Environment.TickCount - lastUser < 1200) { if (!said) { said = true; waited = true; show.Say("Waiting for your mouse and keyboard"); } Go(); if (Environment.TickCount - from > 20000) throw new Refused("the user is using the mouse or keyboard now: ask them to say when you may go on"); Thread.Sleep(80); } Go(); }
   static void Check(IntPtr h) { Go(); if (!Same(Win.GetForegroundWindow(), h)) throw new Refused("another window came to the front, so nothing more was typed or clicked: look again"); }
   static void Mouse(IntPtr h, Point p, int times, bool right) {
     Wait(); Check(h); var pt = new Win.POINT { X = p.X, Y = p.Y }; IntPtr there = Win.GetAncestor(Win.WindowFromPoint(pt), 2); if (!Same(there, h)) throw new Refused("something else lies over that place: look again");

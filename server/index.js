@@ -208,7 +208,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   registerNotionTools(router, { accounts: tokenAccounts.notion });
   const appleFiles = registerAppleTools(router, { accounts: tokenAccounts.apple });
   registerAttachmentTools(router, { services: { google: { accounts, ...googleFiles }, microsoft: { accounts: msAccounts, ...msFiles }, apple: { accounts: tokenAccounts.apple, ...appleFiles } } });
-  registerComputerTools(router);
+  registerComputerTools(router, bus);
   registerTransfer(router, { machines: cfg.machines.machines });
   registerGithubWrites(router, { accounts: tokenAccounts.github });
   registerNotionWrites(router, { accounts: tokenAccounts.notion });

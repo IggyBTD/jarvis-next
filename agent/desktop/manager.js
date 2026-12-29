@@ -2,11 +2,12 @@
 // (server/core/computer-tools.js calls it, never the model) ends here. A step that needs the person comes back as { needs } with a number; only
 // that number, once, within two minutes, lets the very same step run.
 import { createHelper } from '../sidecars/desktop-helper.js';
-import { judge, never } from './rules.js';
+import { isDeed, judge, never } from './rules.js';
 import { createPointing } from './pointing.js';
 import { askWords } from '../../shared/steps.js';
 
 const KEEP = 30 * 60_000, FRESH = 120_000; // a program stays allowed for half an hour after its last use in that chat
+const UNDO = 10 * 60_000, NOTHING = 'There is nothing to take back: only the latest step can be, for ten minutes, and only a field that was filled, a switch, a choice or a slider. Nothing was changed. Do not try Ctrl+Z.';
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\.exe$/, '').trim();
 const q = (s, n = 60) => `"${String(s).length > n ? `${String(s).slice(0, n)}...` : s}"`;
 // WINWORD is what Windows calls it; the person calls it Word
@@ -85,12 +86,46 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
       return wait('step', chat, body, { ...about, ...(shown?.picture ? { picture: shown.picture } : {}), ...(shown?.shown ? { onScreen: true } : {}) }, id);
     }
     use(c, c.app);
+    // Undo is kept only when it is certain how: a thing from the list, no deed, and (for a click) no question before it. The helper says the rest.
+    c.undo = null;
+    const keep = !!ref && !point && !!item && !isDeed(item) && ((kind === 'click' && !need) || (kind === 'type' && add !== true && !/[\n\t]/.test(text)));
     const before = JSON.stringify(c.items.map((i) => [i.role, i.name, i.value, i.state])), title = c.title;
-    await helper.ask({ do: 'act', window: c.window, turn, kind, text, add: add === true, app: nice(c.app), say: what, ...(ref ? { ref } : {}), ...(point ? { x: point[0], y: point[1] } : {}) });
+    const done = await helper.ask({ do: 'act', window: c.window, turn, kind, text, add: add === true, app: nice(c.app), say: what, ...(keep ? { undo: true } : {}), ...(ref ? { ref } : {}), ...(point ? { x: point[0], y: point[1] } : {}) });
+    if (keep && done?.undo) remember(c, item, done.undo);
     const after = await look(c, { window: c.window, app: c.app }, { turn, say: what }).catch((e) => { if (/closed/.test(e.message)) { c.window = null; return { app: c.app, window: 'closed', list: 'The window closed after this step.' }; } throw e; });
     // said by code, so the model need not guess from the list whether it worked
     const same = title === c.title && before === JSON.stringify(c.items.map((i) => [i.role, i.name, i.value, i.state]));
     return { did: what, ...(same && kind !== 'scroll' ? { changed: 'Nothing in the list changed. It may have had no effect: check before doing it again.' } : {}), ...after };
+  }
+
+  // ---- undo: one for each chat, of its latest step. The old value stays here: in no answer, no log and no file.
+  // back: what rules.js is asked about the step that takes it back. One that would need a yes or is never done is not offered at all.
+  function remember(c, item, { key, how, was, name }) {
+    const back = how === 'value' || how === 'range' ? { kind: 'type', text: String(was ?? ''), item: { role: item.role, name } } : { kind: 'click', item: { role: item.role, name } };
+    if (judge({ app: c.app, ...back })) return;
+    c.undo = { id: newQuestion(), key, was, back, name: String(item.name || ROLE[item.role] || item.role.toLowerCase()).slice(0, 40), app: c.app, window: c.window, until: now() + UNDO };
+  }
+  // The kept undo while it still holds: in time, its program still open and allowed
+  async function held(c) {
+    const u = c.undo; if (!u) return null;
+    const w = u.until > now() && allowed(c, u.app) ? (await helper.ask({ do: 'windows' })).find((x) => x.window === u.window && x.app === u.app) : null;
+    if (!w) c.undo = null;
+    return c.undo;
+  }
+  // press: the person's button, not the model. id: the button holds only for the step it was shown for.
+  async function undo(chat, { id, turn, press }) {
+    const c = chatOf(chat), was = c.undo;
+    if (!was || (press && was.id !== id)) throw new Error(NOTHING);
+    const u = await held(c);
+    if (!u) throw new Error('it cannot be taken back any more: the program was closed, or ten minutes are over');
+    const w = (await helper.ask({ do: 'windows' })).find((x) => x.window === u.window), why = never(w);
+    if (why) throw new Error(`JARVIS does not use ${w.app}. It is ${why}.`);
+    const need = judge({ app: u.app, ...u.back }); if (need) throw new Error(need.no ?? `taking it back would need a yes (${need.ask}), so it is left to the user`);
+    c.undo = null; use(c, u.app); // one try, and taking back cannot be taken back
+    const say = `Undoing: ${u.name}`;
+    try { await helper.ask({ do: 'undo', window: u.window, turn, key: u.key, was: u.was, app: nice(u.app), say }); } catch (e) { throw press && /pressed Esc/.test(e.message) ? new Error('stopped with Esc') : e; }
+    finally { if (press) await helper.ask({ do: 'end' }).catch(() => {}); } // no reply follows a button, so the frame goes at once
+    return press ? { undone: true } : { did: say, ...await look(c, { window: u.window, app: u.app }, { turn, say }) };
   }
 
   async function run({ do: what, chat, id, ...body }) {
@@ -109,6 +144,8 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
     if (what === 'windows') return { windows: (await helper.ask({ do: 'windows' })).map((w) => ({ app: w.app, title: w.title, ...(w.front ? { front: true } : {}), ...(never(w) ? { off: never(w) } : {}) })) };
     if (what === 'look') { const c = chatOf(chat), w = await windowFor(c, body.app); return allowed(c, w.app) ? look(c, w, body) : wait('app', chat, { ...body, app: w.app }, { app: w.app, window: w.title }); }
     if (what === 'act') return step(chat, body);
+    if (what === 'undo') return undo(chat, { ...body, id });
+    if (what === 'held') { const u = await held(chatOf(chat)); return { undo: u ? { id: u.id, name: u.name, until: u.until } : null }; }
     if (what === 'confirm') {
       const p = pending.get(id); pending.delete(id);
       if (!p || p.until < now() || p.chat !== chat) throw new Error('that question is no longer open: look again');

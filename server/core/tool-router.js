@@ -351,6 +351,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     ...agentOps({ capabilities, audit }),
     // the person's own terminal (terminals.js), never a tool: the model cannot name it and nothing it writes reaches it
     terminal: { open: (target, size, o) => agent.terminal(target, size, o), send: (target, term, what, body) => agent.terminalSend(target, term, what, body) },
+    undoHeld: (target, chat) => capabilities(target).call('desktop', { do: 'held', chat }, { timeoutMs: 5000 }), // a look, for the Undo button (computer-undo.js): is it still there
     screenDone: (target) => capabilities(target).call('desktop', { do: 'end' }, { timeoutMs: 5000 }).catch(() => {}), // the turn is over: what shows JARVIS at work goes off the screen
     lentTab: (target) => agent.browser(target, 'POST', '/view_lent', {}, { timeoutMs: 1500 }), // which tab of theirs the person has lent JARVIS: a look, for the note a turn begins with (browser-tools.js)
     info: (target) => agent.info(target),

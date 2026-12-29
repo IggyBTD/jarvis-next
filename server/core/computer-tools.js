@@ -21,13 +21,19 @@ async function asked(ctx, call, id, request) {
   try { const r = await ctx.escalate({ ...request, here, signal: ctx.signal ? AbortSignal.any([ctx.signal, gone.signal]) : gone.signal }); return stopped ? { approved: false, stopped } : r; } finally { open = false; }
 }
 
-export function registerComputerTools(router) {
+// bus: told after each step what can be taken back now (computer-undo.js); without it nothing is offered
+export function registerComputerTools(router, bus = null) {
   // turn: one number for each message of the person; Esc holds until they write again
   const about = (ctx) => ({ chat: ctx.conversation?.id ?? ctx.convId ?? 'none', turn: (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').length });
   async function go(ctx, body) {
-    if (!['user', 'voice'].includes(ctx.source ?? 'user')) return { error: 'programs are only used while the user is there' };
-    const call = async (b) => { const r = await ctx.caps.desktop({ ...b, ...about(ctx) }); if (!r.ok) throw new Error(r.error === 'unsupported' ? 'using programs works on the Windows PC only so far' : /unknown action/.test(r.error ?? '') ? 'the helper on that computer is older than this app: update it' : r.error ?? 'no answer from the computer'); return r.data; };
-    let r = await call(body);
+    const press = ctx.source === 'click' && body.do === 'undo'; // the person's own Undo button (computer-undo.js)
+    if (!press && !['user', 'voice'].includes(ctx.source ?? 'user')) return { error: 'programs are only used while the user is there' };
+    // a turn of its own for the button: an Esc during the last reply does not hold for what the person presses afterwards
+    const of = press ? { ...about(ctx), turn: `undo ${ctx.undoId}` } : about(ctx);
+    const call = async (b) => { const r = await ctx.caps.desktop({ ...b, ...of }); if (!r.ok) throw new Error(r.error === 'unsupported' ? 'using programs works on the Windows PC only so far' : /unknown action/.test(r.error ?? '') ? 'the helper on that computer is older than this app: update it' : r.error ?? 'no answer from the computer'); return r.data; };
+    if (press) return call({ ...body, press: true, id: ctx.undoId });
+    let r;
+    try { r = await call(body);
     if (r.needs) {
       const { id, kind, app, window: title, what, why, text, picture, onScreen } = r.needs, tier = kind === 'app' ? 'T2' : 'T3';
       if (!(tier === 'T2' && ctx.runsUnasked?.('computer_use', tier))) {
@@ -42,10 +48,15 @@ export function registerComputerTools(router) {
     }
     if (body.do !== 'windows') { const { chat } = about(ctx); showTasks(ctx, (tasks) => ctx.caps.desktop({ do: 'tasks', chat, tasks })); } // the task list by the notch, if this turn has one
     return r;
+    } finally {
+      // whatever became of the step, the agent says what can be taken back now: an older step's offer never outlives a newer step
+      if (bus && ['act', 'undo'].includes(body.do)) bus.publish('computer.held', { convId: of.chat, target: ctx.target, held: (await call({ do: 'held' }).catch(() => null))?.undo ?? null });
+    }
   }
   const reg = (name, handler) => router.register({ name, handler, render: renderScreen }); // what the model is told of them is in config/server/actions.json
   reg('computer_look', (a, ctx) => go(ctx, a.app || a.find || a.picture ? { do: 'look', ...a } : { do: 'windows' }));
   reg('computer_act', async ({ do: kind, ...a }, ctx) => {
+    if (kind === 'undo') return Object.keys(a).length ? { error: 'undo takes nothing else: it takes back your latest step only' } : go(ctx, { do: 'undo' });
     if (['type', 'key'].includes(kind) && !a.text) return { error: `${kind} needs text` };
     if (kind === 'scroll' && a.text && !['up', 'down', 'left', 'right'].includes(a.text)) return { error: 'scroll goes up, down, left or right' };
     // his own text may go into the program he works in while the chat has read nothing but that program

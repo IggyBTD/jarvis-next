@@ -34,15 +34,17 @@ import { effortNote } from '../../shared/effort.js';
 import { getEffort } from './effort-ui.js';
 import { restoreProject } from './agent-client.js';
 import { actionCard, approvalCard, planCard } from './tool-cards.js';
+import { createUndoButton } from './undo-button.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
 import { statsLine } from './reply-stats.js';
-import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
+import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, undoStep, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
 import { opening, keepPrivate } from './private-chat.js';
 import { skeletonHtml } from './skeleton.js';
 
 const input = document.getElementById('hud-chat-input');
 const output = document.getElementById('chat-output');
+createUndoButton({ root: output, chatId: getConvId, press: undoStep, onLink });
 const workspace = document.getElementById('center-workspace');
 const modeButtons = document.querySelectorAll('.matrix-btn[data-preset]:not([disabled])');
 
