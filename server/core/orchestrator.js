@@ -89,9 +89,9 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
     const conv = conversations.ensure(convId);
     if (active.has(conv.id)) throw new BusyError();
     const ctl = new AbortController();
+    const { target } = targetState.bind(); // before the chat counts as busy: an error here would leave it so
     active.set(conv.id, ctl);
     bus.publish('chat.state', { convId: conv.id, running: true }); // the chat list shows which chats are working
-    const { target } = targetState.bind();
     const emit = (type, payload = {}) => bus.publish(type, { convId: conv.id, target, ...payload });
     let saved = resume;
     let usedScreen = false, seesNow = null;

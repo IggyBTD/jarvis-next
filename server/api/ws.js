@@ -51,6 +51,14 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   // A refused chat message is answered as that chat's error: the app is waiting for a reply to it, and would wait for ever. unsent: it is
   // saved nowhere, so the app puts the words back into the message field.
   const unsent = (c, m, reason) => send(c, { type: 'chat.error', convId: typeof m.convId === 'string' ? m.convId : DEFAULT_CONV, id: typeof m.id === 'string' ? m.id : undefined, unsent: true, reason });
+  // Something broke around a message. The app waits until it hears of that chat: "unsent" gives the words back, but once the message is saved
+  // the app has let go of it and would drop that, so then it is an error of the chat.
+  const broken = (c, m, why) => {
+    const convId = m.convId ?? DEFAULT_CONV;
+    let saved = false;
+    try { saved = !!m.id && !!conversations.get(convId)?.messages.some((x) => x.id === m.id); } catch { /* it cannot be read: nothing was saved now */ }
+    if (saved) send(c, { type: 'chat.error', convId, reason: why }); else unsent(c, m, `Not sent: ${why}`);
+  };
   const reject = (c, m, reason, id) => (m?.type === 'chat.send' ? unsent(c, m, `Not sent: ${reason}`) : send(c, m?.type === 'term.open' ? { type: 'term.refused', id, reason, pin: /PIN/.test(reason) } : { type: 'error', id, reason }));
 
   bus.subscribe((m) => {
@@ -124,7 +132,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       if (m.code && backend?.get() === 'claude') return m.images?.length ? unsent(c, m, 'Not sent: Claude Code takes text only. Remove the image.') : codeTurn(c, convId, m).catch((e) => { log(`code message: ${e.stack ?? e}`); if (!conversations.get(convId)?.messages.some((x) => x.id && x.id === m.id)) unsent(c, m, `Not sent: ${e.message}`); else send(c, { type: 'chat.error', convId, reason: 'the coding task did not start' }); });
       const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, private: m.private, thread: m.thread, source: 'user', chatsLocked: c.chatsLocked(), effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
       const turn = m.speak && voice ? voice.reply(c, run) : run();
-      turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); unsent(c, m, `Not sent: ${e.message}`); } }); // runTurn throws only before anything is saved
+      turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); broken(c, m, e.message); } });
     },
     'chat.abort'(c, m) { orchestrator.abort(m.convId); agentTasks?.abortConv?.(m.convId); },
     async 'computer.undo'(c, m) {
@@ -207,9 +215,11 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
         const m = parsed.msg;
         if (!c.hello && m.type !== 'hello' && m.type !== 'ping') return send(c, { type: 'error', id: m.id, reason: 'send hello first' });
         if (m.type !== 'ping') c.used = ++uses;
-        const allowed = permission(c, m);
-        if (!allowed.ok) return reject(c, m, allowed.reason || 'this device may not do that', m.id);
-        try { await handlers[m.type](c, m); } catch (e) { log(`ws handler ${m.type}: ${e.stack ?? e}`); send(c, { type: 'error', id: m.id, reason: 'internal error' }); }
+        try {
+          const allowed = permission(c, m);
+          if (!allowed.ok) return reject(c, m, allowed.reason || 'this device may not do that', m.id);
+          await handlers[m.type](c, m);
+        } catch (e) { log(`ws handler ${m.type}: ${e.stack ?? e}`); if (m.type === 'chat.send') broken(c, m, 'internal error'); else send(c, { type: 'error', id: m.id, reason: 'internal error' }); }
       });
     });
   });
