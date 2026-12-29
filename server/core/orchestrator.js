@@ -12,10 +12,10 @@ import { plainDashes } from './tone.js';
 
 // The same tool with the same arguments three times in one message is a loop, not progress.
 // A result there is no room for any more. What was done is always said: a mail whose "sent" was left out would be sent again. So a short result
-// stays whole, and of a long one the first line, which says whether it worked; never a part of someone else's text, whose end mark would be gone.
+// stays whole while the room is passed by no more than a quarter, and else the first line, which says whether it worked; never a part of someone else's text, whose end mark would be gone.
 const SHORT = 600;
-export function shortened(content, used) {
-  if (content.length <= SHORT) return content;
+export function shortened(content, used, room = Infinity) {
+  if (content.length <= SHORT && used + content.length <= room * 1.25) return content;
   const said = content.split(/\n|<untrusted/)[0].slice(0, 300).trimEnd();
   return `${said}\n[The rest of this result was left out: this message already brought in ${used} characters of tool output. Do not do it again to see it. Use fewer items or a narrower query, or answer from what you have.]`;
 }
@@ -226,7 +226,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
             worked = r.ok || !!r.denied || !!r.queued;
             // All tool output of one message together stays under a budget, so a long loop cannot grow the prompt without limit.
             const page = isPage({ role: 'tool', name: c.name, content }); // pages take each other's place in the request (onlyLastPages), so they do not add up
-            if (!page && turnChars + content.length > turnToolChars()) content = shortened(content, turnChars);
+            if (!page && turnChars + content.length > turnToolChars()) content = shortened(content, turnChars, turnToolChars());
             if (!page) turnChars += content.length;
           }
           if (!worked) failed = true;
