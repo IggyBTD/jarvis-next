@@ -39,7 +39,12 @@ export function isDeed({ role, name }) {
 }
 
 const KEY = /^(?:(?:ctrl|shift|alt)\+){0,3}(?:[a-z0-9]|f(?:[1-9]|1[0-2])|enter|tab|esc|escape|backspace|delete|space|up|down|left|right|home|end|pageup|pagedown|insert)$/i;
-export const keyOk = (k) => KEY.test(String(k).replace(/\s*\+\s*/g, '+')) && !/^ctrl\+(alt|shift)\+(delete|esc|escape)$|^ctrl\+esc(ape)?$|^alt\+(tab|esc|escape|space)$/i.test(k.replace(/\s/g, ''));
+// The held keys are read as a set, so that no order of them walks around a refusal: Task Manager, the Start menu, other programs, the window menu
+export function keyOk(k) {
+  const s = String(k).toLowerCase().replace(/\s*\+\s*/g, '+'); if (!KEY.test(s)) return false;
+  const held = s.split('+'), key = held.pop(), esc = key === 'esc' || key === 'escape', ctrl = held.includes('ctrl'), alt = held.includes('alt');
+  return !((ctrl && (esc || (key === 'delete' && (alt || held.includes('shift'))))) || (alt && (esc || key === 'tab' || key === 'space')));
+}
 
 /**
  * What a step needs: null (it runs), { no: why } (never) or { ask: why } (the person says yes to this one step).

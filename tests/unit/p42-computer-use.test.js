@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { isDeed, judge, keyOk, never } from '../../agent/desktop/rules.js';
 import { createDesktop, outline } from '../../agent/desktop/manager.js';
-import { createHelper, sources } from '../../agent/sidecars/desktop-helper.js';
+import { build, createHelper, sources } from '../../agent/sidecars/desktop-helper.js';
 import { registerComputerTools } from '../../server/core/computer-tools.js';
 import { cleanState, isWebOnly, markTainted, screenOnly, taintOf } from '../../server/core/taint.js';
 import { categoryScores } from '../../server/core/tool-select.js';
@@ -51,7 +51,7 @@ test('rules: asks for what reaches others or cannot be undone, and for nothing e
   assert.ok(j({ kind: 'type', text: 'x', words: false }).ask); assert.ok(j({ kind: 'click', item: { role: 'Edit', name: 'Pin', password: true } }).no);
   assert.ok(judge({ app: 'Discord', kind: 'key', text: 'Enter' }).ask); assert.ok(judge({ app: 'Discord', kind: 'type', text: 'hi\n' }).ask); assert.equal(judge({ app: 'Discord', kind: 'type', text: 'hi' }), null); assert.ok(judge({ app: 'WhatsApp', kind: 'click', item: null }).ask);
   assert.ok(judge({ app: 'explorer', kind: 'double', item: { role: 'ListItem', name: 'setup.exe' } }).ask); assert.ok(judge({ app: 'explorer', kind: 'type', text: 'cmd' }).ask); assert.ok(judge({ app: 'explorer', kind: 'key', text: 'Delete' }).ask);
-  for (const k of ['Enter', 'Ctrl+S', 'ctrl + shift + n', 'F5', 'Down', 'a']) assert.ok(keyOk(k), k); for (const k of ['Win+R', 'Alt+Tab', 'Ctrl+Alt+Delete', 'Ctrl+Shift+Esc', 'Ctrl+Esc', 'rm -rf', '', 'Alt+Space']) assert.ok(!keyOk(k), k);
+  for (const k of ['Enter', 'Ctrl+S', 'ctrl + shift + n', 'F5', 'Down', 'a']) assert.ok(keyOk(k), k); for (const k of ['Win+R', 'Alt+Tab', 'Ctrl+Alt+Delete', 'Ctrl+Shift+Esc', 'Ctrl+Esc', 'rm -rf', '', 'Alt+Space', 'Shift+Alt+Tab', 'Alt+Shift+Esc', 'Shift+Ctrl+Esc', 'Alt+Ctrl+Delete']) assert.ok(!keyOk(k), k);
 });
 
 test('manager: one question for each program, then it runs; the answer is the window as it is after the step', async () => {
@@ -122,6 +122,11 @@ test('helper: speaks in lines, passes on Esc, and starts again after it went awa
   const helper = createHelper({ start: () => { started += 1; const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => c.emit('exit'); setImmediate(() => c.stdout.write('{"event":"ready"}\n')); c.stdin.on('data', (b) => { const m = JSON.parse(b); if (m.do === 'die') return c.emit('exit'); if (m.do === 'esc') c.stdout.write('{"event":"stopped","turn":4}\n'); c.stdout.write(`${JSON.stringify(m.do === 'bad' ? { id: m.id, ok: false, error: 'no' } : { id: m.id, ok: true, data: m.do })}\n`); }); return c; } });
   let esc = null; helper.events.on('stopped', (e) => { esc = e.turn; }); assert.deepEqual(await Promise.all([helper.ask({ do: 'a' }), helper.ask({ do: 'b' })]), ['a', 'b']); assert.equal(started, 1); await helper.ask({ do: 'esc' }); assert.equal(esc, 4);
   await assert.rejects(helper.ask({ do: 'bad' }), /^Error: no$/); await assert.rejects(helper.ask({ do: 'die' }), /ended/); assert.equal(await helper.ask({ do: 'c' }), 'c'); assert.equal(started, 2);
+});
+
+test('helper: the build hands Windows every C# file, in a form that PowerShell takes apart again', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-')); let call; await build({ dataDir: dir, runProgram: async (c) => { call = c; fs.writeFileSync(c.env.JARVIS_A_out, 'x'); return { code: 0 }; } });
+  assert.match(call.args.at(-1), /-Path \$env:JARVIS_A_source\.Split\('\|'\) /); assert.deepEqual(call.env.JARVIS_A_source.split('|'), sources()); fs.rmSync(dir, { recursive: true });
 });
 
 test('taint: what is on the screen counts as outside text; his own words may go back only into that one program', () => {

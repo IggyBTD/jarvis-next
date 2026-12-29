@@ -12,7 +12,7 @@ import { childEnv } from '../../shared/child-env.js';
 const SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'desktop');
 /** The C# files of the helper, in a fixed order */
 export const sources = (dir = SOURCE) => fs.readdirSync(dir).filter((f) => f.endsWith('.cs')).sort().map((f) => path.join(dir, f));
-const BUILD = "$ErrorActionPreference='Stop'; Add-Type -Path ($env:JARVIS_A_source -split '\|') -OutputAssembly $env:JARVIS_A_out -OutputType WindowsApplication -IgnoreWarnings -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing, System.Web.Extensions; 'built'";
+const BUILD = "$ErrorActionPreference='Stop'; Add-Type -Path $env:JARVIS_A_source.Split('|') -OutputAssembly $env:JARVIS_A_out -OutputType WindowsApplication -IgnoreWarnings -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing, System.Web.Extensions; 'built'";
 
 // The program for this very source; an older one is taken away
 export async function build({ dataDir, runProgram, source = sources() }) {
