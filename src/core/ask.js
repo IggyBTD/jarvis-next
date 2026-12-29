@@ -4,11 +4,11 @@ import '../ui/ask.css';
 
 /** -> null when cancelled; else the trimmed name (when `value` was given) or true */
 // note: one more line, in small print. type: a word to be typed before the action can be pressed, for what can never be undone (-> true)
-export function ask({ title, text, note = '', action, value, type = '', danger = false }) {
+export function ask({ title, text, note = '', action, value, type = '', danger = false, max = 80 }) {
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
   const dialog = el('dialog', { id: 'ask-dialog' });
   const form = el('form', { method: 'dialog' });
-  const field = value === undefined && !type ? null : el('input', { type: 'text', className: 'av-input', value: value ?? '', maxLength: 80, spellcheck: false, autocomplete: 'off', autocapitalize: type ? 'characters' : '', ariaLabel: type ? `Type ${type} to confirm` : 'Name' });
+  const field = value === undefined && !type ? null : el('input', { type: 'text', className: 'av-input', value: value ?? '', maxLength: max, spellcheck: false, autocomplete: 'off', autocapitalize: type ? 'characters' : '', ariaLabel: type ? `Type ${type} to confirm` : 'Name' });
   const typed = () => !type || field.value.trim().toUpperCase() === type.toUpperCase();
   const cancel = el('button', { type: 'button', className: 'av-btn', textContent: 'Cancel' });
   const ok = el('button', { type: 'submit', className: `av-btn ${danger ? 'danger' : 'primary'}`, textContent: action, disabled: !typed() });

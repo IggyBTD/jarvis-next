@@ -31,8 +31,16 @@ public static class Preview {
       if (n != 0 && n != 5) { var c = Art.Hanging(job, at.Width, 1, t); var r = Art.Hang(c.Size, at, new Rectangle(0, 0, W, H), foot, Rectangle.Empty, 1); Put(g, c, r.X, r.Y); } Put(g, b, at.X, at.Y);
     } all.DrawImageUnscaled(one, n % 2 * (W + 20), n / 2 * (H + 20)); } } board.Save(file, ImageFormat.Png); }
   }
+  // "Show JARVIS a task" (agent/desktop/Watch.cs): watching, after some steps, and in a program it does not watch
+  static void Teach(string file) {
+    const int W = 900, H = 500;
+    using (var board = new Bitmap(W * 2 + 20, H * 2 + 20)) { using (var all = Graphics.FromImage(board)) { all.Clear(Color.White); for (int n = 0; n < 4; n++) using (var one = new Bitmap(W, H)) { using (var g = Graphics.FromImage(one)) {
+      Scene(g, W, H, n != 1); var b = Art.Watching(n == 0 ? 0 : n == 1 ? 1 : 7, n == 2 ? "Chrome" : null, 1, n == 3 ? 1.6f : 1); Put(g, b, (W - b.Width) / 2, 0);
+    } all.DrawImageUnscaled(one, n % 2 * (W + 20), n / 2 * (H + 20)); } } board.Save(file, ImageFormat.Png); }
+  }
   public static void Main(string[] a) {
     const int W = 900, H = 500; if (a.Length > 1) { Film(a[0]); return; }
+    Teach(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(a[0])), Path.GetFileNameWithoutExtension(a[0]) + "-teach.png"));
     Tasks(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(a[0])), Path.GetFileNameWithoutExtension(a[0]) + "-tasks.png"));
     using (var board = new Bitmap(W * 2 + 20, H * 3 + 40)) { using (var all = Graphics.FromImage(board)) { all.Clear(Color.White);
       // "Ask about this": pointing (dark), and a program that is not looked into (light)

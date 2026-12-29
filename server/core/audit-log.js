@@ -131,6 +131,9 @@ export function createAuditLog({ dir, key = null, markFile = null, now = () => n
   function writeLine(entry) {
     // clipboard text is often a password: neither the text nor a hash of it (a short one can be guessed back) goes in the log
     if (entry.action === 'set_clipboard' && entry.args?.text !== undefined) entry = { ...entry, args: { ...entry.args, text: `[clipboard, ${String(entry.args.text).length} chars]` } };
+    // what the person typed while showing a task (shown-routines.js), and what fills it in, stays out too
+    if (entry.action === 'run_shown' && entry.args?.values && typeof entry.args.values === 'object') entry = { ...entry, args: { ...entry.args, values: Object.keys(entry.args.values) } };
+    if (entry.action === 'computer_step' && entry.args?.shown && entry.args.text !== undefined) entry = { ...entry, args: { ...entry.args, text: `[saved task, ${String(entry.args.text).length} chars]` } };
     const d = now();
     const day = d.toISOString().slice(0, 10);
     const line = {

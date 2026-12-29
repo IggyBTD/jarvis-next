@@ -16,9 +16,10 @@ const MAX_BUFFER = 8 * 1024 * 1024;
 const NEED = {
   'chat.send': 'chat', 'chat.abort': 'chat', 'agent.task': 'chat', 'agent.abort': 'chat', 'digest.get': 'chat', 'digest.run': 'chat', 'voice.start': 'chat', 'voice.stop': 'chat',
   'voice.barge_in': 'chat', 'chat.open': 'chat', 'action.invoke': 'chat', 'wake.pc': 'chat', 'reminder.dismiss': 'chat', 'computer.undo': 'chat', 'target.set': 'target', 'backend.set': 'settings',
+  'teach.list': 'settings', 'teach.start': 'settings', 'teach.stop': 'settings', 'teach.save': 'settings', 'teach.discard': 'settings', 'teach.rename': 'settings', 'teach.delete': 'settings',
 };
 
-export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, terminals = null, devices = null, chatLock = null, log = () => {} }) {
+export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, terminals = null, teaching = null, devices = null, chatLock = null, log = () => {} }) {
   const may = (c, what, opts = {}) => (devices ? devices.can(c.principal, what, { ip: c.ip, ...opts }) : { ok: true });
   // The tier of an approval is the gate's own, never the client's. A pin travels only with gate.reply and mode.set.
   const permission = (c, m) => {
@@ -89,7 +90,23 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     send(c, { type: 'chat.error', convId, reason });
   }
 
+  // "Show JARVIS a task" (shown-routines.js): only for a window on this very computer, told by the socket as in here()
+  const local = (c) => isLoopback(c.ip);
+  const taught = (c, extra) => send(c, { type: 'teach.state', ...teaching.state(), ...extra });
+  teaching?.onChange(() => { for (const c of clients) if (c.hello && local(c) && may(c, 'settings').ok) taught(c); });
+  const teach = (what) => async (c, m) => {
+    if (!teaching || !local(c)) return send(c, { type: 'error', id: m.id, reason: 'a task is shown in JARVIS on the PC itself' });
+    try { await what(m); taught(c, { id: m.id }); } catch (e) { send(c, { type: 'error', id: m.id, reason: e.message }); }
+  };
+
   const handlers = {
+    'teach.list': teach(() => {}),
+    'teach.start': teach((m) => teaching.start(m.name)),
+    'teach.stop': teach(() => teaching.stop()),
+    'teach.save': teach((m) => teaching.save(m.keep, m.name)),
+    'teach.discard': teach(() => teaching.discard()),
+    'teach.rename': teach((m) => teaching.rename(m.task, m.name)),
+    'teach.delete': teach((m) => teaching.remove(m.task)),
     async hello(c, m) {
       c.hello = true;
       const id = /^[\w-]{1,64}$/.test(m?.convId ?? '') ? m.convId : undefined;

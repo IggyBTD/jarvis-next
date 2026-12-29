@@ -25,6 +25,14 @@ export const CLIENT_MESSAGES = {
   'backend.set': msg({ backend: { enum: ['local', 'claude'] } }, ['backend']),
   'target.set': msg({ target: { enum: ['pc', 'mac'] } }, ['target']),
   'computer.undo': msg({ convId: str(64), offer: str(40) }, ['convId', 'offer']), // the Undo button on a step on the screen (computer-undo.js); offer: the one that was shown
+  // "Show JARVIS a task" (shown-routines.js): from a window on this PC only. keep: the steps of the draft to save, by their place in it
+  'teach.list': msg({}),
+  'teach.start': msg({ name: str(60) }, ['name']),
+  'teach.stop': msg({}),
+  'teach.save': msg({ name: str(60), keep: { type: 'array', maxItems: 40, items: { type: 'object', properties: { i: { type: 'integer', minimum: 0, maximum: 39 }, value: { type: 'string', maxLength: 4000 }, ask: str(40) }, required: ['i'], additionalProperties: false } } }, ['keep']),
+  'teach.discard': msg({}),
+  'teach.rename': msg({ task: str(20), name: str(60) }, ['task', 'name']),
+  'teach.delete': msg({ task: str(20) }, ['task']),
   'gate.reply': msg({ decision: { enum: ['approve', 'deny'] }, pin: optStr(64) }, ['id', 'decision']), // pin: for a T3 approval away from the desktop (never logged)
   'agent.task': msg({ prompt: { type: 'string', minLength: 1, maxLength: 8000 }, workspace: optStr(200) }, ['prompt']),
   'agent.abort': msg({ taskId: str(80) }, ['taskId']),

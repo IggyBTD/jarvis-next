@@ -204,6 +204,7 @@ function handle(m) {
       return;
     case 'chat.saved': outbox.take(m.id); emit(m); return;
     case 'screen.pointed': emit(m); return; // point-at.js
+    case 'teach.state': answer(m.id, { ok: true }); emit(m); return; // teach.js
     case 'mode': state.permissionMode = m.mode; emit({ type: 'mode' }); return;
     case 'backend': state.codeBackend = m.backend; emit({ type: 'backend' }); return;
     case 'target.changed': state.target = m.to; ingestActive(); emit({ type: 'target', from: m.from, to: m.to }); return;
@@ -310,6 +311,15 @@ export function copyClipboard(from, to) {
   return new Promise((resolve) => {
     waiting.set(id, resolve);
     if (!send({ type: 'clipboard.copy', id, from, to })) answer(id, { ok: false, message: 'Not connected to the JARVIS server.' });
+    setTimeout(() => answer(id, { ok: false, message: 'The server did not answer in time.' }), 30_000);
+  });
+}
+// "Show JARVIS a task" (teach.js): resolves { ok, message }; what the server knows comes as teach.state
+export function teachSend(type, body = {}) {
+  const id = reqId();
+  return new Promise((resolve) => {
+    waiting.set(id, resolve);
+    if (!send({ type, id, ...body })) answer(id, { ok: false, message: 'Not connected to the JARVIS server.' });
     setTimeout(() => answer(id, { ok: false, message: 'The server did not answer in time.' }), 30_000);
   });
 }

@@ -48,7 +48,7 @@ public static partial class JarvisDesktop {
     return r;
   }
   // the hotkey again leaves it; while JARVIS uses a program it does nothing, so his notch and "Esc stop" stay as they are
-  static void Hotkey() { if (pointing) EndPointing(); else if (!show.Busy) Send(new Dictionary<string, object> { { "event", "hotkey" } }); }
+  static void Hotkey() { if (pointing) EndPointing(); else if (!show.Busy && !teaching) Send(new Dictionary<string, object> { { "event", "hotkey" } }); }
 
   static void Note(string say) {
     Win.POINT p; Win.GetCursorPos(out p); var at = new Point(p.X, p.Y); var s = Screen.FromPoint(at).WorkingArea; if (pointNote == null) pointNote = new Layer();
@@ -56,13 +56,13 @@ public static partial class JarvisDesktop {
   }
   static float Scale(IntPtr h) { uint dpi = h == IntPtr.Zero ? 96 : Win.GetDpiForWindow(h); return Math.Max(1, dpi / 96f); }
   static void Tell(string say) {
-    if (pointing) EndPointing(); if (show.Busy) return; show.Hide(); Note(say);
+    if (pointing) EndPointing(); if (show.Busy || teaching) return; show.Hide(); Note(say);
     if (noteEnd == null) { noteEnd = new System.Windows.Forms.Timer { Interval = 2500 }; noteEnd.Tick += delegate { noteEnd.Stop(); if (!pointing) pointNote.Hide(); }; }
     noteEnd.Stop(); noteEnd.Start();
   }
 
   static bool StartPointing() {
-    if (pointing || show.Busy) return false;
+    if (pointing || show.Busy || teaching) return false;
     show.Hide(); if (noteEnd != null) noteEnd.Stop(); pointing = true; heldPress = false; int mine = ++round; Note(null);
     onPointMouse = delegate (int code, IntPtr w, IntPtr l) {
       if (code >= 0) {

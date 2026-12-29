@@ -33,6 +33,7 @@ import { registerBrowserTools } from './core/browser-tools.js';
 import { createBrowserView } from './core/browser-view.js';
 import { registerAttachmentTools } from './core/attachment-tools.js';
 import { registerComputerTools } from './core/computer-tools.js';
+import { createShownRoutines, createTeaching } from './core/shown-routines.js';
 import { registerTransfer } from './core/file-transfer.js';
 import { registerGoogleTools } from './core/google-tools.js';
 import { createReminders, registerTimeTools } from './core/reminders.js';
@@ -122,7 +123,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   registerAgentTaskTool(router, tasks);
   registerBrowserTools(router, { notify: (m) => bus.publish(m.type, m) });
   const pointAt = createScreenPoint({ router, machines, windows: { hasLocal: () => !!wsApi?.hasLocal(), toLocal: (m) => !!wsApi?.toLocal(m) }, log });
-  const bridge = createOpencodeBridge({ screen: (m, ev) => pointAt.on(m, ev), router, gate, audit, tasks, policyCfg: cfg.policy, policy, machines, modes, log, alert: (reason) => bus.publish('security.alert', { reason }), protect: (m) => (m === 'pc' ? [cfg.root, cfg.dataDir] : []), trusted: (m) => [...(m === 'pc' ? [folders.picked()] : []), ...(cfg.policy.opencode.trustedFolders?.[m] ?? [])].filter(Boolean) });
+  const shownRoutines = createShownRoutines({ dataDir: cfg.dataDir }), teaching = createTeaching({ router, store: shownRoutines, machines: cfg.machines.machines, log });
+  const bridge = createOpencodeBridge({ screen: (m, ev) => (ev.type === 'teach.ended' ? teaching.on(m, ev) : pointAt.on(m, ev)), router, gate, audit, tasks, policyCfg: cfg.policy, policy, machines, modes, log, alert: (reason) => bus.publish('security.alert', { reason }), protect: (m) => (m === 'pc' ? [cfg.root, cfg.dataDir] : []), trusted: (m) => [...(m === 'pc' ? [folders.picked()] : []), ...(cfg.policy.opencode.trustedFolders?.[m] ?? [])].filter(Boolean) });
 
   // The head of the audit chain, sent to the Mac (system action audit_anchor; an old Mac agent without it is skipped). A PC-side rewrite
   // of the whole log cannot match anchors kept on another machine.
@@ -170,7 +172,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   setInterval(() => { reload(); auth.reload(); }, 60_000).unref();
   const health = createHealth({ llm, queue, router, machines, contextLength: cfg.models.contextLength });
   const server = http.createServer();
-  wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, chatLock, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
+  wsApi = attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks: tasks, modes, backend, reminders, voice, chatLock, teaching, terminals: createTerminals({ terminal: router.terminal, audit, target: () => targetState.get() }), devices, log });
   const browserView = createBrowserView({ view: router.view, target: () => targetState.get() });
   // The LaTeX pad (Ctrl+L) asks here when what was typed is words, not symbols: one short model call, bare LaTeX back.
   const latex = async (text) => {
@@ -208,7 +210,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   registerNotionTools(router, { accounts: tokenAccounts.notion });
   const appleFiles = registerAppleTools(router, { accounts: tokenAccounts.apple });
   registerAttachmentTools(router, { services: { google: { accounts, ...googleFiles }, microsoft: { accounts: msAccounts, ...msFiles }, apple: { accounts: tokenAccounts.apple, ...appleFiles } } });
-  registerComputerTools(router, bus);
+  registerComputerTools(router, bus, shownRoutines);
   registerTransfer(router, { machines: cfg.machines.machines });
   registerGithubWrites(router, { accounts: tokenAccounts.github });
   registerNotionWrites(router, { accounts: tokenAccounts.notion });

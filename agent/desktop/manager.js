@@ -4,6 +4,7 @@
 import { createHelper } from '../sidecars/desktop-helper.js';
 import { isDeed, judge, never } from './rules.js';
 import { createPointing } from './pointing.js';
+import { createWatching } from './watching.js';
 import { askWords } from '../../shared/steps.js';
 
 const KEEP = 30 * 60_000, FRESH = 120_000; // a program stays allowed for half an hour after its last use in that chat
@@ -98,6 +99,23 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
     return { did: what, ...(same && kind !== 'scroll' ? { changed: 'Nothing in the list changed. It may have had no effect: check before doing it again.' } : {}), ...after };
   }
 
+  // One step of a task the person showed (server/core/computer-tools.js run_shown): the window is looked at afresh, the thing is found by role,
+  // name and place, and from there it is the very same step() as any other, with its questions. A yes while showing it is no yes now.
+  async function shown(chat, body) {
+    const c = chatOf(chat), { app, kind, thing, text, turn, words } = body, w = await windowFor(c, app);
+    if (!allowed(c, w.app)) return wait('app', chat, { ...body, app: w.app }, { app: w.app, window: w.title });
+    for (const from = now(); ;) {
+      const seen = await look(c, w, { turn });
+      if (!thing) return step(chat, { kind, text, turn, words });
+      const like = c.items.filter((i) => i.ref && i.role === thing.role && (i.name ?? '') === thing.name);
+      // one alone is it; among several only the same place among as many as there were is certain
+      const hit = like.length === 1 && (thing.name || thing.of === 1) ? like[0] : thing.name && thing.nth && like.length === thing.of ? like[thing.nth - 1] : null;
+      if (hit) return step(chat, { kind, ref: hit.ref, text, turn, words });
+      if (now() - from >= (waits?.find ?? 3000)) return { missing: { found: like.length }, app: seen.app, window: seen.window, list: seen.list };
+      await new Promise((done) => { setTimeout(done, waits?.every ?? 500); });
+    }
+  }
+
   // ---- undo: one for each chat, of its latest step. The old value stays here: in no answer, no log and no file.
   // back: what rules.js is asked about the step that takes it back. One that would need a yes or is never done is not offered at all.
   function remember(c, item, { key, how, was, name }) {
@@ -129,7 +147,8 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
   }
 
   async function run({ do: what, chat, id, ...body }) {
-    if (['look', 'act', 'card', 'confirm'].includes(what)) { // one chat's list never stands beside another chat's work
+    if (watching.on() && ['look', 'act', 'shown', 'confirm', 'undo', 'card'].includes(what)) throw new Error('the user is showing JARVIS a task on that computer: nothing is done there until they finish');
+    if (['look', 'act', 'shown', 'card', 'confirm'].includes(what)) { // one chat's list never stands beside another chat's work
       if (listed !== null && listed !== chat) { listed = null; if (helper.running()) await helper.ask({ do: 'tasks', tasks: [] }).catch(() => {}); }
       on = chat;
     }
@@ -144,13 +163,14 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
     if (what === 'windows') return { windows: (await helper.ask({ do: 'windows' })).map((w) => ({ app: w.app, title: w.title, ...(w.front ? { front: true } : {}), ...(never(w) ? { off: never(w) } : {}) })) };
     if (what === 'look') { const c = chatOf(chat), w = await windowFor(c, body.app); return allowed(c, w.app) ? look(c, w, body) : wait('app', chat, { ...body, app: w.app }, { app: w.app, window: w.title }); }
     if (what === 'act') return step(chat, body);
+    if (what === 'shown') return shown(chat, body);
     if (what === 'undo') return undo(chat, { ...body, id });
     if (what === 'held') { const u = await held(chatOf(chat)); return { undo: u ? { id: u.id, name: u.name, until: u.until } : null }; }
     if (what === 'confirm') {
       const p = pending.get(id); pending.delete(id);
       if (!p || p.until < now() || p.chat !== chat) throw new Error('that question is no longer open: look again');
       if (p.kind === 'step') return step(chat, p.body, { approved: true });
-      const c = chatOf(chat); use(c, p.app); return look(c, await windowFor(c, p.app), p.body);
+      const c = chatOf(chat); use(c, p.app); return p.body.kind ? shown(chat, p.body) : look(c, await windowFor(c, p.app), p.body);
     }
     throw new Error('unknown desktop command');
   }
@@ -161,6 +181,7 @@ export function createDesktop({ dataDir, runProgram, os = process.platform, help
     return new Promise((resolve) => { const done = (r) => { clearTimeout(timer); listening.delete(look); resolve(r); }, look = () => { const r = said(); if (r) done(r); }, timer = setTimeout(() => done({}), ms); timer.unref?.(); listening.add(look); look(); });
   }
   const pointing = createPointing({ helper, hotkey, emit, waits, name: (a) => (a ? nice(a) : ''), now }); // "Ask about this": the person's own, beside the queue
-  return { run: (b) => (b.do === 'point' ? pointing.command(b) : b.do === 'answer' ? answer(b) : enqueue({ ...b, ...(b.turn === undefined ? {} : { turn: turnOf(b.chat, b.turn) }) })), startPointing: (o) => pointing.start(o), stop: () => { pointing.stop(); helper.stop(); } };
+  const watching = createWatching({ helper, emit, name: nice, os }); // "Show JARVIS a task": the person's own too
+  return { run: (b) => (b.do === 'point' ? pointing.command(b) : b.do === 'answer' ? answer(b) : b.do === 'teach' ? watching.command(b) : enqueue({ ...b, ...(b.turn === undefined ? {} : { turn: turnOf(b.chat, b.turn) }) })), startPointing: (o) => pointing.start(o), stop: () => { pointing.stop(); watching.stop(); helper.stop(); } };
   function enqueue(body) { return (queue = queue.catch(() => {}).then(() => run(body))); }
 }

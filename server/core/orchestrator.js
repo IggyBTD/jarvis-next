@@ -32,7 +32,7 @@ export async function reportBack({ orchestrator, conversations, convId, note, wa
 
 // Every browser step brings the whole page back. The request to the model keeps the newest version of the last three pages, enough to compare
 // things from different sites; of the others it keeps the first line (where it was). The chat itself keeps them all.
-const PAGE = /^(browser|computer)_/, BIG = 1200, PAGES = 3;
+const PAGE = /^(browser_|computer_|run_shown$)/, BIG = 1200, PAGES = 3;
 const isPage = (m) => m.role === 'tool' && PAGE.test(m.name ?? '') && m.content.length > BIG;
 export function onlyLastPages(messages) {
   const kept = new Set(), out = [...messages];
@@ -210,7 +210,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
             const shown = r.ok ? summarizeResult(c.name, r.data, null) : summarizeResult(c.name, null, r.error ?? (r.queued ? 'waiting for your approval' : r.denied ? 'you did not approve this' : 'did not run')); // what the steps row shows; never sent to the model
             emit('tool.result', { name: c.name, ok: r.ok, queued: !!r.queued, denied: !!r.denied, ms: r.durationMs ?? null, summary: shown.summary, detail: shown.detail, taskId: c.name === 'agent_task' ? r.data?.taskId ?? null : null });
             content = r.content;
-            if (c.name.startsWith('computer_')) { usedScreen = true; shot = r.picture && (seesNow ??= sees ?? await llm.canSee()) !== false ? r.picture : null; if (r.picture && !shot) content += '\n[The picture cannot be shown to you: this model does not see now. Use the list.]'; }
+            if (/^(computer_|run_shown$)/.test(c.name)) { usedScreen = true; shot = r.picture && (seesNow ??= sees ?? await llm.canSee()) !== false ? r.picture : null; if (r.picture && !shot) content += '\n[The picture cannot be shown to you: this model does not see now. Use the list.]'; }
             worked = r.ok || !!r.denied || !!r.queued;
             // All tool output of one message together stays under a budget, so a long loop cannot grow the prompt without limit.
             const page = isPage({ role: 'tool', name: c.name, content }); // pages take each other's place in the request (onlyLastPages), so they do not add up

@@ -5,7 +5,7 @@ export function createUndoButton({ root, chatId, press, onLink }) {
   const offers = new Map(); // chat -> { id, name }
   function sync() {
     const offer = offers.get(chatId());
-    const last = offer && [...root.querySelectorAll('li[data-tool="computer_act"]')].at(-1);
+    const last = offer && [...root.querySelectorAll('li[data-tool="computer_act"], li[data-tool="run_shown"]')].at(-1);
     const host = last?.closest('.steps-box')?.parentElement ?? null;
     for (const line of root.querySelectorAll('.undo-line[data-state="ask"]')) if (line.parentElement !== host || line.dataset.offer !== offer.id) line.remove();
     if (!host || [...host.querySelectorAll('.undo-line')].some((l) => l.dataset.offer === offer.id)) return;

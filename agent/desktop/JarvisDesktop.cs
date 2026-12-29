@@ -337,6 +337,8 @@ public static partial class JarvisDesktop {
     if (what == "tasks") { show.Tasks(ReadJob(c)); return true; }
     if (what == "say") { show.Say(S(c, "say") ?? "Thinking"); return true; }
     if (what == "hotkey" || what == "point" || what == "take") return Pointing(what, c); // "Ask about this", PointAt.cs
+    if (what == "teach") return Teach(c); // "Show JARVIS a task", Watch.cs
+    if (teaching) throw new Refused("the user is showing JARVIS a task: nothing is done until they finish");
     if (pointing) throw new Refused("the user is pointing at something on the screen: wait a moment and try again");
     if (t >= 0 && t == stoppedTurn) throw new Refused(STOPPED);
     var h = new IntPtr(Convert.ToInt64(c["window"])); if (!Win.IsWindow(h)) throw new Refused("that window is closed");
