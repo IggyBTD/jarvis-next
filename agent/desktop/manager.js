@@ -27,6 +27,7 @@ export function createDesktop({ dataDir, runProgram, helper = createHelper({ dat
   const chats = new Map(); // chat -> { allowed: Map(app -> until), window, app, title, items, seen }
   const pending = new Map(); // id -> what waits for a yes
   let n = 0, queue = Promise.resolve(), stopped = null;
+  let on = null, listed = null; // the chat whose work is on the screen, and the chat whose task list the helper holds
   // One number for each message of each chat: Esc holds for that message alone, also when two chats have as many messages
   const turns = new Map();
   const turnOf = (chat, turn) => { const key = `${chat} ${turn}`; if (!turns.has(key)) { turns.set(key, ++n); if (turns.size > 200) turns.delete(turns.keys().next().value); } return turns.get(key); };
@@ -92,12 +93,18 @@ export function createDesktop({ dataDir, runProgram, helper = createHelper({ dat
   }
 
   async function run({ do: what, chat, id, ...body }) {
+    if (['look', 'act', 'card', 'confirm'].includes(what)) { // one chat's list never stands beside another chat's work
+      if (listed !== null && listed !== chat) { listed = null; if (helper.running()) await helper.ask({ do: 'tasks', tasks: [] }).catch(() => {}); }
+      on = chat;
+    }
+    // the server's, never the model's: it starts no helper, and a list that comes late or for other work is left out
+    if (what === 'tasks') { if (!helper.running() || chat !== on) return { taken: false }; await helper.ask({ do: 'tasks', tasks: body.tasks }); listed = chat; return { taken: true }; }
     if (what === 'no') { if (helper.running()) await helper.ask({ do: 'say', say: 'Thinking' }); return { ok: true }; } // the person said no: the mark goes off the thing
     if (what === 'card') { // may he use this program: put on the screen only once the server knows that it has to ask
       const p = pending.get(id); if (!p || p.kind !== 'app' || p.chat !== chat) return { shown: false }; const w = await windowFor(chatOf(chat), p.app);
       return { shown: (await helper.ask({ do: 'ask', still: true, window: w.window, turn: body.turn, app: nice(p.app), say: 'May he use it?', card: cardOf(id, 'app', { app: nice(p.app) }) })).shown === true };
     }
-    if (what === 'end') { if (helper.running()) await helper.ask({ do: 'end' }); return { ended: true }; }
+    if (what === 'end') { on = listed = null; if (helper.running()) await helper.ask({ do: 'end' }); return { ended: true }; }
     if (what === 'windows') return { windows: (await helper.ask({ do: 'windows' })).map((w) => ({ app: w.app, title: w.title, ...(w.front ? { front: true } : {}), ...(never(w) ? { off: never(w) } : {}) })) };
     if (what === 'look') { const c = chatOf(chat), w = await windowFor(c, body.app); return allowed(c, w.app) ? look(c, w, body) : wait('app', chat, { ...body, app: w.app }, { app: w.app, window: w.title }); }
     if (what === 'act') return step(chat, body);

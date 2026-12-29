@@ -2,6 +2,21 @@
 // app draws the list from the call itself (src/core/run-row.js), so the answer only says that it was taken.
 import { parseTasks, STATUSES, MAX_TASKS } from '../../shared/tasks.js';
 
+// While he uses a program the list also stands by the notch there (agent/desktop/Tasks.cs). Kept by the turn's own stop signal: it is the list of
+// this turn alone, so no chat's list can come to another's work, and it goes when the turn does.
+const boards = new WeakMap();
+const boardOf = (ctx) => { const key = ctx?.signal ?? ctx?.conversation; if (!key) return null; if (!boards.has(key)) boards.set(key, { tasks: null, send: null, sent: '' }); return boards.get(key); };
+/** send: given once the turn has something of his on the screen. Sends the list only when it is not what was sent last, and nothing waits for it. */
+export function showTasks(ctx, send) {
+  const b = boardOf(ctx); if (!b) return;
+  if (send) b.send = send;
+  if (!b.send || !b.tasks) return;
+  const list = JSON.stringify(b.tasks);
+  if (list === b.sent || (!b.sent && b.tasks.every((t) => t.status === 'done'))) return;
+  b.sent = list;
+  Promise.resolve(b.send(b.tasks)).then((r) => { if (r?.data?.taken === false) b.sent = ''; }).catch(() => {}); // only for the eye: a failure is not the step's
+}
+
 export function registerTaskList(router) {
   router.register({
     name: 'set_tasks', category: 'meta', tier: 'T0', alwaysOn: true,
@@ -14,9 +29,11 @@ export function registerTaskList(router) {
       },
       required: ['tasks'], additionalProperties: false,
     },
-    handler({ tasks }) {
+    handler({ tasks }, ctx) {
       const r = parseTasks(tasks);
       if (r.error) return { error: r.error };
+      const board = boardOf(ctx);
+      if (board) { board.tasks = r.tasks; showTasks(ctx); }
       return { shown: true, done: r.tasks.filter((t) => t.status === 'done').length, of: r.tasks.length };
     },
   });
