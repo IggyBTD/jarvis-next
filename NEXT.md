@@ -11,7 +11,9 @@ Still to do:
 
 - Try them with the real model on the PC: does it pick the right one, and does it use one where it used to work the sum out itself? Stop the server and the agent once first, they read the list at start.
 - Decided on 2026-12-29 (S-45): a script that only computes runs without asking and leaves the chat clean. Other scripts still ask.
-- Look through the real chats (they are only on the PC) for what else comes back often. Next in line: vectors, systems of equations, truth tables, a word count of a whole file.
+- Built on 2026-12-29 (S-46 to S-50): eighteen more scripts (`linear`, `matrix`, `uncertainty`, `complex`, `sequence`, `triangle`, `motion`, `logic`, `market`, `money`, `option_strategy`, `returns`, `grade_needed`, `free_time`, `random`, `list_tool`, `text_tool`, `subnet`), `solve` gives a derivative as a formula and sums a series, and four tools that look at files: `find_files`, `read_document`, `search_text`, `query_table`.
+- Look through the real chats (they are only on the PC) for what else comes back often.
+- Still not covered: a picture of text (a scan) cannot be read as text, the old .doc, .xls and .ppt neither, and a table attached to a chat (not on the disk) cannot be asked with `query_table`.
 
 ## 2. Find out why Ternary (Bonsai 2.5 27B) takes so much space
 
@@ -30,7 +32,7 @@ Done on 2026-12-28 (numbers in docs/decisions.md, SP-01 to SP-04): the desktop p
 
 Left, needs the PC or a decision:
 
-- `data/logs/server.log` and the agent's log grow for ever. Start a new file past a size (in `server/index.js` and `agent/index.js`).
+- Done on 2026-12-29: the logs start a new file at 5 MB and keep the last three.
 - Video memory: item 2.
 - KaTeX is now the largest part of what every page loads (about 260 KB of the 990). Loading it later would show the first formula of a reply as plain text for a moment, so it needs his yes.
 

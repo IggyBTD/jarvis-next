@@ -4,7 +4,7 @@ import { pageZoom } from './zoom.js';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { chat, setMode, getMode, getPreset, onEvent } from './llm-client.js';
 import { hasImages, takeAsContent, fileCard, splitAttached, sentParts, TEXT_BUDGET } from './attachments.js';
-import { textBudget } from './file-extract.js';
+import { textBudget } from '../../shared/file-extract.js';
 import { pulse, setThinking } from './mesh-state.js';
 import { phaseText } from '../../shared/steps.js';
 import { createWork, agentEvent } from './run-row.js';

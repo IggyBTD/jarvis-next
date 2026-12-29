@@ -85,7 +85,7 @@ export async function buildMacBundle({ root = ROOT, outDir = path.join(root, 'di
   // never in it: the Mac's browser and open-mac.js are paired with a code (node scripts/client-link.js browser).
   if (withTokens) for (const rel of ['data/tokens/mac.token', 'data/tokens/wake.token', 'data/wake.json']) if (fs.existsSync(path.join(root, rel))) { fs.mkdirSync(path.dirname(path.join(stage, rel)), { recursive: true }); fs.copyFileSync(path.join(root, rel), path.join(stage, rel)); extra.push(rel); }
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  fs.writeFileSync(path.join(stage, 'package.json'), `${JSON.stringify({ name: 'jarvis-mac', private: true, type: 'module', engines: { node: '>=22' }, dependencies: { playwright: rootPkg.devDependencies.playwright ?? rootPkg.dependencies.playwright } }, null, 2)}\n`);
+  fs.writeFileSync(path.join(stage, 'package.json'), `${JSON.stringify({ name: 'jarvis-mac', private: true, type: 'module', engines: { node: '>=22' }, dependencies: { playwright: rootPkg.devDependencies.playwright ?? rootPkg.dependencies.playwright, 'pdfjs-dist': rootPkg.dependencies['pdfjs-dist'] } }, null, 2)}\n`);
   fs.writeFileSync(path.join(stage, 'README-MAC.md'), 'JARVIS helper for the Mac. Follow docs/MAC_PROMPT.md (or paste it into Claude Code), or docs/setup-mac.md by hand.\nThe tokens are NOT in this folder: put mac.token in data/tokens/ yourself.\n');
   const zip = path.join(outDir, withTokens ? 'jarvis-mac-with-tokens.zip' : 'jarvis-mac.zip');
   fs.rmSync(zip, { force: true });

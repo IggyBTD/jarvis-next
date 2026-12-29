@@ -5,7 +5,7 @@ import { EFFORTS } from '../../shared/effort.js';
 import { MODES } from '../../shared/permission-modes.js';
 
 export const MAX_FRAME = 1024 * 1024;
-// A chat message carries the text of its attached files (up to 200,000 characters of them, src/core/file-extract.js textBudget).
+// A chat message carries the text of its attached files (up to 200,000 characters of them, shared/file-extract.js textBudget).
 export const MAX_CHAT_TEXT = 300_000;
 const str = (max = 200) => ({ type: 'string', minLength: 1, maxLength: max });
 const optStr = (max = 200) => ({ type: 'string', maxLength: max });

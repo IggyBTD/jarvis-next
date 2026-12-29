@@ -1,14 +1,28 @@
-// Turns an attached file into text the model can read. Pure functions over bytes (no DOM), so
-// they run in the app and under `node --test`. PDF needs pdf.js and lives in attachments.js.
+// Turns a file into text the model can read: attached ones in the app, ones on the computer in the agent (agent/registry/documents.js).
+// Pure functions over bytes, no DOM. PDF needs pdf.js and lives with each of the two.
 //
 // Office files (docx, pptx, xlsx) are zip archives of XML: a small zip reader pulls out the
 // parts that hold the text and regular expressions lift the text out of the markup.
 
 const decoder = new TextDecoder();
 
-async function inflateRaw(bytes) {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+// Unpacks at most `room` bytes: a small file can be made to unpack into gigabytes.
+const MAX_UNPACKED = 200 * 1024 * 1024;
+async function inflateRaw(bytes, room) {
+  const parts = [];
+  let size = 0;
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(); // not "for await": Safari has none for streams
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > room) { reader.cancel().catch(() => {}); throw new Error('the file unpacks into more than can be read'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.length; }
+  return out;
 }
 
 // Reads the entries of a zip whose name passes `want`. Returns Map(name -> Uint8Array).
@@ -26,6 +40,7 @@ export async function unzip(buffer, want = () => true) {
   if (pos === 0xffffffff) throw new Error('zip64 archives are not supported');
 
   const out = new Map();
+  let room = MAX_UNPACKED;
   for (let n = 0; n < count; n++) {
     if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('damaged zip directory');
     const flags = view.getUint16(pos + 8, true);
@@ -42,7 +57,7 @@ export async function unzip(buffer, want = () => true) {
     const dataStart = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     const data = bytes.subarray(dataStart, dataStart + compSize);
     if (method === 0) out.set(name, data);
-    else if (method === 8) out.set(name, await inflateRaw(data));
+    else if (method === 8) { const got = await inflateRaw(data, room); room -= got.length; out.set(name, got); }
     else throw new Error(`unsupported zip compression (${method})`);
   }
   return out;
@@ -84,34 +99,59 @@ export async function extractPptx(buffer) {
   }).join('\n\n');
 }
 
-export async function extractXlsx(buffer) {
+// Whether a number format shows a date, a time or both (Excel keeps those as a count of days, so without this 46385 is all one sees).
+const BUILT_IN = { 14: 'd', 15: 'd', 16: 'd', 17: 'd', 18: 't', 19: 't', 20: 't', 21: 't', 22: 'dt', 45: 't', 46: 't', 47: 't' };
+function dateKind(code) {
+  const s = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!h+\]|m+\]|s+\])[^\]]*\]|_.|\*./gi, '').toLowerCase();
+  if (/general|[0#?]/.test(s.replace(/s\.0+/g, 's'))) return '';
+  return `${/[yd]|^m+$/.test(s) ? 'd' : ''}${/[hs]/.test(s) ? 't' : ''}`;
+}
+function showDate(serial, kind, from1904) {
+  const ms = Math.round((serial + (from1904 ? 1462 : 0)) * 86_400_000), day = new Date(Date.UTC(1899, 11, 30) + ms + (!from1904 && serial > 0 && serial < 60 ? 86_400_000 : 0));
+  if (Number.isNaN(day.getTime()) || serial < 0) return String(serial);
+  const iso = day.toISOString(), time = iso.slice(11, 19).replace(/:00$/, '');
+  if (kind === 't' && serial >= 1) { const m = Math.round(serial * 1440); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; } // a length of time
+  return kind === 't' ? time : kind === 'dt' && time !== '00:00' ? `${iso.slice(0, 10)} ${time}` : iso.slice(0, 10);
+}
+const columnOf = (ref) => [...ref].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+
+// The sheets in the order of the tabs: [{ name, rows }], each row an array of texts with every cell in its own column (a file leaves empty ones out).
+export async function xlsxSheets(buffer) {
   const re = /^xl\/worksheets\/sheet(\d+)\.xml$/;
-  const files = await unzip(buffer, (n) => re.test(n) || n === 'xl/sharedStrings.xml' || n === 'xl/workbook.xml');
+  const files = await unzip(buffer, (n) => re.test(n) || ['xl/sharedStrings.xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml'].includes(n));
   const shared = [...xmlOf(files, 'xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>/g)]
-    .map((m) => unescapeXml([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
-  const names = [...xmlOf(files, 'xl/workbook.xml').matchAll(/<sheet [^>]*name="([^"]*)"/g)].map((m) => unescapeXml(m[1]));
-  const sheets = numbered(files, re);
-  if (!sheets.length) throw new Error('no worksheets found');
-  return sheets.map((name, i) => {
-    const rows = [...xmlOf(files, name).matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((row) => (
-      [...row[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(([, attrs, inner = '']) => {
-        const type = attrs.match(/\bt="(\w+)"/)?.[1];
-        if (type === 'inlineStr') return stripTags(inner);
-        const v = inner.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? '';
-        return type === 's' ? (shared[Number(v)] ?? '') : unescapeXml(v);
-      }).join('\t')
-    ));
-    return `--- Sheet: ${names[i] ?? i + 1} ---\n${rows.join('\n')}`;
-  }).join('\n\n');
+    .map((m) => unescapeXml([...m[1].replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
+  const styles = xmlOf(files, 'xl/styles.xml'), own = new Map([...styles.matchAll(/<numFmt\b[^>]*>/g)].map(([t]) => [t.match(/numFmtId="(\d+)"/)?.[1], unescapeXml(t.match(/formatCode="([^"]*)"/)?.[1] ?? '')]));
+  const kinds = [...(styles.match(/<cellXfs[\s\S]*?<\/cellXfs>/)?.[0] ?? '').matchAll(/<xf\b[^>]*>/g)].map(([t]) => { const id = t.match(/numFmtId="(\d+)"/)?.[1]; return own.has(id) ? dateKind(own.get(id)) : BUILT_IN[id] ?? ''; });
+  const book = xmlOf(files, 'xl/workbook.xml'), from1904 = /date1904="(?:1|true)"/.test(book), rels = new Map([...xmlOf(files, 'xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^>]*>/g)].map(([t]) => [t.match(/\bId="([^"]*)"/)?.[1], t.match(/Target="([^"]*)"/)?.[1]?.replace(/^\/?(?:xl\/)?/, 'xl/')]));
+  const tabs = [...book.matchAll(/<sheet\b[^>]*>/g)].map(([t]) => ({ name: unescapeXml(t.match(/\bname="([^"]*)"/)?.[1] ?? ''), file: rels.get(t.match(/r:id="([^"]*)"/)?.[1]) }));
+  const present = numbered(files, re);
+  if (!present.length) throw new Error('no worksheets found');
+  const list = tabs.some((t) => files.has(t.file)) ? tabs.filter((t) => files.has(t.file)) : present.map((file, i) => ({ name: tabs[i]?.name ?? String(i + 1), file }));
+  return list.map(({ name, file }) => ({ name, rows: [...xmlOf(files, file).matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)].map((row) => {
+    const cells = [];
+    for (const [, attrs, inner = ''] of (row[1] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const type = attrs.match(/\bt="(\w+)"/)?.[1], ref = attrs.match(/\br="([A-Z]{1,3})\d+"/)?.[1], at = ref ? columnOf(ref) : cells.length;
+      while (cells.length < at) cells.push('');
+      const v = inner.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)?.[1] ?? '', kind = type && type !== 'n' ? '' : kinds[Number(attrs.match(/\bs="(\d+)"/)?.[1])];
+      cells[at] = type === 'inlineStr' ? stripTags(inner) : type === 's' ? shared[Number(v)] ?? '' : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v && kind ? showDate(Number(v), kind, from1904) : (!type || type === 'n') && v.length > 15 && Number.isFinite(Number(v)) ? String(Number(Number(v).toPrecision(15))) : unescapeXml(v); // Excel itself shows 6.6 where the file says 6.600000000000001
+    }
+    return cells;
+  }) }));
 }
 
-// Plain text: UTF-8 (BOM stripped) or UTF-16 with a BOM. Returns null when the bytes are binary.
+export async function extractXlsx(buffer) {
+  return (await xlsxSheets(buffer)).map(({ name, rows }) => `--- Sheet: ${name} ---\n${rows.map((r) => r.join('\t')).join('\n')}`).join('\n\n');
+}
+
+// Plain text: UTF-8 (BOM stripped) or UTF-16 with a BOM. Anything else is read as Windows text
+// (Spanish banks and older Excel save CSV that way). Returns null when the bytes are binary.
 export function decodeText(buffer) {
   const bytes = new Uint8Array(buffer);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  const text = new TextDecoder('utf-8').decode(bytes);
-  return text.includes('\u0000') ? null : text;
+  if (bytes.includes(0)) return null;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
 
 const ext = (name) => name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';

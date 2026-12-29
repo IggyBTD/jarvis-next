@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { unzip, extractDocx, extractPptx, extractXlsx, decodeText, kindOf, fitToBudget, textBudget } from '../../src/core/file-extract.js';
+import { unzip, extractDocx, extractPptx, extractXlsx, decodeText, kindOf, fitToBudget, textBudget } from '../../shared/file-extract.js';
 
 const fx = (name) => { const b = readFileSync(new URL(`./fixtures/${name}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
 

@@ -105,3 +105,10 @@ launchctl kickstart -k gui/$(id -u)/com.jarvis.agent
 3. PC: `node scripts\doctor.js`. "Server key", "Server key on pc" and "Server key on mac" must say PASS. FAIL names the step that is missing.
 
 Until step 2 is done the Mac works as before, without the protection. A Mac set up by git clone needs `node scripts/update.js` once too: the key is not in git. Never copy `data\tokens\server-key.pem` anywhere. If you think someone has read it: `node scripts\gen-tokens.js --rotate server-key`, then steps 1 to 3 again. Both clocks must be on automatic time (more than 2 minutes apart is refused).
+
+## 15. After the update of 2026-12-29
+
+1. Restart the PC's server and agent first, then update the Mac (section 14, the same commands). On the Mac also run `npm install` once in the JARVIS folder, or it cannot read PDF files.
+2. Pair the launchers again, so they can only start the server: `node scripts/client-link.js phone` for the phone's home-screen page, `node scripts/client-link.js launcher` for the Mac. Then revoke the old ones in Settings.
+3. Try with the real model: "what is in my downloads?", "summarise the pdf ...", "how much did I spend on food according to ...csv", "a truth table for A and not B". Check that it calls the tool and does not make the answer up.
+4. The folders it may look in are in `config/server/files.json`. Take one out if he should not read it.

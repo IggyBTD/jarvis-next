@@ -214,3 +214,14 @@ What remains:
 - An agent that has not been updated does not check anything; the server works with it as before. `node scripts/doctor.js` on the PC shows it ("Server key on mac").
 
 Tests: `tests/integration/sec-e-server-proof.test.js` (8), `tests/unit/sec-c-chokepoint.test.js`. Not run here: a real OpenCode, a real Mac, Windows.
+
+## The rest, closed 2026-12-29
+
+- F1-1: web fetches of a coding task ask in Auto unless the site is on a short list, named by the owner in the task, or approved in it (decisions S-52).
+- F4-1: POST /action/* and /browser/* need the server's signature too (S-53). It holds on the Mac once its helper is updated.
+- F1-5: an approval run from the queue has its "started" line. Still open: the gate's approval line is not awaited.
+- R1-3: the PIN is kept 10 minutes, for the same action and computer, after an approval only.
+- R1-8: launchers pair as `launcher` and can only start the server. Old pairings keep their scopes until they are paired again (HUMAN_TODO.md section 15).
+- R2-3: a program in the workspace named after an allowlisted command asks first. `head.js` is left out, a normal file name on Linux and Mac.
+- The Google and Microsoft sign-in listener closes after an hour, not a day.
+- Open by design: OpenCode as its own user (needs an administrator), TLS and rate limits before any public tunnel.

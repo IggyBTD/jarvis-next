@@ -6,6 +6,7 @@ import path from 'node:path';
 import { validate } from '../../shared/schema.js';
 import { runProgram as realRun, expandHome } from './common.js';
 import { portable } from './portable.js';
+import { documents } from './documents.js';
 import { win32 } from './win32.js';
 import { darwin } from './darwin.js';
 
@@ -15,7 +16,7 @@ const describeSpec = (s) => ({ program: s.file, args: s.args ?? [], env: Object.
 
 export function createRegistry({ cfg, machineId, os = process.platform, runProgram = realRun, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), scriptsDir = path.join(cfg.root, 'scripts', 'user'), env = process.env }) {
   const machine = cfg.machines.machines[machineId];
-  const impl = { ...portable, ...PLATFORM_IMPL[os] };
+  const impl = { ...portable, ...documents, ...PLATFORM_IMPL[os] };
   const contract = new Map(cfg.actions.actions.map((a) => [a.name, a]));
   const workspaceDir = path.resolve(expandHome(machine.workspaceDir));
   const background = new Map();

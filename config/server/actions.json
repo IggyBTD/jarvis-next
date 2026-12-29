@@ -1917,6 +1917,188 @@
       "returns": "object"
     },
     {
+      "name": "find_files",
+      "description": "Find files on this computer, or see what is in a folder: newest first, with counts and sizes by type. Looks in the allowed folders (Documents, Downloads, Desktop, the workspace) or in path.",
+      "category": "documents",
+      "tier": "T0",
+      "platforms": [
+        "win32",
+        "darwin"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "words in the file name"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "a folder, like Downloads or Documents/School"
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "extensions, like pdf or docx, pptx"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "changed in the last so many days"
+          },
+          "sort": {
+            "enum": [
+              "newest",
+              "oldest",
+              "largest",
+              "name"
+            ]
+          },
+          "only_here": {
+            "type": "boolean",
+            "description": "not in the folders inside it"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "timeoutMs": 45000
+    },
+    {
+      "name": "read_document",
+      "description": "Read a file on this computer: PDF, Word, PowerPoint, Excel, text or code. Long ones come in parts.",
+      "category": "documents",
+      "tier": "T0",
+      "platforms": [
+        "win32",
+        "darwin"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "its path, or its name alone"
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "timeoutMs": 45000,
+      "maxResultChars": 14000
+    },
+    {
+      "name": "search_text",
+      "description": "Search for words inside the files on this computer (PDF and Office files too), or inside one file: gives the places with page numbers.",
+      "category": "documents",
+      "tier": "T0",
+      "platforms": [
+        "win32",
+        "darwin"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "a folder or one file; without it all allowed folders"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "timeoutMs": 45000,
+      "maxResultChars": 8000
+    },
+    {
+      "name": "query_table",
+      "description": "Ask a table (.csv, .xlsx, .json) exact questions: filter, add up, group, sort. Use it for every sum or count over a file, never your own reading. With path alone it lists the columns: do that first.",
+      "category": "documents",
+      "tier": "T0",
+      "platforms": [
+        "win32",
+        "darwin"
+      ],
+      "enabled": true,
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "sheet": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "where": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "Amount > 100 and Category = Food; also !=, contains, starts with, in (a, b), is empty, Date >= 2026-01, or"
+          },
+          "group_by": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "a column, or month of Date, year of Date"
+          },
+          "calc": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "sum Amount, average Price, count, min, max, median, different Name"
+          },
+          "sort": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Amount desc"
+          },
+          "columns": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "which to show"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "returns": "object",
+      "timeoutMs": 45000,
+      "maxResultChars": 8000
+    },
+    {
       "name": "get_clipboard",
       "description": "Read the clipboard text (may hold secrets).",
       "category": "clipboard",
@@ -2611,7 +2793,7 @@
           },
           "args": {
             "type": "string",
-            "maxLength": 2000
+            "maxLength": 6500
           }
         },
         "required": [

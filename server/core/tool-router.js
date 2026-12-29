@@ -151,7 +151,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
         const h = internal.get(name);
         return h ? { ...h, kind: 'internal', tier: h.tier ?? c.tier, params: c.params, description: c.description, category: c.category, maxResultChars: c.maxResultChars } : null;
       }
-      return { name, kind: 'agent', tier: c.tier, tierOf: name === 'run_user_script' ? scriptTier : null, params: c.params, description: c.description, category: c.category, timeoutMs: c.timeoutMs };
+      return { name, kind: 'agent', tier: c.tier, tierOf: name === 'run_user_script' ? scriptTier : null, params: c.params, description: c.description, category: c.category, timeoutMs: c.timeoutMs, maxResultChars: c.maxResultChars };
     }
     const h = internal.get(name);
     return h && !contract.has(name) ? { ...h, kind: 'internal', tier: h.tier ?? 'T1' } : null;

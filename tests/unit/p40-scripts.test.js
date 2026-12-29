@@ -22,7 +22,8 @@ import { categoryScores } from '../../server/core/tool-select.js';
 import { checkPins, pinned, text, DIR, MANIFEST } from '../../scripts/pin-scripts.js';
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
-const OURS = ['calc', 'solve', 'stats', 'probability', 'convert', 'dates', 'option_price', 'ib_points', 'dj_mix', 'number_base', 'count_text']; // he may list his own beside them
+const OURS = ['calc', 'solve', 'stats', 'probability', 'convert', 'dates', 'option_price', 'ib_points', 'dj_mix', 'number_base', 'count_text',
+  'linear', 'matrix', 'uncertainty', 'complex', 'sequence', 'triangle', 'motion', 'logic', 'market', 'money', 'option_strategy', 'returns', 'grade_needed', 'free_time', 'random', 'list_tool', 'text_tool', 'subnet']; // he may list his own beside them
 const t = testConfig();
 test.after(() => t.cleanup());
 const registry = createRegistry({ cfg: t.cfg, machineId: 'pc', os: 'win32', scriptsDir: DIR, runProgram: (spec) => runProgram({ ...spec, cwd: ROOT }) });
@@ -178,6 +179,114 @@ test('number_base and count_text', async () => {
   assert.deepEqual(await c({ text: 'the other the', find: 'the' }).then((r) => [r.times, r.times_as_whole_word]), [3, 2]); assert.equal((await c({ text: 'a.b axb a-b', find: 'a-b' })).times, 1); assert.equal((await c({ text: 'a.b axb', find: 'a.b' })).times_as_whole_word, 1);
 });
 
+test('linear and matrix: exact answers, and the cases without one', async () => {
+  const lin = (equations) => run('linear', { equations });
+  assert.deepEqual(await lin('2x+3y=5; x-y=1').then((r) => [r.solutions, r.x, r.y]), ['one', 1.6, 0.6]);
+  assert.deepEqual(await lin('x+y+z=6; 2y+5z=-4; 2x+5y-z=27').then((r) => [r.x, r.y, r.z]), [5, 3, -2]);
+  assert.match((await lin('x+y=1; 2x+2y=2')).solutions, /infinitely many/); assert.match((await lin('x+y=1; x+y=2')).solutions, /none/); assert.ok((await lin('x^2=4; x+y=1')).error);
+  const m = (o) => run('matrix', o);
+  assert.deepEqual(await m({ a: '2 0; 0 3' }).then((r) => [r.determinant, r.rank, r.eigenvalues]), [6, 2, [2, 3]]);
+  assert.deepEqual((await m({ a: '1 2; 3 4', b: '5 6; 7 8', do: 'multiply' })).result, [[19, 22], [43, 50]]); assert.deepEqual((await m({ a: '4 7; 2 6', do: 'inverse' })).result, [[0.6, -0.7], [-0.2, 0.4]]);
+  assert.deepEqual((await m({ a: '1 2 3', b: '4 5 6', do: 'cross' })).result, [-3, 6, -3]); assert.match((await m({ a: '1 2; 2 4', do: 'inverse' })).note, /no inverse/); assert.ok((await m({ a: '1 2; 3 4', b: '1 2 3', do: 'multiply' })).error);
+});
+
+test('solve: a formula for the slope, checked against numbers, and exact sums', async () => {
+  for (const [f, x] of [['x^2*sin(3x)', 0.7], ['ln(x)/x', 2.3], ['e^(2x)/(x+1)', 0.4], ['sqrt(x^2+1)', 1.7], ['(x^2+1)^3/(2x)', 1.3], ['tan(x)', 0.5]]) {
+    const { formula } = await solve(f, { find: 'derivative' }), at = (await solve(f, { find: 'derivative', at: x })).slope;
+    near((await calc(`x=${x}; ${formula}`)).value, at, 1e-6);
+  }
+  assert.equal((await solve('k^2', { find: 'sum', from: 1, to: 100 })).value, 338350); assert.equal((await solve('2k+1', { find: 'sum', from: 0, to: 9 })).value, 100);
+});
+
+test('uncertainty: the school rule, and in quadrature', async () => {
+  const r = await run('uncertainty', { measured: 'a = 10.0 +- 0.1; b = 5.0 +- 0.1; a*b' }); // 1 % and 2 %
+  near(r.value, 50); near(r.percent, 3, 0.02); near(r.in_quadrature, 50 * Math.hypot(0.01, 0.02), 1e-3); assert.equal(r.biggest_share, 'b');
+  const s = await run('uncertainty', { measured: 'a = 3.0 +- 0.1; b = 2.0 +- 0.2; a - b' }); near(s.uncertainty, 0.3, 1e-6); assert.ok((await run('uncertainty', { measured: 'a = 3; b' })).error);
+});
+
+test('complex: arithmetic, polar form and roots', async () => {
+  const z = (s, o = {}) => run('complex', { z: s, ...o });
+  assert.deepEqual(await z('(1+2i)/(3-i)').then((r) => [r.value, r.conjugate]), ['0.1 + 0.7i', '0.1 - 0.7i']); assert.equal((await z('i^2')).value, '-1'); assert.equal((await z('(1+i)^8')).value, '16'); assert.equal((await z('e^(i*pi)')).value, '-1'); assert.equal((await z('2cis(90)')).value, '2i'); assert.equal((await z('3+4i')).modulus, 5); assert.equal((await z('-1-i')).argument_degrees, -135); assert.equal((await z('0')).argument_degrees, null);
+  assert.deepEqual((await z('-8', { roots: 3 })).roots.map((r) => r.value), ['1 - 1.732050808i', '1 + 1.732050808i', '-2']);
+  for (const [s, why] of [['1/0', /zero/], ['2+', /ends/], ['x+1', /unexpected/], ['1)', /unexpected/]]) assert.match((await z(s)).error, why);
+});
+
+test('sequence: both kinds, the n-th term, sums, infinity, and what is neither', async () => {
+  const s = (o) => run('sequence', o);
+  assert.deepEqual(await s({ terms: '2,5,8', n: 20, find: 50 }).then((r) => [r.kind, r.term, r.sum, r.position]), ['arithmetic', 59, 610, 17]); assert.deepEqual(await s({ first: 8, ratio: 0.5, n: 4 }).then((r) => [r.term, r.sum, r.sum_to_infinity]), [1, 15, 16]);
+  assert.equal((await s({ terms: [3, -6, 12], n: 6 })).sum, -63); assert.equal((await s({ terms: '1,2,4' })).sum_to_infinity, 'does not converge'); assert.equal((await s({ terms: '1/3,1/9,1/27' })).sum_to_infinity, 0.5); assert.equal((await s({ terms: '2,5,8', find: 51 })).position, 'not a term of it');
+  assert.equal((await s({ terms: '1,4,9,16' })).next, 25); assert.match((await s({ terms: '1,2' })).error, /three terms/);
+});
+
+test('triangle: every way to give three parts, none and two answers', async () => {
+  const t3 = (o) => run('triangle', o);
+  assert.deepEqual(await t3({ a: 3, b: 4, c: 5 }).then((r) => [r.angle_c, r.area, r.right_angled]), [90, 6, true]); assert.equal((await t3({ a: 3, b: 4, angle_c: 90 })).c, 5); near((await t3({ a: 10, angle_a: 30, angle_b: 90 })).b, 20);
+  const both = await t3({ a: 7, b: 10, angle_a: 40 }); assert.equal(both.triangles.length, 2); for (const x of both.triangles) near(x.c ** 2, 49 + 100 - 140 * Math.cos((x.angle_c * Math.PI) / 180), 1e-8);
+  assert.equal((await t3({ a: 12, b: 10, angle_a: 40 })).triangles, undefined); assert.equal((await t3({ a: 5, b: 10, angle_a: 30 })).angle_b, 90);
+  for (const [o, why] of [[{ a: 1, b: 2, c: 5 }, /no such/], [{ a: 2, b: 10, angle_a: 40 }, /no such/], [{ angle_a: 60, angle_b: 60, angle_c: 60 }, /size/], [{ a: 1, b: 2 }, /three parts/], [{ a: 1, angle_a: 100, angle_b: 90 }, /no such/]]) assert.match((await t3(o)).error, why);
+});
+
+test('motion: every three of the five agree with each other, both times, and throws', async () => {
+  const all = { u: 3, a: 2, t: 4, v: 11, s: 28 }, keys = Object.keys(all);
+  for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) for (let k = j + 1; k < 5; k++) { const r = await run('motion', Object.fromEntries([i, j, k].map((n) => [keys[n], all[keys[n]]]))), list = r.answers ?? [r]; assert.ok(list.some((x) => keys.every((n) => Math.abs(x[n] - all[n]) < 1e-6)), JSON.stringify(r)); for (const x of list) { near(x.v, x.u + x.a * x.t, 1e-6); } }
+  assert.equal((await run('motion', { s: 15, u: 20, a: -9.81 })).answers.length, 2); assert.match((await run('motion', { u: 0, v: 0, a: 1 })).error ?? '', /^$/); assert.match((await run('motion', { s: 100, u: 1, a: -9.81 })).error, /no motion/); assert.match((await run('motion', { u: 1 })).error, /three/);
+  const p = await run('motion', { speed: 20, angle: 45 }); near(p.range, 400 / 9.81, 1e-9); near(p.highest_point, 200 / (2 * 9.81), 1e-9); const d = await run('motion', { speed: 5, height: 19.62 }); near(d.time, 2, 1e-9); near(d.range, 10, 1e-9);
+});
+
+test('logic: tables, the shortest form, equivalence', async () => {
+  const l = (expr, o = {}) => run('logic', { expr, ...o });
+  assert.equal((await l('(A and not B) or (A and B) or C')).simplest, 'A or C'); assert.equal((await l('A and not A')).simplest, '0'); assert.equal((await l('A or not A')).simplest, '1'); assert.equal((await l('A xor B')).simplest, '(A and not B) or (not A and B)'); assert.deepEqual((await l('A nand B')).table, ['A B result', '0 0 1', '0 1 1', '1 0 1', '1 1 0']);
+  assert.equal((await l('not (A and B)', { same_as: "A' + B'" })).equivalent, true); assert.deepEqual((await l('A or B', { same_as: 'A and B' })).differs_when, { A: 0, B: 1 }); assert.equal((await l('A -> B', { same_as: 'not A or B' })).equivalent, true); assert.equal((await l('A or B and C', { same_as: 'A or (B and C)' })).equivalent, true);
+  for (const s of ['(A and B and C) or (A and B and not C) or (not A and D)', 'A xor B xor C', '(A or B) and (C or D) and E']) assert.equal((await l(s, { same_as: (await l(s)).simplest })).equivalent, true, s);
+  for (const [s, why] of [['A B', /operator/], ['A and', /ends/], ['(A', /missing/], ['a and b and c and d and e and f', /at most 5/]]) assert.match((await l(s)).error, why);
+});
+
+test('market: textbook lines, tax, subsidy, price limits, elasticity', async () => {
+  const m = (o) => run('market', { demand: '100-2P', supply: '20+2P', ...o });
+  assert.deepEqual(await m({}).then((r) => [r.price, r.quantity, r.consumer_surplus]), [20, 60, 900]); assert.deepEqual((await m({ tax: 10 })).with_tax, { buyers_pay: 25, sellers_keep: 15, quantity: 50, tax_revenue: 500, buyers_bear_percent: 50, welfare_loss: 50 });
+  assert.deepEqual(await m({ subsidy: 10 }).then(({ with_subsidy: s }) => [s.buyers_pay, s.sellers_get, s.quantity, s.cost_to_government]), [15, 25, 70, 700]); assert.equal((await m({ max_price: 10 })).with_max_price.shortage, 40); assert.match((await m({ max_price: 30 })).with_max_price.note, /no effect/); assert.equal((await m({ min_price: 30 })).with_min_price.surplus, 40);
+  assert.deepEqual(await m({ demand: 'P = 50 - 0.5Q', supply: 'Qs = 3P - 60' }).then((r) => [r.price, r.quantity, r.producer_surplus]), [32, 36, 216]);
+  assert.equal((await run('market', { p1: 10, p2: 12, q1: 100, q2: 70 })).elasticity, -1.5); assert.match((await m({ demand: '100+2P' })).error, /fall/); assert.match((await m({ demand: 'P^2' })).error, /straight line|read/); assert.match((await m({ tax: 1, subsidy: 1 })).error, /at a time/);
+});
+
+test('money: compound growth, deposits, loans, investments', async () => {
+  const m = (o) => run('money', o);
+  assert.equal((await m({ amount: 1000, rate_percent: 5, years: 10 })).end_value, 1628.89); assert.equal((await m({ deposit: 100, rate_percent: 6, years: 10 })).end_value, 16387.93); assert.equal((await m({ amount: 1000, rate_percent: 0, years: 3, deposit: 10 })).end_value, 1360);
+  near((await m({ amount: 1000, target: 2000, rate_percent: 7 })).years_needed, Math.log(2) / Math.log(1.07), 1e-6); near((await m({ amount: 1000, target: 2000, years: 10 })).rate_needed_percent, 7.177346, 1e-6);
+  assert.deepEqual(await m({ do: 'loan', amount: 200000, rate_percent: 3, years: 30 }).then((r) => [r.payment, r.payments]), [843.21, 360]); assert.match((await m({ do: 'loan', amount: 1000, rate_percent: 12, payment: 5 })).error, /interest/);
+  const i = await m({ flows: [-1000, 300, 400, 500], rate_percent: 8 }); assert.equal(i.net_present_value, 17.63); assert.equal((await m({ flows: '-1000,300,400,500', rate_percent: i.irr_percent })).net_present_value, 0); assert.equal(i.payback_years, 2.6); assert.equal((await m({ flows: '-100,300,-200' })).irr_percent, null);
+});
+
+test('option_strategy and returns: known profits, and a rule that never sees the next price', async () => {
+  const o = (legs, x = {}) => run('option_strategy', { legs, ...x });
+  assert.deepEqual(await o('buy call 100 @ 3; sell call 110 @ 1').then((r) => [r.paid, r.max_profit, r.max_loss, r.break_even]), [2, 8, 2, [102]]); assert.deepEqual(await o('sell call 100 @ 5; sell put 100 @ 4', { size: 100 }).then((r) => [r.received, r.max_profit, r.max_loss, r.break_even]), [900, 900, 'unlimited', [91, 109]]);
+  assert.deepEqual(await o('buy put 90 @ 1; sell put 95 @ 2.5; sell call 105 @ 2.5; buy call 110 @ 1').then((r) => [r.max_profit, r.max_loss, r.break_even]), [3, 2, [92, 108]]); assert.equal((await o('buy call 100 @ 3')).max_profit, 'unlimited'); assert.match((await o('buy call @ 3')).error, /strike/); assert.match((await o('call 100')).error, /write each/);
+  const r = await run('returns', { prices: '100,110,99,108.9' }); assert.deepEqual([r.total_return_percent, r.deepest_fall_percent, r.fall_from_to], [8.9, -10, [2, 3]]); near(r.yearly_volatility_percent, Math.sqrt(4 / 300) * Math.sqrt(252) * 100, 1e-6);
+  // one jump: the rule can only buy after it, so it must not earn it
+  const jump = await run('returns', { prices: '10,10,10,10,20,20,20,20', averages: '1,2' }); assert.equal(jump.rule.total_return_percent, 0); assert.equal(jump.rule.just_holding_percent, 100); assert.match((await run('returns', { prices: '1,2,3', averages: '2,9' })).error, /averages/);
+});
+
+test('grade_needed and free_time', async () => {
+  const g = (o) => run('grade_needed', o); assert.deepEqual(await g({ done: '80 @ 40; 13/20 @ 20', target: 70 }).then((r) => [r.average_so_far, r.needed_in_the_rest]), [75, 62.5]); assert.match((await g({ done: '40 @ 80', target: 90 })).note, /not possible/); assert.match((await g({ done: '80' })).error, /weight/);
+  const f = (o) => run('free_time', { day_end: '18:00', ...o });
+  assert.deepEqual((await f({ busy: '2026-12-29 09:00-10:30; 12:00-13:00 lunch; 2026-12-30 all day' })).days, [{ day: 'Tue 2026-12-29', free: ['08:00-09:00', '10:30-12:00', '13:00-18:00'] }, { day: 'Wed 2026-12-30', free: 'nothing' }]);
+  assert.deepEqual(await f({ busy: '2026-12-29 09:00-12:00; 2026-12-29 10:00-11:00' }).then((r) => [r.days[0].free, /overlap/.test(r.note)]), [['08:00-09:00', '12:00-18:00'], true]); assert.deepEqual((await f({ busy: '2026-12-29 22:00-09:00', to: '2026-12-30' })).days[1].free, ['09:00-18:00']); assert.equal((await f({ from: '2026-12-29' })).free_hours, 10);
+  assert.match((await f({ busy: '2026-12-29T09:00:00Z/2026-12-29T10:00:00Z' })).error, /zone/); assert.match((await f({ busy: '09:00-10:00' })).error, /its day/);
+});
+
+test('random, list_tool, text_tool and subnet', async () => {
+  const d = await run('random', { dice: '3d6' }); assert.ok(d.rolls.length === 3 && d.rolls.every((x) => x >= 1 && x <= 6) && d.total === d.rolls.reduce((a, b) => a + b)); assert.deepEqual((await run('random', { list: 'a,b,c' })).order.sort(), ['a', 'b', 'c']); assert.equal(new Set((await run('random', { from: 1, to: 49, count: 49, unique: true })).numbers).size, 49);
+  const l = (o) => run('list_tool', o); assert.deepEqual((await l({ a: '10,9,1.5' })).result, ['1.5', '9', '10']); assert.deepEqual((await l({ a: 'pear, Apple, apple', do: 'unique' })).result, ['pear', 'Apple']); assert.deepEqual(await l({ a: 'a,b,c', b: 'b,d', do: 'compare' }).then((r) => [r.in_both, r.only_in_a, r.only_in_b]), [['b'], ['a', 'c'], ['d']]); assert.deepEqual((await l({ a: ['x', 'y', 'x'], do: 'count' })).result[0], { item: 'x', times: 2 });
+  const x = (o) => run('text_tool', o); assert.equal((await x({ do: 'from_base64', text: 'w7E=' })).result, 'ñ'); assert.equal((await x({ do: 'to_url', text: 'a b&ñ' })).result, 'a%20b%26%C3%B1'); assert.equal((await x({ do: 'json', text: '{"a":[1,2]}' })).valid, true); assert.match((await x({ do: 'json', text: '{"a":1,}' })).problem, /line 1, column 8/); assert.equal((await x({ do: 'snake', text: 'Mi Año Nuevo' })).result, 'mi_ano_nuevo');
+  assert.deepEqual((await x({ do: 'diff', text: 'a\nb\nc', with: 'a\nx\nc' })).changes, ['- 2: b', '+ 2: x']); assert.deepEqual((await x({ do: 'regex', find: '(\\d+)-(\\d+)', text: 'x 1-2 y' })).matches[0].groups, ['1', '2']); assert.equal((await x({ do: 'replace', find: 'a', with: '', text: 'banana' })).result, 'bnn'); assert.deepEqual((await x({ do: 'extract', find: 'emails', text: 'Ana <ana@x.es>, b@y.co.uk.' })).found, ['ana@x.es', 'b@y.co.uk']);
+  const n = await run('subnet', { address: '192.168.1.10/26', contains: '192.168.1.64' }); assert.deepEqual([n.network, n.broadcast, n.hosts, n.contains, n.private], ['192.168.1.0/26', '192.168.1.63', 62, false, true]); assert.equal((await run('subnet', { address: '10.0.0.1', mask: '255.255.240.0' })).network, '10.0.0.0/20'); assert.match((await run('subnet', { address: '10.0.0.1', mask: '255.0.255.0' })).error, /not a mask/);
+});
+
+test('a wrong argument is answered with what the script takes, and a cut answer says so', async () => {
+  assert.match((await run('matrix', { a: '1 2', do: 'flip' })).refused, /matrix takes a; b\?; do\? \(about, multiply/);
+  const r = await registry.execute('run_user_script', { args: { name: 'text_tool', args: JSON.stringify({ do: 'to_url', text: 'ñ'.repeat(2000) }) } }); assert.match(r.data.cut, /first 4000 of/);
+});
+
 test('every listed script is pinned as it is, on both computers alike, and computes only', () => {
   for (const r of checkPins(manifest)) assert.ok(r.ok && !r.problem, `${r.file}: ${r.problem} (read it, then node scripts/pin-scripts.js --pin)`);
   assert.deepEqual(JSON.parse(text(manifest)), manifest);
@@ -215,7 +324,7 @@ test('the model is told of each script in a short text that never changes, and n
     const said = of('pc', 'hello');
     for (const s of manifest.scripts.filter((x) => x.platform === 'win32' && OURS.includes(x.name))) { assert.ok(said.includes(`\n${s.name}(`), s.name); assert.ok(s.description.length <= 200, s.name); }
     assert.ok(said.includes('stats(data, y?, freq?)'));
-    assert.ok(said.length < 2400, `${said.length} characters stand before every chat`);
+    assert.ok(said.length < 4600, `${said.length} characters stand before every chat`);
     assert.equal(of('pc', 'convert 5 miles to km, check my mail'), said); assert.equal(of('mac', 'hello'), said);
     for (const name of OURS) assert.equal(r.router.tierOf('run_user_script', { name }), 'T0');
     assert.equal(r.router.tierOf('run_user_script', { name: 'something_else' }), 'T3');
@@ -254,6 +363,6 @@ test('the whole way: router, policy, audit, a real agent over HTTP, the script a
 });
 
 test('what they are for brings them back into a long chat', () => {
-  for (const q of ['what is 15% of 80?', '¿cuánto es el 15 por ciento de 80?', 'how many days until my exam?', '¿cuántos días faltan para el examen?', 'combien de jours avant Noël ?', 'convert 5 miles to km', 'the boiling point of water in fahrenheit', 'black-scholes price of a call', 'what are the greeks of this option?', 'what mixes with 8A on the camelot wheel?', 'tracks at 124 bpm', '200 in binary', 'what is 47 * 86', 'the standard deviation of these', 'desviación típica', 'how many IB points is that?']) assert.ok(categoryScores(q).scripts > 0, q);
+  for (const q of ['what is 15% of 80?', '¿cuánto es el 15 por ciento de 80?', 'how many days until my exam?', '¿cuántos días faltan para el examen?', 'combien de jours avant Noël ?', 'convert 5 miles to km', 'the boiling point of water in fahrenheit', 'black-scholes price of a call', 'a truth table for A and B', 'solve these simultaneous equations', 'the breakeven of this straddle', 'roll 2 dice', 'is this base64?', 'what do I need to get in the final for a 70 average, my marks are here', 'when am I free today? free time between them', 'what are the greeks of this option?', 'what mixes with 8A on the camelot wheel?', 'tracks at 124 bpm', '200 in binary', 'what is 47 * 86', 'the standard deviation of these', 'desviación típica', 'how many IB points is that?']) assert.ok(categoryScores(q).scripts > 0, q);
   for (const q of ['I have no option but to go', 'he converted to Islam', 'the days until then were long', 'many people read his script', 'a hundred percent sure']) assert.equal(categoryScores(q).scripts, 0, q);
 });

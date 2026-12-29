@@ -185,8 +185,8 @@ test('router: scheduled jobs queue T2 and T3 instead of running them; approving 
     const res = await r.gate.reply(id, 'approve', 'ui-1');
     assert.equal(res.ok, true);
     assert.equal(r.pc.calls.filter((c) => c.name === 'close_app' && !c.dryRun).length, 1);
-    const line = lastAudit(r, 30).find((e) => e.decision === 'approved-queued');
-    assert.equal(line.outcome, 'ok');
+    const lines = lastAudit(r, 30).filter((e) => e.decision === 'approved-queued').map((e) => e.outcome).sort();
+    assert.deepEqual(lines, ['ok', 'started']); // on record before it ran, and after
     assert.equal((await r.router.invoke(call('mute'), ctx(r, { source: 'scheduled', job: 'digest' }))).ok, true); // T1 runs unattended
   } finally { await r.close(); }
 });

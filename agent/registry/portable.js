@@ -271,15 +271,16 @@ export const portable = {
       const body = fs.readFileSync(file);
       if (crypto.createHash('sha256').update(body).digest('hex') !== entry.sha256) throw new Error('script changed since it was pinned; update the sha256 in scripts.json after reviewing it');
       let params = {};
-      if (args) { try { params = JSON.parse(args); } catch { throw new Error('args must be a JSON object'); } }
+      const takes = () => { const p = entry.params.properties ?? {}; return `${name} takes ${Object.keys(p).map((k) => `${k}${entry.params.required?.includes(k) ? '' : '?'}${p[k].enum ? ` (${p[k].enum.join(', ')})` : ''}`).join('; ')}`; };
+      if (args) { try { params = JSON.parse(args); } catch { throw new Error(`args must be a JSON object. ${takes()}`); } }
       const bad = validate(entry.params, params);
-      if (bad.length) throw new Error(`bad script arguments: ${bad.join('; ')}`);
+      if (bad.length) throw new Error(`bad script arguments: ${bad.join('; ')}. ${takes()}`);
       const env = Object.fromEntries(Object.entries(params).map(([k, v]) => [`JARVIS_ARG_${k.replace(/\W/g, '_').toUpperCase()}`, String(v)]));
       const ext = path.extname(entry.file).toLowerCase();
       const spec = { '.ps1': ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]], '.sh': ['/bin/sh', [file]], '.js': [process.execPath, [file]], '.py': [ctx.os === 'win32' ? 'python' : 'python3', ['-I', '-X', 'utf8', file]], '.applescript': ['osascript', [file]] }[ext];
       if (!spec) throw new Error(`unsupported script type ${ext}`);
       const r = await ctx.runProgram({ file: spec[0], args: spec[1], env, timeoutMs: 60_000, cwd: ctx.workspaceDir });
-      return { exitCode: r.code, stdout: r.stdout.slice(0, 4000), stderr: r.stderr.slice(0, 1000) };
+      return { exitCode: r.code, stdout: r.stdout.slice(0, 4000), ...(r.stdout.length > 4000 ? { cut: `only the first 4000 of ${r.stdout.length} characters are here` } : {}), stderr: r.stderr.slice(0, 1000) };
     },
   }),
 };

@@ -25,7 +25,7 @@ const QUIET = new Set([
   'google_calendar_events', 'google_gmail_search', 'google_gmail_read', 'google_drive_search', 'google_drive_read',
   'microsoft_calendar_events', 'microsoft_mail_search', 'microsoft_mail_read', 'microsoft_onedrive_search',
   'apple_calendar_events', 'apple_mail_search', 'apple_mail_read', 'github_repos', 'github_search', 'github_read_issue', 'github_read_file', 'notion_search', 'notion_read',
-  'read_file', 'list_dir', 'search_files', 'file_info', 'find_duplicates', 'git_status', 'git_diff', 'spotlight_search',
+  'find_files', 'read_document', 'search_text', 'query_table', 'read_file', 'list_dir', 'search_files', 'file_info', 'find_duplicates', 'git_status', 'git_diff', 'spotlight_search',
   'open_app', 'focus_app', 'open_workspace', 'set_audio_output',
   'browser_read', 'browser_scroll', 'browser_history', 'browser_tabs', 'browser_wait', 'browser_hover', // looking around in the page that is open
 ]);

@@ -1,7 +1,7 @@
 // Files queued for the next message. Documents are turned into text and put in the prompt
 // (plain text and code, PDF, Word, PowerPoint, Excel); images go as image_url parts (visual
 // model only). Extraction lives in file-extract.js; pdf.js is loaded on first use.
-import { kindOf, decodeText, extractDocx, extractPptx, extractXlsx, fitToBudget } from './file-extract.js';
+import { kindOf, decodeText, extractDocx, extractPptx, extractXlsx, fitToBudget } from '../../shared/file-extract.js';
 
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
