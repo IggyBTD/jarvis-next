@@ -108,7 +108,7 @@ const T = {
   search_text: (a) => [`Searching ${a.path ? q(base(a.path), 50) : 'your files'} for ${q(a.text, 60)}`, `Searched ${a.path ? q(base(a.path), 50) : 'your files'} for ${q(a.text, 60)}`],
   query_table: (a) => [`Working through the table ${q(base(a.path), 50)}`, `Worked through the table ${q(base(a.path), 50)}`],
   computer_look: (a) => (a.app ? [`Looking at ${a.app}`, `Looked at ${a.app}`] : ['Looking at which windows are open', 'Looked at which windows are open']),
-  computer_act: (a) => { const w = { click: ['Clicking', 'Clicked'], double: ['Double clicking', 'Double clicked'], right: ['Right clicking', 'Right clicked'], type: [`Typing ${q(a.text ?? '', 50)}`, `Typed ${q(a.text ?? '', 50)}`], key: [`Pressing ${a.text ?? 'a key'}`, `Pressed ${a.text ?? 'a key'}`], scroll: ['Scrolling', 'Scrolled'] }[a.do] ?? ['Working in a program', 'Worked in a program']; return w; },
+  computer_act: (a) => { const w = { click: ['Clicking', 'Clicked'], double: ['Double clicking', 'Double clicked'], right: ['Right clicking', 'Right clicked'], type: [`Typing ${q(a.text ?? '', 50)}`, `Typed ${q(a.text ?? '', 50)}`], key: [`Pressing ${a.text ?? 'a key'}`, `Pressed ${a.text ?? 'a key'}`], scroll: ['Scrolling', 'Scrolled'], undo: ['Undoing the last step', 'Undid the last step'] }[a.do] ?? ['Working in a program', 'Worked in a program']; return w; },
   mail_attachment: (a) => [`Opening the attachment${a.name ? ` ${q(a.name, 50)}` : ''}`, `Opened the attachment${a.name ? ` ${q(a.name, 50)}` : ''}`],
   microsoft_onedrive_read: () => ['Reading a file in OneDrive', 'Read a file in OneDrive'],
   edit_file: (a) => [`Changing ${q(base(a.path), 50)}`, `Changed ${q(base(a.path), 50)}`],

@@ -193,6 +193,7 @@ function handle(m) {
       Object.assign(state, { target: m.target, machines: m.machines, health: m.health, pending: m.pendingApprovals ?? [], telemetry: m.telemetry ?? {}, digest: m.digest, agentTasks: m.agentTasks ?? [], reminders: m.reminders ?? [], voice: m.voice ?? { enabled: false }, permissionMode: m.permissionMode ?? state.permissionMode, codeBackend: m.codeBackend ?? state.codeBackend });
       state.conversation = { ...m.conversation, id: m.conversation?.id ?? convId };
       state.running = new Set(m.running ?? []);
+      state.undo = m.undo ?? [];
       emit({ type: 'chat-states' });
       setStatus('online');
       ingestActive();
@@ -283,6 +284,7 @@ export function sendChat(text, { id, code = false, images = [], speak = false, p
   return gone ? { ok: true } : { ok: false, reason: notReachable() };
 }
 export const abortChat = () => send({ type: 'chat.abort', convId });
+export const undoStep = (offer) => send({ type: 'computer.undo', convId, offer }); // the Undo button (undo-button.js)
 export function setCodeBackend(backend) { if (isOnline()) { state.codeBackend = backend; send({ type: 'backend.set', backend }); emit({ type: 'backend' }); } }
 export function setPermissionMode(mode) { if (isOnline()) send({ type: 'mode.set', mode }); }
 

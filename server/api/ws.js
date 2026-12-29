@@ -5,6 +5,7 @@
 import { WebSocketServer } from 'ws';
 import { parseClientMessage, BROADCAST, MAX_FRAME } from './protocol.js';
 import { BusyError } from '../core/orchestrator.js';
+import { createComputerUndo } from '../core/computer-undo.js';
 import { callerIp } from '../../shared/net.js';
 
 const DEFAULT_CONV = 'main';
@@ -14,7 +15,7 @@ const MAX_BUFFER = 8 * 1024 * 1024;
 // T3 and admin step-up), and sockets whose token was revoked or rotated are closed. Without it (test harnesses) nothing is checked.
 const NEED = {
   'chat.send': 'chat', 'chat.abort': 'chat', 'agent.task': 'chat', 'agent.abort': 'chat', 'digest.get': 'chat', 'digest.run': 'chat', 'voice.start': 'chat', 'voice.stop': 'chat',
-  'voice.barge_in': 'chat', 'chat.open': 'chat', 'action.invoke': 'chat', 'wake.pc': 'chat', 'reminder.dismiss': 'chat', 'target.set': 'target', 'backend.set': 'settings',
+  'voice.barge_in': 'chat', 'chat.open': 'chat', 'action.invoke': 'chat', 'wake.pc': 'chat', 'reminder.dismiss': 'chat', 'computer.undo': 'chat', 'target.set': 'target', 'backend.set': 'settings',
 };
 
 export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetState, prompts, router, conversations, telemetry, health, digest, agentTasks, modes, backend, reminders, voice, wake, terminals = null, devices = null, chatLock = null, log = () => {} }) {
@@ -32,6 +33,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   };
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false, handleProtocols: (protocols) => (protocols.has('jarvis.v1') ? 'jarvis.v1' : false) });
   const clients = new Set();
+  const undo = createComputerUndo({ bus, router, conversations, orchestrator });
   const origins = cfg.machines.server.origins ?? [];
   const machines = cfg.machines.machines;
 
@@ -65,6 +67,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       type: 'state', target: targetState.get(), machines: Object.fromEntries(Object.entries(machines).map(([id, m]) => [id, { label: m.label, os: m.os, online: h.machines[id]?.online ?? false }])),
       health: h, pendingApprovals: gate.pending(), telemetry: telemetry?.snapshot() ?? {}, digest: digest?.latestMeta?.() ?? null,
       conversation: { id: convId, title: conv?.title ?? '', ...(conv?.private ? { private: true } : {}), ...(hidden ? { locked: true } : {}), messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
+      undo: undo.offers().filter((o) => own(o.convId)),
       running: (orchestrator.busyIds?.() ?? []).filter(own), permissionMode: modes?.get() ?? 'auto', codeBackend: backend?.get() ?? 'local', agentTasks: (agentTasks?.list?.() ?? []).filter((t) => own(t.convId)), reminders: reminders?.missedFor?.() ?? [], voice: voice ? { enabled: true } : { enabled: false },
     };
   }
@@ -106,6 +109,10 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); unsent(c, m, `Not sent: ${e.message}`); } }); // runTurn throws only before anything is saved
     },
     'chat.abort'(c, m) { orchestrator.abort(m.convId); agentTasks?.abortConv?.(m.convId); },
+    async 'computer.undo'(c, m) {
+      const r = mine(c, m.convId) ? await undo.press(m.convId, m.offer) : { ok: false, message: 'Chats are locked.' };
+      send(c, { type: 'computer.undone', id: m.id, convId: m.convId, offer: m.offer, ...r });
+    },
     'mode.set'(c, m) { modes.set(m.mode); },
     'backend.set'(c, m) { backend.set(m.backend); },
     'target.set'(c, m) {
@@ -199,6 +206,6 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   return {
     clientCount: () => clients.size,
     buildState, broadcast, sweep,
-    close() { clearInterval(beat); clearInterval(healthPush); for (const c of clients) c.ws.close(1001, 'server stopping'); wss.close(); },
+    close() { undo.stop(); clearInterval(beat); clearInterval(healthPush); for (const c of clients) c.ws.close(1001, 'server stopping'); wss.close(); },
   };
 }

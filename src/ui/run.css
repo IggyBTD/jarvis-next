@@ -67,3 +67,12 @@ li[data-state="queued"] > .step .step-flag { color: var(--warm); }
 
 @media (prefers-reduced-motion: reduce) { .live [data-status="doing"] > .task-mark { animation: none; } :is(.steps-head, .step-line) > .icon, .task-list > li { transition: none; } }
 @media (forced-colors: active) { [data-status="done"] > .task-mark { forced-color-adjust: none; background: CanvasText; color: Canvas; } } /* a contrast theme takes backgrounds away */
+
+/* ---- taking back the latest step in a program (undo-button.js): one thin button and what it takes back ---- */
+.undo-line { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
+.undo-btn { flex: none; box-sizing: border-box; height: var(--h-sm); padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.undo-btn:hover { border-color: var(--accent); }
+.undo-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.undo-btn:disabled { color: var(--text-3); cursor: default; }
+.undo-what { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .undo-btn { height: var(--h-lg); padding: 0 var(--s-4); } }

@@ -7,7 +7,8 @@ import { sentParts } from '../core/attachments.js';
 import { cardHtml, register, openArtifact } from './artifacts.js';
 import { meshIcon, feedMesh, resetMeshFeed, restMesh } from '../core/node-mesh.js';
 import { createWork, agentEvent } from '../core/run-row.js';
-import { state } from './link.js';
+import { state, onLink, getConvId, undoStep } from './link.js';
+import { createUndoButton } from '../core/undo-button.js';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 
 // Copy on a code block. The clipboard API needs a secure page; over plain http (the home network) the old way still works from a tap.
@@ -28,6 +29,7 @@ function copyText(text) {
 }
 
 const log = document.getElementById('m-log');
+createUndoButton({ root: log, chatId: getConvId, press: undoStep, onLink });
 const scroller = document.getElementById('m-scroll');
 const app = document.getElementById('m-app');
 const jump = document.getElementById('m-jump');

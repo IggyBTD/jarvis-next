@@ -24,6 +24,7 @@ export const CLIENT_MESSAGES = {
   'mode.set': msg({ mode: { enum: MODES }, pin: optStr(64) }, ['mode']), // pin: the owner's PIN for Bypass from a device that is not the desktop (never logged)
   'backend.set': msg({ backend: { enum: ['local', 'claude'] } }, ['backend']),
   'target.set': msg({ target: { enum: ['pc', 'mac'] } }, ['target']),
+  'computer.undo': msg({ convId: str(64), offer: str(40) }, ['convId', 'offer']), // the Undo button on a step on the screen (computer-undo.js); offer: the one that was shown
   'gate.reply': msg({ decision: { enum: ['approve', 'deny'] }, pin: optStr(64) }, ['id', 'decision']), // pin: for a T3 approval away from the desktop (never logged)
   'agent.task': msg({ prompt: { type: 'string', minLength: 1, maxLength: 8000 }, workspace: optStr(200) }, ['prompt']),
   'agent.abort': msg({ taskId: str(80) }, ['taskId']),
@@ -58,5 +59,5 @@ export function parseClientMessage(raw) {
 export const BROADCAST = new Set([
   'chat.delta', 'chat.reasoning', 'chat.phase', 'chat.done', 'chat.error', 'chat.title', 'chat.state', 'chat.saved', 'tool.call', 'tool.result', 'agent.step',
   'gate.request', 'gate.resolved', 'gate.queued', 'target.changed', 'telemetry', 'agent.status',
-  'digest.ready', 'digest.error', 'health', 'reminder.fire', 'auth.banner', 'chat.note', 'mode', 'backend', 'memory.added', 'memory.removed', 'memory.changed', 'security.alert', 'conversations.changed', 'projects.changed', 'chat-lock.changed',
+  'digest.ready', 'digest.error', 'health', 'reminder.fire', 'auth.banner', 'chat.note', 'mode', 'backend', 'memory.added', 'memory.removed', 'memory.changed', 'security.alert', 'conversations.changed', 'projects.changed', 'chat-lock.changed', 'computer.offer',
 ]);

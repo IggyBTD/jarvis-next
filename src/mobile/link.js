@@ -167,6 +167,7 @@ function handle(m) {
       Object.assign(state, { target: m.target, machines: m.machines, health: m.health, pending: m.pendingApprovals ?? [], agentTasks: m.agentTasks ?? [], permissionMode: m.permissionMode ?? state.permissionMode });
       state.conv = { ...m.conversation, id: m.conversation?.id ?? convId };
       state.running = new Set(m.running ?? []);
+      state.undo = m.undo ?? [];
       setStatus('online');
       if (fresh) askThread();
       emit({ type: 'state' });
@@ -258,6 +259,7 @@ export function followUpSeen() {
   next = null;
 }
 export const abort = () => send({ type: 'chat.abort', convId });
+export const undoStep = (offer) => send({ type: 'computer.undo', convId, offer }); // the Undo button (undo-button.js)
 export const replyGate = (id, decision, pin = '') => send({ type: 'gate.reply', id, decision, ...(pin ? { pin } : {}) }); // the PIN: only for a T3 approval
 // Undo for a note the model saved (the server announces it to every client): the person's own call, through the router like any other.
 export const forgetNote = (noteId) => send({ type: 'action.invoke', id: newId(), name: 'forget', args: { note: noteId } });

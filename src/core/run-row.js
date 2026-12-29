@@ -118,6 +118,7 @@ export function createRun(host, { still = false } = {}) {
     thought = null;
     why?.li.remove();
     const li = line();
+    li.dataset.tool = name; // undo-button.js finds the last step on the screen by it
     const q = (s) => li.querySelector(s);
     q('.step-body').innerHTML = `<div class="step-facts"></div>${request(args)}<pre class="step-detail"></pre>`;
     if (why) {
