@@ -59,7 +59,7 @@ export function createGoogle({ clientFile, tokenFile, fetchImpl = fetch, endpoin
       throw new AuthError(`Google refused the request (${res.status}${why ? `: ${why}` : ''})`);
     }
     if (!res.ok) throw Object.assign(new Error(`Google answered ${res.status}`), { status: res.status });
-    return as === 'none' ? null : as === 'text' ? res.text() : res.json();
+    return as === 'none' ? null : as === 'bytes' ? Buffer.from(await res.arrayBuffer()) : as === 'text' ? res.text() : res.json();
   }
   return {
     api, endpoints,

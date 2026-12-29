@@ -4,6 +4,8 @@
 // read; changes are in account-writes.js. Without an `account` argument a call covers every connected account.
 import { createGoogle, AuthError } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
+import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
+import { span } from './calendar-span.js';
 
 const q = encodeURIComponent;
 const b64 = (s) => Buffer.from(s ?? '', 'base64url').toString('utf8');
@@ -74,12 +76,11 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
 
   const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
 
-  reg('google_calendar_events', ({ account, days = 7 }) => {
-    const from = new Date(now());
-    const to = new Date(from.getTime() + days * 86_400_000);
+  reg('google_calendar_events', ({ account, days = 7, from: day }) => {
+    const { from, to } = span(day, days, now());
     return gather(account, async (g, a) => {
       // ponytail: each account's primary calendar only; add calendarList if shared or school calendars are needed
-      const j = await g.api(g.endpoints.calendar, `/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=50&timeMin=${q(from.toISOString())}&timeMax=${q(to.toISOString())}`);
+      const j = await g.api(g.endpoints.calendar, `/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${q(from.toISOString())}&timeMax=${q(to.toISOString())}`);
       return (j.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({ account: label(a), id: e.id, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, allDay: !e.start?.dateTime, title: e.summary ?? '(no title)', location: e.location ?? '' }));
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
@@ -113,13 +114,31 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
     return (j.files ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.mimeType.startsWith(DOC) ? f.mimeType.slice(DOC.length) : f.mimeType, modified: f.modifiedTime, owner: f.owners?.[0]?.displayName ?? '' }));
   }));
 
-  reg('google_drive_read', ({ account, id, full }) => firstOf(account, async (g, a) => {
+  reg('google_drive_read', ({ account, id, full, part }) => firstOf(account, async (g, a) => {
     const meta = await g.api(g.endpoints.drive, `/files/${q(id)}?supportsAllDrives=true&fields=${q('id,name,mimeType,size,modifiedTime')}`);
     const base = { account: label(a), id, name: meta.name, type: meta.mimeType, modified: meta.modifiedTime };
     const exportAs = meta.mimeType === `${DOC}spreadsheet` ? 'text/csv' : [`${DOC}document`, `${DOC}presentation`].includes(meta.mimeType) ? 'text/plain' : null;
     const plain = meta.mimeType.startsWith('text/') || meta.mimeType === 'application/json';
-    if (!exportAs && !(plain && Number(meta.size ?? 0) <= 2_000_000)) return { ...base, note: 'This is not a text file (or it is very large), so only its details are available.' };
+    if (!exportAs && !(plain && Number(meta.size ?? 0) <= 2_000_000)) { // PDF, Word, PowerPoint, Excel
+      if (meta.mimeType.startsWith(DOC)) return { ...base, note: 'This kind of Google file has no text to read, so only its details are available.' };
+      const cannot = (e) => ({ ...base, note: `Only its details are available: ${e.message}.` });
+      try { readable(meta.name, Number(meta.size ?? 0), meta.mimeType); } catch (e) { return cannot(e); }
+      const bytes = await g.api(g.endpoints.drive, `/files/${q(id)}?alt=media&supportsAllDrives=true`, 'bytes');
+      let got; try { got = await textFromBytes(meta.name, bytes, { mime: meta.mimeType }); } catch (e) { return cannot(e); }
+      return { ...base, ...(got.pages ? { pages: got.pages } : {}), ...onePart(got.text, part, 5000) };
+    }
     const path = exportAs ? `/files/${q(id)}/export?mimeType=${q(exportAs)}` : `/files/${q(id)}?alt=media&supportsAllDrives=true`;
-    return { ...base, content: clip(await g.api(g.endpoints.drive, path, 'text'), full ? BODY_FULL : BODY) };
+    const text = await g.api(g.endpoints.drive, path, 'text');
+    return part ? { ...base, ...onePart(text, part, 5000) } : { ...base, content: clip(text, full ? BODY_FULL : BODY) };
   }));
+
+  // one file of a mail, for mail_attachment (attachment-tools.js)
+  return { attachment: (account, id, choose) => firstOf(account, async (g) => {
+    const d = await g.api(g.endpoints.gmail, `/users/me/messages/${q(id)}?format=full`), found = [];
+    const walk = (p) => { if (p?.filename) found.push({ key: p.body?.attachmentId, data: p.body?.data, name: p.filename, size: p.body?.size ?? 0, mime: p.mimeType ?? '' }); (p?.parts ?? []).forEach(walk); };
+    walk(d.payload);
+    const x = choose(found); // a small one comes with the mail itself
+    const data = x.data ?? (await g.api(g.endpoints.gmail, `/users/me/messages/${q(id)}/attachments/${q(x.key)}`)).data;
+    return { ...x, bytes: Buffer.from(data ?? '', 'base64url') };
+  }) };
 }

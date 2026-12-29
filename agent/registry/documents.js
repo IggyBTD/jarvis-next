@@ -4,11 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { action, safePath, rootsFor } from './common.js';
-import { decodeText, extractDocx, extractPptx, extractXlsx, kindOf, xlsxSheets } from '../../shared/file-extract.js';
+import { kindOf, xlsxSheets } from '../../shared/file-extract.js';
+import { MAX_FILE, onePart, readable, textFromBytes } from '../../shared/doc-text.js';
 import { makeTable, overview, parseCsv, queryTable } from '../../shared/table.js';
 
-const MAX_FILE = 40 * 1024 * 1024, MAX_TEXT = 8 * 1024 * 1024;
-const PART = 9000; // characters of one part of a document
 const SKIP_DIRS = new Set(['node_modules', '$recycle.bin', 'system volume information', '__pycache__', 'venv', 'appdata']);
 const SECRET = /^(?:id_(?:rsa|dsa|ecdsa|ed25519).*|credentials?(?:\.\w+)?|secrets?\.\w+|(?:auth|token)s?\.json|.*\.(?:pem|key|p12|pfx|kdbx|ppk|keystore|jks|asc|gpg|ovpn|wallet))$/i;
 // Kept in OneDrive or iCloud and not on the disk: opening one downloads it, so a search leaves them out.
@@ -20,13 +19,13 @@ const day = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() *
 const breathe = () => new Promise((r) => setImmediate(r)); // the agent answers others in between
 
 const hidden = (full, ctx) => { const root = rootsFor(ctx).find((r) => full.toLowerCase().startsWith(r.toLowerCase())); return path.relative(root ?? path.parse(full).root, full).split(/[\\/]/).some((s) => s.startsWith('.') && s !== '.'); };
-function guard(full, ctx) {
+export function guard(full, ctx) {
   if (hidden(full, ctx) || SECRET.test(path.basename(full))) throw new Error('that file is hidden or holds keys: JARVIS does not open it');
   return full;
 }
 
 // "Downloads/x.pdf" means the folder of that name among the allowed ones; without a folder in front it is the workspace, as everywhere
-function place(raw, ctx) {
+export function place(raw, ctx) {
   const roots = rootsFor(ctx), segs = String(raw ?? '').trim().split(/[\\/]+/).filter(Boolean);
   const root = path.isAbsolute(String(raw ?? '')) || /^~/.test(raw) ? null : roots.find((r) => path.basename(r).toLowerCase() === segs[0]?.toLowerCase());
   if (root) return safePath(path.join(root, ...segs.slice(1)), ctx);
@@ -71,52 +70,7 @@ async function one(raw, ctx) {
   throw new Error(list.length ? `several files fit, give the whole path: ${list.slice(0, 8).join(' | ')}` : `no file is called ${raw}: look for it with find_files`);
 }
 
-let pdfjs = null;
-async function pdfPages(bytes, { from = 1, to = Infinity, stop } = {}) {
-  try { pdfjs ??= await import('pdfjs-dist/legacy/build/pdf.mjs'); } catch { throw new Error('PDF files cannot be read on this computer yet: pdfjs-dist is not installed there (npm install pdfjs-dist in the JARVIS folder)'); }
-  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 });
-  try {
-    const doc = await task.promise, pages = [];
-    for (let n = from; n <= Math.min(to, doc.numPages); n++) {
-      if (stop?.()) break;
-      const page = await doc.getPage(n), { items } = await page.getTextContent();
-      pages.push({ n, text: items.map((r) => (r.str ?? '') + (r.hasEOL ? '\n' : '')).join('').trim() });
-      page.cleanup();
-    }
-    return { total: doc.numPages, pages };
-  } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'the PDF has a password' : `the PDF cannot be read: ${String(e?.message ?? e).slice(0, 120)}`); } finally { await task.destroy().catch(() => {}); }
-}
-
-const OFFICE = { docx: extractDocx, pptx: extractPptx, xlsx: extractXlsx };
-async function textOf(file, { stop } = {}) {
-  const kind = kindOf(path.basename(file)), s = fs.statSync(file);
-  if (/\.(?:png|jpe?g|gif|webp|bmp|heic|tiff?|ico|avif)$/i.test(file)) throw new Error('that is a picture: ask the user to attach it to the chat');
-  if (kind === 'legacy-office') throw new Error('that is the old Office format (.doc, .xls, .ppt): it has to be saved as .docx, .xlsx or .pptx first');
-  const max = kind === 'text' ? MAX_TEXT : MAX_FILE;
-  if (s.size > max) throw new Error(`the file has ${size(s.size)}, more than the ${size(max)} that can be read`);
-  const bytes = fs.readFileSync(file);
-  if (kind === 'pdf') {
-    const { total, pages } = await pdfPages(bytes, { stop });
-    if (!pages.some((p) => p.text)) throw new Error('the PDF holds pictures of text and no text (a scan), so it cannot be read as text');
-    return { kind, pages: total, text: pages.map((p) => `--- Page ${p.n} ---\n${p.text}`).join('\n\n') };
-  }
-  if (OFFICE[kind]) return { kind, text: await OFFICE[kind](bytes) };
-  const text = decodeText(bytes);
-  if (text === null) throw new Error('that is not a text file');
-  return { kind: 'text', text };
-}
-
-// Cut between lines, so that a part never ends inside a word when it can be helped.
-export function partsOf(text, max = PART) {
-  const out = [];
-  for (let at = 0; at < text.length;) {
-    let end = Math.min(text.length, at + max);
-    if (end < text.length) { const nl = text.lastIndexOf('\n', end), sp = text.lastIndexOf(' ', end); if (nl > at + max * 0.6) end = nl + 1; else if (sp > at + max * 0.6) end = sp + 1; else if (/[\ud800-\udbff]/.test(text[end - 1])) end -= 1; }
-    out.push(text.slice(at, end));
-    at = end;
-  }
-  return out.length ? out : [''];
-}
+const textOf = (file, o) => { const s = fs.statSync(file), name = path.basename(file); readable(name, s.size); return textFromBytes(name, fs.readFileSync(file), o); };
 const cache = new Map(); // the last few documents, so the next part does not read the whole PDF again
 async function remembered(file) {
   const s = fs.statSync(file), key = `${file}|${s.size}|${s.mtimeMs}`;
@@ -156,9 +110,8 @@ export const documents = {
     return { looked_in: starts, files: found.length, total_size: size(bytes), by_type: Object.fromEntries([...by].sort((a, b) => b[1][1] - a[1][1]).slice(0, 12).map(([k, [n, b]]) => [k, `${n} file${n === 1 ? '' : 's'}, ${size(b)}`])), ...(folders.length ? { folders: folders.slice(0, 30) } : {}), first: found.slice(0, 30).map((f) => ({ path: f.full, size: size(f.size), changed: day(f.at) })), ...(stop.cut ? { note: 'stopped early, there is more: give a folder in path' } : {}) };
   } }),
   read_document: action({ async run({ path: p, part = 1 }, ctx) {
-    const file = await one(p, ctx), got = await remembered(file), parts = partsOf(got.text);
-    if (part > parts.length) throw new Error(`it has only ${parts.length} part${parts.length === 1 ? '' : 's'}`);
-    return { path: file, ...(got.pages ? { pages: got.pages } : {}), part, of: parts.length, text: parts[part - 1], ...(part < parts.length ? { more: `this is not all of it: part ${part + 1} goes on, search_text finds a place in it` } : {}) };
+    const file = await one(p, ctx), got = await remembered(file), { more, ...rest } = onePart(got.text, part);
+    return { path: file, ...(got.pages ? { pages: got.pages } : {}), ...rest, ...(more ? { more: `${more}, search_text finds a place in it` } : {}) };
   } }),
   search_text: action({ async run({ text, path: p }, ctx) {
     const started = Date.now(), stop = () => Date.now() - started > 25_000, want = plain(text).replace(/\s+/g, ' ').trim(), hits = [], failed = [];

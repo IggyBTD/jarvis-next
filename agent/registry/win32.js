@@ -5,7 +5,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { action, safePath, writablePath, dirPath, resolveApp, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
+import { action, safePath, writablePath, dirPath, resolveApp, knownApp, appName, openable, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
 import { gitRun, projectRoot } from './git.js';
 
 const envA = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`JARVIS_A_${k}`, String(v)]));
@@ -44,11 +44,42 @@ const GAME_MODE_KEY = "Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\GameB
 const simple = (spec, parse = text) => action({ plan: () => spec, parse });
 const SHELL_OPEN = (envName) => `Start-Process -FilePath $env:${envName}; 'ok'`;
 
+// An app that is not in apps.json, by its name in the Start menu: the one called so, or the only one with those words. Nothing but what Windows
+// itself lists there can be started, without any argument; uninstallers are left out.
+const START_MENU = "$n = $env:JARVIS_A_name; $all = @(Get-StartApps | Where-Object { $_.Name -notmatch 'uninstall|desinstalar|d\u00e9sinstaller' -and $_.AppID -notmatch '^https?:' }); $m = @($all | Where-Object { $_.Name -eq $n }); if ($m.Count -eq 0) { $m = @($all | Where-Object { $_.Name.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) }; if ($m.Count -eq 0) { throw \"no app called $n is installed\" }; if ($m.Count -gt 1) { throw ('several apps fit: ' + (($m | Select-Object -First 12 -ExpandProperty Name) -join ', ')) }; Start-Process ('shell:AppsFolder\\' + $m[0].AppID); 'started ' + $m[0].Name";
+
+// The default output device. Windows has no documented call for it; this interface is the one its own settings page uses, unchanged since Windows 7.
+export const OUTPUTS = `
+using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+[StructLayout(LayoutKind.Sequential)] public struct PKEY { public Guid fmtid; public int pid; }
+[StructLayout(LayoutKind.Explicit, Size = 24)] public struct PVAR { [FieldOffset(0)] public short vt; [FieldOffset(8)] public IntPtr p; }
+[Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IStore { int GetCount(out int c); int GetAt(int i, out PKEY k); int GetValue(ref PKEY k, out PVAR v); }
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDev { int Activate(ref Guid id, int c, IntPtr p, out IntPtr o); int OpenPropertyStore(int access, out IStore s); int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+[Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevs { int GetCount(out int c); int Item(int i, out IDev d); }
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnum { int EnumAudioEndpoints(int flow, int state, out IDevs d); int GetDefaultAudioEndpoint(int flow, int role, out IDev d); }
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class EnumObj { }
+[Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { int a(); int b(); int c(); int d(); int e(); int f(); int g(); int h(); int i(); int j(); int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
+[ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyObj { }
+public class JarvisOutputs {
+  static string Id(IDev d) { string s; Marshal.ThrowExceptionForHR(d.GetId(out s)); return s; }
+  public static List<string[]> List() {
+    var e = (IEnum)new EnumObj(); IDevs all; Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0, 1, out all)); int n; all.GetCount(out n);
+    IDev def; string now = e.GetDefaultAudioEndpoint(0, 1, out def) == 0 ? Id(def) : ""; var list = new List<string[]>();
+    for (int i = 0; i < n; i++) { IDev d; all.Item(i, out d); IStore s; Marshal.ThrowExceptionForHR(d.OpenPropertyStore(0, out s)); var k = new PKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 }; PVAR v; s.GetValue(ref k, out v); string id = Id(d); list.Add(new[] { id, v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "?", id == now ? "1" : "0" }); }
+    return list;
+  }
+  public static void Use(string id) { var p = (IPolicy)new PolicyObj(); for (int role = 0; role < 3; role++) Marshal.ThrowExceptionForHR(p.SetDefaultEndpoint(id, role)); }
+}`;
+const OUT = `Add-Type -TypeDefinition @'${OUTPUTS}\n'@; `;
+// Night light is a value in the registry without a documented form; it is only changed when it looks exactly as known (Windows 10 and 11).
+const NIGHT = "$k = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.bluelightreduction.bluelightreductionstate\\windows.data.bluelightreduction.bluelightreductionstate'; $d = @((Get-ItemProperty -LiteralPath $k).Data); $on = $d[18] -eq 0x15; if (-not $on -and $d[18] -ne 0x13) { throw 'this Windows keeps the night light in a form JARVIS does not know' }; $want = $env:JARVIS_A_on -eq 'true'; if ($on -ne $want) { if ($want) { $d[18] = 0x15; $d = @($d[0..22]) + @(0x10, 0x00) + @($d[23..($d.Count - 1)]) } else { if ($d[23] -ne 0x10 -or $d[24] -ne 0) { throw 'this Windows keeps the night light in a form JARVIS does not know' }; $d[18] = 0x13; $d = @($d[0..22]) + @($d[25..($d.Count - 1)]) }; for ($i = 10; $i -lt 15; $i++) { if ($d[$i] -ne 0xff) { $d[$i]++; break } }; Set-ItemProperty -LiteralPath $k -Name Data -Value ([byte[]]$d) -Type Binary }; 'ok'";
+
 export const win32 = {
+  desktop: action({ maxResult: 4_000_000, run: (body, ctx) => ctx.desktop().run(body) }),
   open_app: action({
-    describe: (a, ctx) => ({ would: `start ${resolveApp(a.app, ctx).target}` }),
-    plan: ({ app }, ctx) => { const r = resolveApp(app, ctx); return ps("$a = $env:JARVIS_A_args | ConvertFrom-Json; if ($a.Count -gt 0) { Start-Process -FilePath $env:JARVIS_A_target -ArgumentList $a } else { Start-Process -FilePath $env:JARVIS_A_target }; 'started'", { target: r.target, args: JSON.stringify(r.args) }); },
-    parse: (_r, { app }) => ({ started: app }),
+    describe: (a, ctx) => ({ would: `start ${knownApp(a.app, ctx) ? resolveApp(a.app, ctx).target : appName(a.app)}` }),
+    plan: ({ app }, ctx) => { if (!knownApp(app, ctx)) return ps(START_MENU, { name: appName(app) }); const r = resolveApp(app, ctx); return ps("$a = $env:JARVIS_A_args | ConvertFrom-Json; if ($a.Count -gt 0) { Start-Process -FilePath $env:JARVIS_A_target -ArgumentList $a } else { Start-Process -FilePath $env:JARVIS_A_target }; 'started'", { target: r.target, args: JSON.stringify(r.args) }); },
+    parse: (r, { app }) => { const m = /^started (.+)$/.exec(r.at(-1).stdout.trim()); return { started: m?.[1] ?? app }; },
   }),
   focus_app: action({
     plan: ({ app }, ctx) => ps("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate($env:JARVIS_A_name); 'ok'", { name: procName(resolveApp(app, ctx).target) }),
@@ -62,7 +93,7 @@ export const win32 = {
     plan: ({ url }) => { const u = new URL(url); if (!['http:', 'https:'].includes(u.protocol)) throw new Error('only http and https addresses'); return ps(SHELL_OPEN('JARVIS_A_url'), { url: u.href }); },
     parse: (_r, { url }) => ({ opened: url }),
   }),
-  open_file: action({ plan: ({ path: p }, ctx) => ps(SHELL_OPEN('JARVIS_A_path'), { path: safePath(p, ctx) }), parse: (_r, { path: p }) => ({ opened: p }) }),
+  open_file: action({ plan: ({ path: p }, ctx) => ps(SHELL_OPEN('JARVIS_A_path'), { path: openable(safePath(p, ctx)) }), parse: (_r, { path: p }) => ({ opened: p }) }),
   open_folder: action({ plan: ({ path: p }, ctx) => ({ file: 'explorer.exe', args: [dirPath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }), okCodes: [0, 1] }),
   // the folder under the message box (system action): no path comes in, this computer reads its own project folder (git.js projectRoot)
   project_reveal: action({ plan: (_a, ctx) => ({ file: 'explorer.exe', args: [projectRoot(ctx)] }), parse: () => ({ opened: true }), okCodes: [0, 1] }),
@@ -74,7 +105,9 @@ export const win32 = {
   set_volume: action({ plan: ({ level }) => ps(`${AUDIO}[JarvisAudio]::Volume = [float]($env:JARVIS_A_level) / 100; ${volumeState}`, { level }), parse: json }),
   mute: action({ plan: () => ps(`${AUDIO}[JarvisAudio]::Mute = $true; ${volumeState}`), parse: json }),
   unmute: action({ plan: () => ps(`${AUDIO}[JarvisAudio]::Mute = $false; ${volumeState}`), parse: json }),
-  list_audio_devices: simple(ps('Get-CimInstance Win32_SoundDevice | Select-Object Name, Status | ConvertTo-Json -Compress'), (r) => asList(json(r))),
+  list_audio_devices: simple(ps(`${OUT}@([JarvisOutputs]::List() | ForEach-Object { @{ name = $_[1]; inUse = $_[2] -eq '1' } }) | ConvertTo-Json -Compress`), (r) => asList(json(r))),
+  set_audio_output: action({ plan: ({ device }) => ps(`${OUT}$l = [JarvisOutputs]::List(); $m = @($l | Where-Object { $_[1].IndexOf($env:JARVIS_A_device, [StringComparison]::OrdinalIgnoreCase) -ge 0 }); if ($m.Count -ne 1) { throw ('say which one: ' + (($l | ForEach-Object { $_[1] }) -join ', ')) }; [JarvisOutputs]::Use($m[0][0]); $m[0][1]`, { device }), parse: (r) => ({ output: text(r) }) }),
+  night_light: action({ plan: ({ enabled }) => ps(NIGHT, { on: enabled }), parse: (_r, { enabled }) => ({ nightLight: enabled }) }),
   media_play_pause: simple(MEDIA_KEY(0xB3)),
   media_next: simple(MEDIA_KEY(0xB0)),
   media_previous: simple(MEDIA_KEY(0xB1)),

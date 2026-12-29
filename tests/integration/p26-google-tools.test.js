@@ -106,7 +106,7 @@ test('drive: search escapes the query; read exports Docs as text and Sheets as C
   assert.equal((await run('google_drive_read', { id: 'doc1' })).content, 'doc text');
   assert.equal((await run('google_drive_read', { id: 'sheet1' })).content, 'a,b\n1,2');
   const pic = await run('google_drive_read', { id: 'pic01' });
-  assert.match(pic.note, /not a text file/);
+  assert.match(pic.note, /a picture/);
   assert.ok(!('content' in pic));
 });
 

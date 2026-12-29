@@ -98,9 +98,11 @@ test('every clean or quiet name is a real action, so a typo cannot hide', () => 
   }
   // the complete list of actions that may carry text unasked in a tainted chat; every other action in actions.json asks
   const quiet = [...names].filter((n) => askWhenTainted(n, { x: 'text' }) === null);
-  assert.deepEqual(quiet.sort(), ['apple_calendar_events', 'apple_mail_read', 'apple_mail_search', 'file_info', 'find_duplicates', 'find_files', 'focus_app', 'git_diff', 'git_status', 'github_read_file', 'github_read_issue', 'github_repos', 'github_search', 'google_calendar_events', 'google_drive_read', 'google_drive_search', 'google_gmail_read',
-    'google_gmail_search', 'list_dir', 'microsoft_calendar_events', 'microsoft_mail_read', 'microsoft_mail_search', 'microsoft_onedrive_search', 'notion_read', 'notion_search', 'open_app', 'open_workspace', 'query_table', 'read_document', 'read_file',
-    'search_files', 'search_text', 'set_audio_output', 'spotlight_search']);
+  assert.deepEqual(quiet.sort(), ['apple_calendar_events', 'apple_mail_read', 'apple_mail_search', 'close_app', 'close_workspace', 'computer_act', 'computer_look', 'file_info', 'find_duplicates', 'find_files', 'focus_app', 'git_diff', 'git_status', 'github_read_file', 'github_read_issue', 'github_repos', 'github_search', 'google_calendar_events', 'google_drive_read', 'google_drive_search', 'google_gmail_read', 'google_gmail_search', 'list_dir', 'mail_attachment', 'microsoft_calendar_events', 'microsoft_mail_read', 'microsoft_mail_search', 'microsoft_onedrive_read', 'microsoft_onedrive_search', 'notion_read', 'notion_search', 'open_app', 'open_file', 'open_folder', 'open_workspace', 'query_table', 'read_document', 'read_file', 'reveal_in_file_manager', 'search_files', 'search_text', 'set_audio_output', 'spotlight_search']);
+});
+
+test('keeping a file from a mail asks in a tainted chat, reading it does not', () => {
+  assert.equal(askWhenTainted('mail_attachment', { service: 'google', id: 'x' }), null); assert.match(askWhenTainted('mail_attachment', { service: 'google', id: 'x', save: true }).reason, /keeps a file/);
 });
 
 test('state: malformed counts as tainted, and nothing but the person clears it', () => {

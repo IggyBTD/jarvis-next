@@ -143,6 +143,11 @@ export const tryJson = (s, fallback = null) => { try { return JSON.parse(s); } c
 // ConvertTo-Json gives an object for one item and an array for several; callers want a list.
 export const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 
+// What open_file may open with its own program: things that are looked at. A program, a script or a shortcut would run, so it is refused.
+const OPENS = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.log', '.tex', '.rtf', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.odp', '.epub', '.pages', '.numbers', '.key', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.bmp', '.tif', '.tiff', '.svg', '.mp3', '.wav', '.flac', '.m4a', '.aac', '.aif', '.aiff', '.ogg', '.mp4', '.mov', '.mkv', '.webm', '.avi', '.zip', '.html', '.htm']);
+export const openable = (p) => { const e = path.extname(p).toLowerCase(); if (!OPENS.has(e)) throw new Error(`JARVIS does not open ${e || 'that kind of'} files: it could start a program. Use open_folder to show where it is`); return p; };
+export const knownApp = (name, ctx) => Object.hasOwn(ctx.apps, String(name ?? '').toLowerCase().trim());
+export const appName = (name) => { const n = String(name ?? '').trim(); if (!/^[\p{L}\p{N}][\p{L}\p{N} .+&'()_-]{0,79}$/u.test(n)) throw new Error('that is not the name of an app'); return n; };
 // Alias lookup in apps.json for this OS. Unknown names are refused, which is what makes open_app an allowlist.
 export function resolveApp(name, ctx) {
   const key = String(name ?? '').toLowerCase().trim();

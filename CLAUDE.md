@@ -47,6 +47,10 @@ The switcher lists Qwen 3.8 27B, Qwen 3.8 27B Abliterated and Qwen 3 14B (`share
 
 The link to LM Studio (`server/core/llm-client.js`): `ensureLoaded` runs before every request and loads the chosen model with the app's context; "loaded" means LM Studio's `loaded_instances`, never `/v1/models`; model switches go through `llm-queue` like replies; the line under a waiting reply is `chat.phase` (queued, loading, processing, cut, writing; `phaseText` in `shared/steps.js`). LM Studio gives no prompt progress, so `processing` reads "Waiting for the model", never "Processing prompt". Reasons: docs/decisions.md L-01 to L-07.
 
+## Computer use
+
+`computer_look` and `computer_act` (Windows only, category `computer`, handlers in `server/core/computer-tools.js`) use programs on the screen through a numbered list of their controls. On the agent: `agent/desktop/rules.js` (what is never used, what asks), `manager.js` (one yes for each program and chat, single-use confirmations, the text the model gets), `agent/sidecars/desktop-helper.js` (builds and starts the helper), `JarvisDesktop.cs` (UI Automation, input, the overlay, Esc; C# 5, compiled on the PC). Reasons: docs/decisions.md CU-01 to CU-07. Never let it use JARVIS's own window, a terminal or a browser. Tests: `tests/unit/p42-computer-use.test.js` (it also compiles the C# where `mcs` is installed); the real check is HUMAN_TODO.md section 16.
+
 ## iPhone app
 
 `mobile.html` with `src/mobile/` and `src/ui/mobile.css` is a second front end for the same server (docs/mobile.md: design, what is left out on purpose, how to install). One portrait screen that follows `visualViewport`, a plain `<textarea>` so the iPhone keyboard is the system one, sheets for the chat list, settings and approvals, and the same node mesh. It reuses `shared/steps.js`, `shared/effort.js`, `markdown.js` and `node-mesh.js`; its own link to the server is `src/mobile/link.js`. The starter (`scripts/pc-starter.js`, port 7411) serves the home-screen page that starts the server. `tests/browser/mobile.test.js` runs it in Chromium with an iPhone profile; the keyboard and the home-screen launch must be checked on a real phone.

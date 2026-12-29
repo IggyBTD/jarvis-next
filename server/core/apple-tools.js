@@ -6,6 +6,8 @@ import { AuthError, loadToken } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
 import { accountPicker } from './account-pick.js';
 import { cleanBody, stripHtml } from './google-tools.js';
+import { MAX_FILE } from '../../shared/doc-text.js';
+import { span } from './calendar-span.js';
 
 const IMAP = { host: 'imap.mail.me.com', port: 993, secure: true };
 const DAV = 'https://caldav.icloud.com/';
@@ -64,6 +66,17 @@ const readMails = (login, ids, limit) => withMailbox(login, async (c) => {
       attachments: all.map((p) => p.dispositionParameters?.filename ?? p.parameters?.name).filter(Boolean), body: clip(cleanBody(text), limit) });
   }
   return out;
+});
+
+// one file of a mail, for mail_attachment (attachment-tools.js)
+const fileOf = (login, id, choose) => withMailbox(login, async (c) => {
+  const m = await c.fetchOne(id, { bodyStructure: true }, { uid: true });
+  if (!m) throw Object.assign(new Error('no mail with that id'), { status: 404 });
+  const x = choose(parts(m.bodyStructure).map((p) => ({ key: p.part ?? '1', name: p.dispositionParameters?.filename ?? p.parameters?.name, size: p.size ?? 0, mime: p.type ?? '' })).filter((p) => p.name));
+  const { content } = await c.download(id, x.key, { uid: true, maxBytes: MAX_FILE });
+  const chunks = [];
+  for await (const b of content) chunks.push(b);
+  return { ...x, bytes: Buffer.concat(chunks) };
 });
 
 // ---- calendar --------------------------------------------------------------------------------------------------------------------------
@@ -134,8 +147,8 @@ export async function calendarsOf(login) {
 }
 
 const stamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
-export async function events(login, days, now) {
-  const from = new Date(now), to = new Date(now + days * DAY);
+export async function events(login, days, now, day) {
+  const { from, to } = span(day, days, now);
   const { ask, calendars } = await calendarsOf(login);
   const query = `<?xml version="1.0" encoding="utf-8"?><c:calendar-query ${NS}><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${stamp(from)}" end="${stamp(to)}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`;
   const found = await Promise.all(calendars.map(async (cal) => {
@@ -174,7 +187,7 @@ export function registerAppleTools(router, { accounts, opts = {}, now = Date.now
   const { gather, firstOf } = accountPicker({ service: 'Apple', accounts, clientFor: (a) => appleLogin(a, opts) });
   const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
 
-  reg('apple_calendar_events', ({ account, days = 7 }) => gather(account, async (l, who) => (await events(l, days, now())).map((e) => ({ account: who, ...e })))
+  reg('apple_calendar_events', ({ account, days = 7, from }) => gather(account, async (l, who) => (await events(l, days, now(), from)).map((e) => ({ account: who, ...e })))
     .then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)).slice(0, 100) })));
   reg('apple_mail_search', ({ account, query, max = 10, unread }) => gather(account, async (l, who) => (await searchMail(mailLogin(l), { query, unread, max })).map((m) => ({ account: who, ...m }))));
   reg('apple_mail_read', async ({ account, id, ids, full }) => {
@@ -187,4 +200,5 @@ export function registerAppleTools(router, { accounts, opts = {}, now = Date.now
     if (!ids?.length && got[0].error) throw new Error('no mail with that id');
     return ids?.length ? { items: got } : got[0];
   });
+  return { attachment: (account, id, choose) => { if (!account && accounts.connected().length > 1) throw new Error('Several Apple accounts are connected: say which account the id came from.'); return firstOf(account, (l) => fileOf(mailLogin(l), id, choose)); } };
 }

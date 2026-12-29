@@ -7,37 +7,13 @@ import path from 'node:path';
 import { ROOT, loadConfig } from '../server/core/config.js';
 import { PUBLIC_KEY_NAME, publicKeyPath } from '../shared/server-proof.js';
 import { isMain } from '../shared/util.js';
-import zlib from 'node:zlib';
+import { zipOf } from '../shared/zip.js';
 
 const ENTRIES = ['scripts/update.js', 'scripts/wake.js', 'scripts/wake-relay.js', 'scripts/open-mac.js', 'agent/index.js', 'sidecars/browser-guard/server.js', 'scripts/install.js', 'scripts/doctor.js', 'scripts/opencode-verify.js', 'scripts/gen-tokens.js'];
 const WHOLE_DIRS = ['agent', 'sidecars/browser-guard', 'config/server', 'scripts/user'];
 const IMPORT = /(?:from\s+|import\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
 
-// A minimal zip writer (deflate, no zip64): the standard zip tools on both systems can read it, and it needs no tar or zip program.
-export function writeZip(zipFile, dir, names, exec = /\/MacOS\/|\.command$/) {
-  const parts = [];
-  const central = [];
-  let offset = 0;
-  for (const name of names) {
-    const data = fs.readFileSync(path.join(dir, name));
-    const packed = zlib.deflateRawSync(data);
-    const nm = Buffer.from(name, 'utf8');
-    const crc = zlib.crc32(data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nm.length, 26);
-    parts.push(local, nm, packed);
-    const c = Buffer.alloc(46);
-    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE((3 << 8) | 20, 4); c.writeUInt32LE(((exec.test(name) ? 0o100755 : 0o100644) << 16) >>> 0, 38); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10);
-    c.writeUInt32LE(crc, 16); c.writeUInt32LE(packed.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(offset, 42);
-    central.push(c, nm);
-    offset += 30 + nm.length + packed.length;
-  }
-  const dirBuf = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(names.length, 8); end.writeUInt16LE(names.length, 10); end.writeUInt32LE(dirBuf.length, 12); end.writeUInt32LE(offset, 16);
-  fs.writeFileSync(zipFile, Buffer.concat([...parts, dirBuf, end]));
-}
+export function writeZip(zipFile, dir, names, exec = /\/MacOS\/|\.command$/) { fs.writeFileSync(zipFile, zipOf(names.map((name) => ({ name, data: fs.readFileSync(path.join(dir, name)), exec: exec.test(name) })))); }
 
 export function closure(root, entries) {
   const seen = new Set();

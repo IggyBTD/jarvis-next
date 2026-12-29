@@ -6,6 +6,8 @@ import { AuthError, saveToken, loadToken } from '../digest/google.js';
 import { cleanBody } from './google-tools.js';
 import { login, READ, WRITE } from '../accounts/microsoft-accounts.js';
 import { readJson, clip } from '../../shared/util.js';
+import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
+import { span } from './calendar-span.js';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const HINT = ' If it keeps happening, remove the account on the Accounts page and connect it again.';
@@ -44,7 +46,7 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
       throw new AuthError(`Microsoft refused the request (${res.status}${why ? `: ${why}` : ''})`);
     }
     if (!res.ok) throw Object.assign(new Error(`Microsoft answered ${res.status}`), { status: res.status });
-    return [202, 204].includes(res.status) ? null : as === 'text' ? res.text() : res.json();
+    return [202, 204].includes(res.status) ? null : as === 'bytes' ? Buffer.from(await res.arrayBuffer()) : as === 'text' ? res.text() : res.json();
   }
   return { api };
 }
@@ -79,12 +81,11 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
   }
   const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
 
-  reg('microsoft_calendar_events', ({ account, days = 7 }) => {
-    const from = new Date(now());
-    const to = new Date(from.getTime() + days * 86_400_000);
+  reg('microsoft_calendar_events', ({ account, days = 7, from: day }) => {
+    const { from, to } = span(day, days, now());
     return gather(account, async (g, a) => {
       // ponytail: each account's default calendar only; add /me/calendars if shared or school calendars are needed
-      const j = await g.api(`/me/calendarView?startDateTime=${q(from.toISOString())}&endDateTime=${q(to.toISOString())}&$orderby=start/dateTime&$top=50&$select=id,subject,start,end,location,isAllDay,isCancelled`, { prefer: 'outlook.timezone="UTC"' });
+      const j = await g.api(`/me/calendarView?startDateTime=${q(from.toISOString())}&endDateTime=${q(to.toISOString())}&$orderby=start/dateTime&$top=250&$select=id,subject,start,end,location,isAllDay,isCancelled`, { prefer: 'outlook.timezone="UTC"' });
       const iso = (t) => (t?.dateTime ? new Date(`${t.dateTime.slice(0, 19)}Z`).toISOString() : undefined);
       return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: iso(e.start), end: iso(e.end), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
@@ -110,9 +111,22 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     return { items: await Promise.all(ids.map((i) => readMail(account, i, limit).catch((e) => ({ id: i, error: e.message })))) };
   });
 
-  // ponytail: search only (names, dates, ids); reading file contents needs per-type conversion, add when asked
   reg('microsoft_onedrive_search', ({ account, query, max = 10 }) => gather(account, async (g, a) => {
     const j = await g.api(`/me/drive/root/search(q='${q(query.replace(/'/g, "''"))}')?$top=${max}&$select=id,name,file,folder,lastModifiedDateTime,createdBy,webUrl`);
     return (j.value ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.folder ? 'folder' : f.file?.mimeType ?? '', modified: f.lastModifiedDateTime, owner: f.createdBy?.user?.displayName ?? '', link: f.webUrl }));
   }));
+  reg('microsoft_onedrive_read', ({ account, id, part }) => firstOf(account, async (g, a) => {
+    const f = await g.api(`/me/drive/items/${q(id)}?$select=id,name,size,file,folder,lastModifiedDateTime`);
+    if (f.folder) throw new Error('that is a folder');
+    readable(f.name, f.size ?? 0);
+    const got = await textFromBytes(f.name, await g.api(`/me/drive/items/${q(id)}/content`, {}, { as: 'bytes' })); // Graph sends on to a storage address; fetch leaves the login behind there
+    return { account: label(a), id, name: f.name, modified: f.lastModifiedDateTime, ...(got.pages ? { pages: got.pages } : {}), ...onePart(got.text, part) };
+  }));
+
+  // one file of a mail, for mail_attachment (attachment-tools.js)
+  return { attachment: (account, id, choose) => firstOf(account, async (g) => {
+    const list = ((await g.api(`/me/messages/${q(id)}/attachments?$select=id,name,size,contentType`)).value ?? []).filter((x) => x['@odata.type'] === undefined || x['@odata.type'] === '#microsoft.graph.fileAttachment');
+    const x = choose(list.map((y) => ({ key: y.id, name: y.name ?? 'file', size: y.size ?? 0, mime: y.contentType ?? '' })));
+    return { ...x, bytes: await g.api(`/me/messages/${q(id)}/attachments/${q(x.key)}/$value`, {}, { as: 'bytes' }) };
+  }) };
 }

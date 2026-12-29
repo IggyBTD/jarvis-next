@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { rmDir, testConfig, tmpDir } from '../helpers.js';
 import { createRegistry } from '../../agent/registry/mod.js';
-import { partsOf } from '../../agent/registry/documents.js';
+import { partsOf } from '../../shared/doc-text.js';
 import { makeTable, overview, parseCsv, queryTable } from '../../shared/table.js';
 import { decodeText, unzip, xlsxSheets } from '../../shared/file-extract.js';
 import { writeZip } from '../../scripts/make-mac-bundle.js';

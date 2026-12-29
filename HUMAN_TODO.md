@@ -112,3 +112,15 @@ Until step 2 is done the Mac works as before, without the protection. A Mac set 
 2. Pair the launchers again, so they can only start the server: `node scripts/client-link.js phone` for the phone's home-screen page, `node scripts/client-link.js launcher` for the Mac. Then revoke the old ones in Settings.
 3. Try with the real model: "what is in my downloads?", "summarise the pdf ...", "how much did I spend on food according to ...csv", "a truth table for A and not B". Check that it calls the tool and does not make the answer up.
 4. The folders it may look in are in `config/server/files.json`. Take one out if he should not read it.
+
+## 16. Programs on the screen and the new tools (PC)
+
+None of this has run on a real Windows yet. After restarting the server and agent (section 15):
+
+1. Ask: "use the Calculator app on my screen, type 12 times 7". The first time takes some seconds longer, the helper is being built. You should see one question, then a teal frame, a pointer and a line saying what he does. If the build fails, the answer says why: copy it.
+2. Press Esc while he works: he must stop and say so. Move your mouse while he works: he must wait.
+3. Ask him to use the terminal, and to press Allow in JARVIS: he must refuse both.
+4. In Discord, let him type a message to yourself: he must ask before Enter.
+5. Try once each: next song, change the audio output, night light on and off, a PDF attached to a mail, "make a Word file of this", a reminder every weekday and cancelling it, sending a file to the Mac.
+6. If Windows Security stops `data\desktop\jarvis-desktop-....exe`, do not switch it off: write down what it says. The file is built from `agent/desktop/JarvisDesktop.cs` on your own PC.
+7. Mac, only for changing the audio output: `brew install switchaudio-osx`.

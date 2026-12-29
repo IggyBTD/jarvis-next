@@ -91,6 +91,7 @@ test('F3-8: Mac telemetry does not call an action that is off, so it leaves no r
   const { createServerApp } = await import('../../server/index.js');
   const { generateTokens } = await import('../../server/core/auth.js');
   const t = testConfig((f) => { f['schedules.json'].jobs.digest.enabled = false; f['digest.json'].gmail = false; f['digest.json'].calendar = false; });
+  t.cfg.actions.actions.find((a) => a.name === 'battery_status').enabled = false;
   generateTokens(t.cfg);
   const app = await createServerApp({ cfg: t.cfg, log: () => {} });
   try {

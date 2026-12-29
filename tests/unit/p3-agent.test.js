@@ -34,13 +34,13 @@ function rig({ edit = () => {}, platform = 'win32', mock = null } = {}) {
   return { ...t, root, registry, calls, cleanup() { t.cleanup(); rmDir(root); } };
 }
 
-const SAMPLE = (root) => ({ type: 'txt', days: 5, only_here: true, part: 1, sheet: 'a', where: 'a = 1', group_by: 'a', calc: 'count', sort: 'a', columns: 'a', limit: 5, file: 'a.txt', app: 'notes', url: 'https://example.com', path: root, from: path.join(root, 'a.txt'), to: path.join(root, 'b.txt'), name: 'dev', workspace: 'dev', command: 'jarvis', level: 40, minutes: 5, count: 5, pid: 4242, port: 3000, host: 'example.com', mac: 'aa:bb:cc:dd:ee:ff', enabled: true, plan: 'balanced', priority: 'high', device: 'speakers', pattern: '*.txt', query: 'hello', text: 'hi', title: 'T', launch: 'steam', dryRun: true, apply: false, args: '{}', content: 'text', append: false, overwrite: false, paths: [path.join(root, 'a.txt')], hash: '0'.repeat(64) });
+const SAMPLE = (root) => ({ type: 'txt', days: 5, only_here: true, part: 1, sheet: 'a', where: 'a = 1', group_by: 'a', calc: 'count', sort: 'a', columns: 'a', limit: 5, find: 'a', replace: 'b', all: false, id: 'abcd', offset: 0, data: '', done: true, file: 'a.txt', app: 'notes', url: 'https://example.com', path: root, from: path.join(root, 'a.txt'), to: path.join(root, 'b.txt'), name: 'dev', workspace: 'dev', command: 'jarvis', level: 40, minutes: 5, count: 5, pid: 4242, port: 3000, host: 'example.com', mac: 'aa:bb:cc:dd:ee:ff', enabled: true, plan: 'balanced', priority: 'high', device: 'speakers', pattern: '*.txt', query: 'hello', text: 'hi', title: 'T', launch: 'steam', dryRun: true, apply: false, args: '{}', content: 'text', append: false, overwrite: false, paths: [path.join(root, 'a.txt')], hash: '0'.repeat(64) });
 const sampleArgs = (c, root) => Object.fromEntries(Object.keys(c.params.properties).map((k) => [k, c.params.properties[k].enum ? c.params.properties[k].enum[0] : SAMPLE(root)[k]]));
 
 test('contract: every implementation is in actions.json; gaps per OS are exactly the documented ones', () => {
   for (const [platform, expectedMissing] of [
-    ['win32', ['set_audio_output', 'night_light', 'transfer_file']],
-    ['darwin', ['set_audio_output', 'set_brightness_is_present', 'transfer_file'].filter((n) => n !== 'set_brightness_is_present')],
+    ['win32', []],
+    ['darwin', []],
   ]) {
     const r = rig({ platform });
     try {
@@ -58,7 +58,7 @@ test('every available action on both OSes plans to a program with an argument ar
       fs.writeFileSync(path.join(r.root, 'a.txt'), 'a');
       for (const a of r.registry.list()) {
         const c = r.cfg.actions.actions.find((x) => x.name === a.name);
-        const out = await r.registry.execute(a.name, { args: sampleArgs(c, r.root), dryRun: true });
+        const out = await r.registry.execute(a.name, { args: { ...sampleArgs(c, r.root), ...(a.name === 'open_file' ? { path: path.join(r.root, 'a.txt') } : {}), ...(a.name === 'make_document' ? { path: path.join(r.root, 'new.docx') } : {}) }, dryRun: true });
         if (!out.ok && /no AppleScript/.test(out.error)) continue; // needs an entry in scripts.json
         assert.equal(out.ok, true, `${platform} ${a.name}: ${out.error}`);
         for (const w of out.data.would ?? []) {
@@ -90,7 +90,7 @@ test('MVP flow on win32 with a command-runner mock: volume, apps, lock, game mod
     assert.deepEqual(open.data, { started: 'spotify' });
     assert.equal(seen.at(-1).env.JARVIS_A_target, 'spotify');
     const unknown = await r.registry.execute('open_app', { args: { app: 'calc.exe & del *' } });
-    assert.match(unknown.error, /unknown app/);
+    assert.match(unknown.error, /not the name of an app/);
 
     assert.equal((await r.registry.execute('lock_screen')).ok, true);
     assert.deepEqual(seen.at(-1), { timeoutMs: 30000, file: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] });

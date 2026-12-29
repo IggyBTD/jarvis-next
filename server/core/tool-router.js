@@ -164,9 +164,10 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
   function toolDefs(target, { text = '', recent = [], unlocked = new Set(), max = cfg.actions.maxToolsPerRequest, kept = {}, turn = 0, hold = [] } = {}) {
     const os = osOf(target);
     // one line for each script, name(needed, optional?): what it does. The same text on every request, or the prompt would be read again (L-08)
+    const apps = Object.entries(cfg.apps ?? {}).filter(([, a]) => a[os]).map(([n]) => n).join(', ');
     const scripts = cfg.scripts.scripts.filter((s) => s.platform === os).map((s) => `${s.name}(${Object.keys(s.params.properties ?? {}).map((k) => (s.params.required?.includes(k) ? k : `${k}?`)).join(', ')}): ${s.description ?? ''}`).join('\n');
     const regDefs = cfg.actions.actions.filter((a) => offerable(a, os))
-      .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} They are ready-made and exact: when one fits, run it instead of working the answer out yourself. args is a JSON object written as text. Listed now:\n${scripts}` } : { ...a }));
+      .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} They are ready-made and exact: when one fits, run it instead of working the answer out yourself. args is a JSON object written as text. Listed now:\n${scripts}` } : a.name === 'open_app' && apps ? { ...a, description: `${a.description} Known by name: ${apps}. Any other app that is installed works by its name in the Start menu or Applications.` } : { ...a }));
     const { tools, categories } = selectTools({ defs: [...regDefs, ...browserDefs()], text, recent, unlocked, max, kept: kept[target] ??= {}, turn, hold });
     const always = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.alwaysOn);
     const list = [...always, listCategoriesDef, ...tools];
@@ -281,6 +282,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
         const runsUnasked = (step, t) => policy.decide({ name: step, tier: t, source: ctx.source ?? 'user', job: ctx.job, taintAsk: ctx.tainted ? { reason: 'the chat has read outside content' } : null }).mode === 'auto';
         data = await def.handler(args, { ...ctx, caps, runsUnasked, escalate: (req) => gate.requestApproval({ target, source: ctx.source, taskId: ctx.taskId, ...req }) });
         if (data && typeof data === 'object' && data.yours === true) { const { yours, lentSite, ...rest } = data; own = { private: yours, ...(lentSite ? { lentSite } : {}) }; data = rest; } // from a tab the person lent: private text (taint.js)
+        if (data && typeof data === 'object' && typeof data.picture === 'string') { const { picture, ...rest } = data; own = { ...own, picture: `data:image/jpeg;base64,${picture}` }; data = rest; } // for the model's eyes (orchestrator.js), not for its text
         if (data && typeof data === 'object' && data.error && Object.keys(data).length === 1) { ok = false; error = data.error; }
         if (ctx.conversation && name.startsWith('browser_')) pages.set(ctx.conversation, ok && typeof data?.url === 'string' ? data.url : null);
       }
@@ -299,6 +301,10 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
   // What the handler of an internal tool gets, inside a call that policy, the gate and the audit have already seen: the browser tools the
   // model's own browser (and the look at which tab the person lent), every other tool nothing.
   function toolCaps(def, target, ctx) {
+    if (def.files) { // file-transfer.js: the two halves of moving a file, and nothing else
+      return { target, files: { out: (from, body) => capabilities(from, ctx).call('file_out', body, { timeoutMs: 30_000 }), in: (to, body) => capabilities(to, ctx).call('file_in', body, { timeoutMs: 30_000 }) } };
+    }
+    if (def.category === 'computer') return { desktop: (body) => capabilities(target, ctx).call('desktop', body, { timeoutMs: 75_000 }) }; // computer-tools.js
     if (def.category !== 'browser') return {};
     const { browser } = capabilities(target, ctx);
     return { browser: async (method, sub, body, o) => { if (/^\/view_/.test(sub) && sub !== '/view_lent') throw new Error('the person\'s own browser view is not for tools'); return browser(method, sub, body, o); } };
@@ -339,6 +345,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     ...agentOps({ capabilities, audit }),
     // the person's own terminal (terminals.js), never a tool: the model cannot name it and nothing it writes reaches it
     terminal: { open: (target, size, o) => agent.terminal(target, size, o), send: (target, term, what, body) => agent.terminalSend(target, term, what, body) },
+    screenDone: (target) => capabilities(target).call('desktop', { do: 'end' }, { timeoutMs: 5000 }).catch(() => {}), // the turn is over: what shows JARVIS at work goes off the screen
     lentTab: (target) => agent.browser(target, 'POST', '/view_lent', {}, { timeoutMs: 1500 }), // which tab of theirs the person has lent JARVIS: a look, for the note a turn begins with (browser-tools.js)
     info: (target) => agent.info(target),
     health: (target) => agent.health(target),

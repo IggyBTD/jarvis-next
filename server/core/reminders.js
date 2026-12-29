@@ -22,6 +22,20 @@ export function localToMs(text, timeZone) {
   return null;
 }
 
+// The next time of a repeating reminder, at the same time on the clock (also when summer time changes), and on the day of the month it began on.
+export const EVERY = ['day', 'weekday', 'week', 'month'];
+export function nextTime({ at, first = at, every }, now, timeZone) {
+  const p = localParts(first, timeZone), clock = `${String(Math.floor(p.minutes / 60)).padStart(2, '0')}:${String(p.minutes % 60).padStart(2, '0')}`, [y, m, d] = p.date.split('-').map(Number);
+  for (let n = 1; n < 40_000; n++) {
+    const day = every === 'month' ? new Date(Date.UTC(y, m - 1 + n, Math.min(d, new Date(Date.UTC(y, m + n, 0)).getUTCDate()))) : new Date(Date.UTC(y, m - 1, d + n * (every === 'week' ? 7 : 1)));
+    if (every === 'weekday' && [0, 6].includes(day.getUTCDay())) continue;
+    let t = localToMs(`${day.toISOString().slice(0, 10)} ${clock}`, timeZone);
+    if (t === null) t = localToMs(`${day.toISOString().slice(0, 10)} ${String(Math.floor(p.minutes / 60) + 1).padStart(2, '0')}:${clock.slice(3)}`, timeZone); // the hour that is skipped in spring
+    if (t !== null && t > Math.max(at, now)) return t;
+  }
+  throw new Error('no next time');
+}
+
 export function createReminders({ dataDir, bus, clientCount, timezone, now = Date.now }) {
   const file = path.join(dataDir, 'reminders.json');
   let items = readListToChange(file);
@@ -29,13 +43,20 @@ export function createReminders({ dataDir, bus, clientCount, timezone, now = Dat
   const fire = (r) => { bus.publish('reminder.fire', { id: r.id, text: r.text, when: new Date(r.at).toISOString(), kind: r.kind }); };
 
   return {
-    add({ text, at, kind = 'reminder' }) { const r = { id: newId('r-').slice(0, 12), text: clip(text, 300), at, kind, state: 'pending' }; items.push(r); save(); return r; },
+    add({ text, at, kind = 'reminder', every }) { const r = { id: newId('r-').slice(0, 12), text: clip(text, 300), at, kind, state: 'pending', ...(every ? { every, first: at } : {}) }; items.push(r); save(); return r; },
     addInMinutes(minutes, label) { return this.add({ text: label || `Timer: ${minutes} min`, at: now() + minutes * 60_000, kind: 'timer' }); },
     // called by the scheduler job and on a short interval
     tick() {
       let changed = false;
       for (const r of items) if (r.state === 'pending' && r.at <= now()) {
         changed = true;
+        if (r.every) { // this time goes out as a reminder of its own, and the repeating one moves on
+          const once = { id: newId('r-').slice(0, 12), text: r.text, at: r.at, kind: r.kind, state: 'missed' };
+          const older = items.findIndex((x) => x.state === 'missed' && x.of === r.id); if (older >= 0) items.splice(older, 1); // a week away brings one back, not seven
+          items.push({ ...once, of: r.id }); if (clientCount() > 0) { items.at(-1).state = 'done'; fire(once); }
+          r.at = nextTime(r, now(), timezone);
+          continue;
+        }
         if (clientCount() > 0) { r.state = 'done'; fire(r); } else r.state = 'missed';
       }
       if (changed) save();
@@ -44,7 +65,7 @@ export function createReminders({ dataDir, bus, clientCount, timezone, now = Dat
     deliverMissed() { for (const r of items.filter((x) => x.state === 'missed')) { r.state = 'done'; fire(r); } save(); },
     missedFor: () => items.filter((r) => r.state === 'missed').map((r) => ({ id: r.id, text: r.text, when: new Date(r.at).toISOString() })),
     dismiss(id) { items = items.filter((r) => r.id !== id); save(); },
-    list: () => items.filter((r) => r.state === 'pending').map((r) => ({ id: r.id, kind: r.kind, text: r.text, at: new Date(r.at).toISOString() })),
+    list: () => items.filter((r) => r.state === 'pending').map((r) => ({ id: r.id, kind: r.kind, text: r.text, at: new Date(r.at).toISOString(), ...(r.every ? { every: r.every } : {}) })),
     timezone,
   };
 }
@@ -53,12 +74,18 @@ export function createReminders({ dataDir, bus, clientCount, timezone, now = Dat
 export function registerTimeTools(router, { reminders, scheduler, timezone, now = Date.now }) {
   const reg = (name, handler) => router.register({ name, handler });
   reg('set_timer', ({ minutes, label }) => { const r = reminders.addInMinutes(minutes, label); return { id: r.id, firesAt: new Date(r.at).toISOString() }; });
-  reg('set_reminder', ({ when, text }) => {
+  reg('set_reminder', ({ when, text, every }) => {
     const at = localToMs(when, timezone);
     if (at === null) return { error: `"${when}" is not a time. Use YYYY-MM-DD HH:MM in ${timezone}.` };
     if (at <= now()) return { error: 'that time has already passed' };
-    const r = reminders.add({ text, at });
-    return { id: r.id, firesAt: new Date(r.at).toISOString() };
+    const r = reminders.add({ text, at, every });
+    return { id: r.id, firesAt: new Date(r.at).toISOString(), ...(every ? { every } : {}) };
+  });
+  reg('cancel_reminder', ({ id, text }) => {
+    const all = reminders.list(), want = (text ?? '').trim().toLowerCase(), hit = id ? all.filter((r) => r.id === id) : want ? all.filter((r) => r.text.toLowerCase().includes(want)) : all.length === 1 ? all : [];
+    if (hit.length === 1) { reminders.dismiss(hit[0].id); return { cancelled: hit[0] }; }
+    const show = (l) => l.map((r) => `${r.id} (${r.text}, ${r.at})`).join('; ');
+    return { error: !all.length ? 'there is no timer or reminder to cancel' : hit.length ? `several fit, give the id: ${show(hit)}` : `none fits. There is: ${show(all)}` };
   });
   reg('list_schedules', () => ({ reminders: reminders.list(), jobs: scheduler?.list() ?? [] }));
 }

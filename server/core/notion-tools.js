@@ -3,6 +3,7 @@
 // its insert and update capabilities Notion refuses the changes. Each change goes through the router's approval.
 import { AuthError, loadToken } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
+import { onePart } from '../../shared/doc-text.js';
 import { accountPicker, pickOne } from './account-pick.js';
 
 const API = 'https://api.notion.com/v1';
@@ -67,17 +68,17 @@ export function registerNotionTools(router, { accounts, create = createNotion })
     return (r.results ?? []).map((o) => ({ account: who, id: o.id, type: o.object === 'data_source' ? 'database' : 'page', title: titleOf(o), edited: o.last_edited_time }));
   }));
 
-  reg('notion_read', ({ account, id }) => firstOf(account, async (n, who) => {
+  reg('notion_read', ({ account, id, part = 1, after }) => firstOf(account, async (n, who) => {
     try {
       const page = await n.api(`/pages/${id}`);
       const md = await n.api(`/pages/${id}/markdown?markdown_version=v2`);
       const props = Object.fromEntries(Object.entries(page.properties ?? {}).filter(([, p]) => p.type !== 'title').map(([k, p]) => [k, valueOf(p)]).filter(([, v]) => v !== '').slice(0, 25));
-      return { account: who, id, title: titleOf(page), edited: page.last_edited_time, ...(Object.keys(props).length ? { properties: props } : {}), text: clip(md.markdown ?? '', TEXT) };
+      return { account: who, id, title: titleOf(page), edited: page.last_edited_time, ...(Object.keys(props).length ? { properties: props } : {}), ...onePart(md.markdown ?? '', part, TEXT) };
     } catch (e) {
       if (![400, 404].includes(e.status)) throw e; // not a page: it may be a database
       const db = await n.api(`/data_sources/${id}`);
-      const rows = await n.api(`/data_sources/${id}/query`, { page_size: 25 });
-      return { account: who, id, title: titleOf(db), type: 'database', more: !!rows.has_more,
+      const rows = await n.api(`/data_sources/${id}/query`, { page_size: 50, ...(after ? { start_cursor: after } : {}) });
+      return { account: who, id, title: titleOf(db), type: 'database', more: !!rows.has_more, ...(rows.has_more && rows.next_cursor ? { after: rows.next_cursor } : {}),
         rows: (rows.results ?? []).map((r) => ({ id: r.id, title: titleOf(r), ...Object.fromEntries(Object.entries(r.properties ?? {}).filter(([, p]) => p.type !== 'title').map(([k, p]) => [k, clip(String(valueOf(p)), 120)]).filter(([, v]) => v !== '').slice(0, 10)) })) };
     }
   }));

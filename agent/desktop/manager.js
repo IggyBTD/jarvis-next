@@ -1,0 +1,86 @@
+// Computer use on this computer: which program a chat may use, what each step needs, and the text the model gets. The system action `desktop`
+// (server/core/computer-tools.js calls it, never the model) ends here. A step that needs the person comes back as { needs } with a number; only
+// that number, once, within two minutes, lets the very same step run.
+import { createHelper } from '../sidecars/desktop-helper.js';
+import { judge, never } from './rules.js';
+
+const KEEP = 30 * 60_000, FRESH = 120_000; // a program stays allowed for half an hour after its last use in that chat
+const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\.exe$/, '').trim();
+const q = (s, n = 60) => `"${String(s).length > n ? `${String(s).slice(0, n)}...` : s}"`;
+const ROLE = { Edit: 'field', ListItem: 'row', DataItem: 'row', TreeItem: 'row', TabItem: 'tab', MenuItem: 'menu item', CheckBox: 'checkbox', RadioButton: 'option', ComboBox: 'dropdown', Hyperlink: 'link', Document: 'text area', SplitButton: 'button', HeaderItem: 'column' };
+
+// The window as the model reads it: one line for each thing, a number in front of what can be used
+export function outline(items, { find = '', max = 120 } = {}) {
+  const words = plain(find).split(/\s+/).filter(Boolean), hit = (i) => words.every((w) => plain(`${i.name} ${i.value ?? ''} ${ROLE[i.role] ?? i.role}`).includes(w)), some = words.length ? items.filter(hit) : items;
+  // without a name nothing can be said about it, so it only takes room; a field without one can still be written in
+  const useful = some.filter((i) => i.name || i.value || ['Edit', 'Document', 'ComboBox'].includes(i.role));
+  const lines = useful.slice(0, max).map((i) => `${i.ref ? `[${i.ref}] ` : ''}${i.ref ? `${ROLE[i.role] ?? i.role.toLowerCase()} ` : ''}${i.name || (i.ref ? '(no name)' : '')}${i.value ? ` = ${q(i.value, 200)}` : ''}${i.state?.length ? ` (${i.state.join(', ')})` : ''}`);
+  if (useful.length > max) lines.push(`(${useful.length - max} more: use find with a word, or scroll)`);
+  return lines.join('\n') || (words.length ? `nothing here has ${q(find)}` : 'this program shows no list of its buttons and texts: look again with picture');
+}
+
+export function createDesktop({ dataDir, runProgram, helper = createHelper({ dataDir, runProgram }), now = Date.now }) {
+  const chats = new Map(); // chat -> { allowed: Map(app -> until), window, app, title, items, seen }
+  const pending = new Map(); // id -> what waits for a yes
+  let n = 0, queue = Promise.resolve();
+  const chatOf = (id) => { if (!chats.has(id)) { chats.set(id, { allowed: new Map(), items: [] }); if (chats.size > 50) chats.delete(chats.keys().next().value); } return chats.get(id); };
+  const allowed = (c, app) => (c.allowed.get(plain(app)) ?? 0) > now();
+  const use = (c, app) => c.allowed.set(plain(app), now() + KEEP);
+  const wait = (kind, chat, body, about) => { for (const [k, p] of pending) if (p.until < now()) pending.delete(k); const id = `d${++n}-${Math.random().toString(36).slice(2, 10)}`; pending.set(id, { kind, chat, body, app: about.app, until: now() + FRESH }); return { needs: { id, kind, ...about } }; };
+
+  async function windowFor(c, name) {
+    const all = await helper.ask({ do: 'windows' }), usable = all.filter((w) => !never(w));
+    if (!name) { const back = usable.find((w) => w.window === c.window); if (back) return back; throw new Error('say which program: app'); }
+    const want = plain(name), fits = (l) => l.filter((w) => plain(w.app) === want).concat(l.filter((w) => plain(w.app) !== want && (plain(w.app).includes(want) || plain(w.title).includes(want))));
+    const [hit] = fits(usable); if (hit) return hit;
+    const [no] = fits(all); if (no) throw new Error(`JARVIS does not use ${no.app}. It is ${never(no)}.`);
+    throw new Error(`no open window fits ${q(name)}. Open: ${[...new Set(usable.map((w) => w.app))].join(', ') || 'none that JARVIS may use'}. open_app starts a program.`);
+  }
+  async function look(c, w, { turn, find, picture, say }) {
+    const r = await helper.ask({ do: 'look', window: w.window, turn, picture: picture === true, say: say ?? `${w.app}: looking` });
+    if (never(r)) throw new Error(`JARVIS does not use ${r.app}. It is ${never(r)}.`); // what came to the front is something else
+    Object.assign(c, { window: r.window, app: w.app, title: r.title, items: r.items, seen: turn }); use(c, w.app);
+    return { app: w.app, window: r.title, list: outline(r.items, { find }), ...(r.cut ? { note: 'The window holds more than was read: use find or scroll.' } : {}), ...(r.picture ? { picture: r.picture } : {}) };
+  }
+  const SAY = { click: 'clicking', double: 'double clicking', right: 'right clicking', type: 'typing', key: 'pressing', scroll: 'scrolling' };
+
+  async function step(chat, body, { approved = false } = {}) {
+    const c = chatOf(chat), { kind, ref, text = '', point, turn, words = true, add } = body;
+    if (!c.window) throw new Error('look at a program first: computer_look');
+    const w = (await helper.ask({ do: 'windows' })).find((x) => x.window === c.window); if (!w) throw new Error('that window is closed: look again');
+    const why = never(w); if (why) throw new Error(`JARVIS does not use ${w.app}. It is ${why}.`);
+    if (!allowed(c, c.app)) throw new Error('that program is no longer allowed in this chat: look at it again, the user is asked');
+    let item = ref ? c.items.find((i) => i.ref === ref) : null;
+    if (ref && !item) throw new Error(`there is no ${ref} in the last list: look again`);
+    if (!ref && !point && ['click', 'double', 'right'].includes(kind)) throw new Error('say what: ref from the list, or point in a picture');
+    if (point) item = await helper.ask({ do: 'at', window: c.window, turn, x: point[0], y: point[1] });
+    if (!item && ['type', 'key'].includes(kind)) item = c.items.find((i) => i.state?.includes('focused')) ?? null;
+    const need = judge({ app: c.app, kind, text, item, words });
+    if (need?.no) throw new Error(need.no);
+    const what = `${SAY[kind]}${kind === 'key' ? ` ${text}` : kind === 'scroll' ? ` ${text || 'down'}` : item?.name ? ` ${q(item.name, 40)}` : ''}`;
+    if (need?.ask && !approved) return wait('step', chat, body, { app: c.app, window: c.title, what, why: need.ask, ...(kind === 'type' ? { text } : {}) });
+    use(c, c.app);
+    const before = JSON.stringify(c.items.map((i) => [i.role, i.name, i.value, i.state])), title = c.title;
+    await helper.ask({ do: 'act', window: c.window, turn, kind, text, add: add === true, say: `${c.app}: ${what}`, ...(ref ? { ref } : {}), ...(point ? { x: point[0], y: point[1] } : {}) });
+    const after = await look(c, { window: c.window, app: c.app }, { turn, say: `${c.app}: ${what}` }).catch((e) => { if (/closed/.test(e.message)) { c.window = null; return { app: c.app, window: 'closed', list: 'The window closed after this step.' }; } throw e; });
+    // said by code, so the model need not guess from the list whether it worked
+    const same = title === c.title && before === JSON.stringify(c.items.map((i) => [i.role, i.name, i.value, i.state]));
+    return { did: what, ...(same && kind !== 'scroll' ? { changed: 'Nothing in the list changed. It may have had no effect: check before doing it again.' } : {}), ...after };
+  }
+
+  async function run({ do: what, chat, id, ...body }) {
+    if (what === 'end') { if (helper.running()) await helper.ask({ do: 'end' }); return { ended: true }; }
+    if (what === 'windows') return { windows: (await helper.ask({ do: 'windows' })).map((w) => ({ app: w.app, title: w.title, ...(w.front ? { front: true } : {}), ...(never(w) ? { off: never(w) } : {}) })) };
+    if (what === 'look') { const c = chatOf(chat), w = await windowFor(c, body.app); return allowed(c, w.app) ? look(c, w, body) : wait('app', chat, { ...body, app: w.app }, { app: w.app, window: w.title }); }
+    if (what === 'act') return step(chat, body);
+    if (what === 'confirm') {
+      const p = pending.get(id); pending.delete(id);
+      if (!p || p.until < now() || p.chat !== chat) throw new Error('that question is no longer open: look again');
+      if (p.kind === 'step') return step(chat, p.body, { approved: true });
+      const c = chatOf(chat); use(c, p.app); return look(c, await windowFor(c, p.app), p.body);
+    }
+    throw new Error('unknown desktop command');
+  }
+  // one at a time: there is one screen
+  return { run: (body) => (queue = queue.catch(() => {}).then(() => run(body))), stop: () => helper.stop() };
+}

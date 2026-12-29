@@ -23,10 +23,11 @@ const CLEAN = new Set([
 const QUIET = new Set([
   'list_action_categories', 'set_tasks', // the checklist: shown to the person in this chat and nowhere else
   'google_calendar_events', 'google_gmail_search', 'google_gmail_read', 'google_drive_search', 'google_drive_read',
-  'microsoft_calendar_events', 'microsoft_mail_search', 'microsoft_mail_read', 'microsoft_onedrive_search',
+  'microsoft_calendar_events', 'microsoft_mail_search', 'microsoft_mail_read', 'microsoft_onedrive_search', 'microsoft_onedrive_read', 'mail_attachment',
   'apple_calendar_events', 'apple_mail_search', 'apple_mail_read', 'github_repos', 'github_search', 'github_read_issue', 'github_read_file', 'notion_search', 'notion_read',
   'find_files', 'read_document', 'search_text', 'query_table', 'read_file', 'list_dir', 'search_files', 'file_info', 'find_duplicates', 'git_status', 'git_diff', 'spotlight_search',
-  'open_app', 'focus_app', 'open_workspace', 'set_audio_output',
+  'open_app', 'focus_app', 'close_app', 'open_workspace', 'close_workspace', 'set_audio_output', 'open_file', 'open_folder', 'reveal_in_file_manager',
+  'computer_look', 'computer_act', // these ask for themselves, for the program and for what a step does (computer-tools.js, agent/desktop/rules.js)
   'browser_read', 'browser_scroll', 'browser_history', 'browser_tabs', 'browser_wait', 'browser_hover', // looking around in the page that is open
 ]);
 
@@ -105,6 +106,7 @@ export function taintOf(name, result) {
   if (typeof name === 'string' && CLEAN.has(name)) return null;
   if (name === 'run_user_script' && r.computed === true) return null; // the router's word, from scripts.json: this script only computes with its arguments, so its answer is as clean as the chat they came from
   if (name === 'recall' && r.ok === true && plain(r.data) && r.data.clean === true) return null;
+  if (typeof name === 'string' && name.startsWith('computer_')) return `the screen of ${typeof r.data?.app === 'string' && /^[\w .+-]{1,60}$/.test(r.data.app) ? r.data.app : '*'}`; // * : which windows are open, or an error
   return `${safeName(name)} ${r.ok === false ? 'error' : 'result'}`;
 }
 
@@ -133,6 +135,7 @@ export function askWhenTainted(name, args, { allowDomains = [], webOnly = false,
       const rest = lines(Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'url')));
       return { reason: REASON.address, show: `Address: ${visible(args.url ?? '(none)')}\nHost: ${host ?? 'cannot be read'}${rest ? `\n${rest}` : ''}` };
     }
+    if (name === 'mail_attachment' && args.save === true) return { reason: `${SEEN}. This keeps a file from a mail on the computer.`, show: lines(args) };
     if (typeof name === 'string' && Object.hasOwn(ALWAYS, name)) return { reason: ALWAYS[name], show: lines(args) };
     if ((typeof name === 'string' && QUIET.has(name)) || !carries(args)) return null;
     return { reason: REASON.other, show: lines(args) };
@@ -159,9 +162,17 @@ export const isWebOnly = (state) => valid(state) && state.tainted && state.web =
 // of his may go back to it (a search) without a question. Anything else that comes in ends that for good, a tab lent on another site too.
 const lentSiteOf = (reason) => (typeof reason === 'string' ? /^a tab the person lent \((https?:\/\/[^\s()]+)\)$/.exec(reason)?.[1] ?? null : null);
 export const lentOnly = (state) => (valid(state) && state.tainted && typeof state.lent === 'string' ? state.lent : null);
+// screen: the one program whose window is all this chat has read (computer_look). His own words may go back into that program without a question.
+const screenAppOf = (reason) => (typeof reason === 'string' ? /^the screen of ([\w .+-]{1,60}|\*)$/.exec(reason)?.[1] ?? null : null);
+export const screenOnly = (state) => (valid(state) && state.tainted && typeof state.screen === 'string' ? state.screen : null);
 export function markTainted(state, reason, at) {
-  const web = fromWeb(reason), site = lentSiteOf(reason);
-  if (!valid(state) || !state.tainted) return { tainted: true, reason: typeof reason === 'string' && reason ? reason.slice(0, 120) : 'unknown', at: typeof at === 'string' ? at : null, ...(web ? { web } : {}), ...(site ? { lent: site } : {}) };
+  const web = fromWeb(reason), site = lentSiteOf(reason), screen = screenAppOf(reason);
+  if (!valid(state) || !state.tainted) return { tainted: true, reason: typeof reason === 'string' && reason ? reason.slice(0, 120) : 'unknown', at: typeof at === 'string' ? at : null, ...(web ? { web } : {}), ...(site ? { lent: site } : {}), ...(screen ? { screen } : {}) };
+  if (state.screen !== undefined) { // the list of windows and then one program is still that program; a second one, or anything else, ends it for good
+    if (screen && (screen === '*' || screen === state.screen)) return state;
+    const { screen: was, ...rest } = state;
+    return screen && was === '*' ? { ...rest, screen } : rest;
+  }
   if (web || (site && state.lent === site)) return state;
   if (site && state.web === true) return { ...state, web: false, lent: site };
   if (state.web !== true && !state.lent) return state;

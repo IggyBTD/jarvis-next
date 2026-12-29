@@ -3,7 +3,8 @@
 // run is a human step on the Mac (HUMAN_TODO.md sections 5 and 7). UI scripting needs Accessibility/Automation permission.
 import path from 'node:path';
 import fs from 'node:fs';
-import { action, safePath, writablePath, dirPath, resolveApp, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
+import os from 'node:os';
+import { action, safePath, writablePath, dirPath, resolveApp, knownApp, appName as appLabel, openable, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
 import { gitRun, projectRoot } from './git.js';
 
 const osa = (script, ...argv) => ({ file: 'osascript', args: ['-e', script, ...argv.map(String)] });
@@ -13,17 +14,24 @@ const appName = (app, ctx) => resolveApp(app, ctx).target;
 const KEY = (code) => osa(`tell application "System Events" to key code ${code}`);
 // media keys through System Events are unreliable across macOS versions, so use the Music/Spotify-independent NX key events via a tiny script
 const MEDIA = (n) => osa(`tell application "System Events" to key code ${n} using {function down}`);
+// An app that is not in apps.json, by its name in the Applications folders: the one called so, or the only one with those words
+function installedApp(name) {
+  const all = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(os.homedir(), 'Applications')].flatMap((d) => { try { return fs.readdirSync(d); } catch { return []; } }).filter((f) => f.endsWith('.app')).map((f) => f.slice(0, -4));
+  const n = name.toLowerCase(), same = all.filter((a) => a.toLowerCase() === n), hit = same.length ? same : all.filter((a) => a.toLowerCase().includes(n));
+  if (new Set(hit).size !== 1) throw new Error(hit.length ? `several apps fit: ${[...new Set(hit)].slice(0, 12).join(', ')}` : `no app called ${name} is installed`);
+  return hit[0];
+}
 const SHORTCUT_NAME = /^[\w .,'()&-]{1,80}$/;
 
 export const darwin = {
-  open_app: action({ plan: ({ app }, ctx) => { const r = resolveApp(app, ctx); return { file: 'open', args: ['-a', r.target, ...(r.args.length ? ['--args', ...r.args] : [])] }; }, parse: (_r, { app }) => ({ started: app }) }),
+  open_app: action({ plan: ({ app }, ctx) => { if (!knownApp(app, ctx)) return { file: 'open', args: ['-a', installedApp(appLabel(app))] }; const r = resolveApp(app, ctx); return { file: 'open', args: ['-a', r.target, ...(r.args.length ? ['--args', ...r.args] : [])] }; }, parse: (_r, { app }) => ({ started: app }) }),
   focus_app: action({ plan: ({ app }, ctx) => osa('on run argv\ntell application (item 1 of argv) to activate\nend run', appName(app, ctx)), parse: (_r, { app }) => ({ focused: app }) }),
   list_running_apps: simple(osa('tell application "System Events" to get name of every application process whose background only is false'), (r) => text(r).split(', ').filter(Boolean)),
   list_windows: simple(osa('tell application "System Events" to get {name, title of windows} of every application process whose background only is false'), text),
   close_app: action({ plan: ({ app }, ctx) => osa('on run argv\ntell application (item 1 of argv) to quit\nend run', appName(app, ctx)), parse: (_r, { app }) => ({ asked: app }) }),
   force_quit_app: action({ plan: ({ app }, ctx) => ({ file: 'pkill', args: ['-x', appName(app, ctx)] }), parse: (_r, { app }) => ({ stopped: app }) }),
   open_url: action({ plan: ({ url }) => { const u = new URL(url); if (!['http:', 'https:'].includes(u.protocol)) throw new Error('only http and https addresses'); return { file: 'open', args: [u.href] }; }, parse: (_r, { url }) => ({ opened: url }) }),
-  open_file: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: [safePath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }) }),
+  open_file: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: [openable(safePath(p, ctx))] }), parse: (_r, { path: p }) => ({ opened: p }) }),
   open_folder: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: [dirPath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }) }),
   project_reveal: action({ plan: (_a, ctx) => ({ file: 'open', args: [projectRoot(ctx)] }), parse: () => ({ opened: true }) }), // see win32.js
   reveal_in_file_manager: action({ plan: ({ path: p }, ctx) => ({ file: 'open', args: ['-R', safePath(p, ctx)] }), parse: (_r, { path: p }) => ({ revealed: p }) }),
@@ -33,6 +41,7 @@ export const darwin = {
   set_volume: action({ plan: ({ level }) => osa(`set volume output volume ${Math.round(level)}`), parse: (_r, { level }) => ({ volumePercent: level }) }),
   mute: simple(osa('set volume output muted true'), () => ({ muted: true })),
   unmute: simple(osa('set volume output muted false'), () => ({ muted: false })),
+  set_audio_output: action({ plan: ({ device }) => ({ file: 'SwitchAudioSource', args: ['-s', device] }), parse: (r) => ({ output: text(r) }) }), // needs: brew install switchaudio-osx
   list_audio_devices: simple({ file: 'system_profiler', args: ['SPAudioDataType', '-json'], timeoutMs: 30_000 }, (r) => tryJson(r.at(-1).stdout, text(r))),
   media_play_pause: simple(KEY(16), () => ({ ok: true })), // best effort: F8 equivalent
   media_next: simple(MEDIA(17), () => ({ ok: true })),

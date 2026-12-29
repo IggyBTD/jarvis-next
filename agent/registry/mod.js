@@ -7,6 +7,8 @@ import { validate } from '../../shared/schema.js';
 import { runProgram as realRun, expandHome } from './common.js';
 import { portable } from './portable.js';
 import { documents } from './documents.js';
+import { createDesktop } from '../desktop/manager.js';
+import { filesMore } from './files-more.js';
 import { win32 } from './win32.js';
 import { darwin } from './darwin.js';
 
@@ -14,9 +16,9 @@ const PLATFORM_IMPL = { win32, darwin };
 const MAX_RESULT = 20_000;
 const describeSpec = (s) => ({ program: s.file, args: s.args ?? [], env: Object.keys(s.env ?? {}).filter((k) => !k.startsWith('JARVIS_A_')).length ? '[custom]' : undefined, cwd: s.cwd, stdin: s.stdin !== undefined ? '[text]' : undefined });
 
-export function createRegistry({ cfg, machineId, os = process.platform, runProgram = realRun, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), scriptsDir = path.join(cfg.root, 'scripts', 'user'), env = process.env }) {
+export function createRegistry({ cfg, machineId, os = process.platform, runProgram = realRun, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), scriptsDir = path.join(cfg.root, 'scripts', 'user'), env = process.env, desktopHelper = null }) {
   const machine = cfg.machines.machines[machineId];
-  const impl = { ...portable, ...documents, ...PLATFORM_IMPL[os] };
+  const impl = { ...portable, ...documents, ...filesMore, ...PLATFORM_IMPL[os] };
   const contract = new Map(cfg.actions.actions.map((a) => [a.name, a]));
   const workspaceDir = path.resolve(expandHome(machine.workspaceDir));
   const background = new Map();
@@ -25,7 +27,9 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
     os, machineId, dataDir: cfg.dataDir, apps: cfg.apps, workspaces: cfg.workspaces, files: cfg.files, scripts: cfg.scripts, scriptsDir, workspaceDir, jarvisDir: machineId === 'pc' ? cfg.root : null,
     runProgram, fetch: fetchImpl, sleep, env, background, facts: null,
     call: (name, args) => execute(name, { args }),
+    desktop: () => (desktop ??= createDesktop({ dataDir: cfg.dataDir, runProgram, ...(desktopHelper ? { helper: desktopHelper } : {}) })), // using programs: started when first asked for
   };
+  let desktop = null;
 
   const available = (name) => {
     const c = contract.get(name);
@@ -77,7 +81,7 @@ export function createRegistry({ cfg, machineId, os = process.platform, runProgr
     list: () => [...contract.values()].filter((c) => available(c.name)).map((c) => ({ name: c.name, category: c.category, tier: c.tier, enabled: c.enabled })),
     // contract entries for this OS with no implementation: reported by tests and by doctor, hidden from the model
     missing: () => [...contract.values()].filter((c) => c.platforms.includes(os) && !c.internal && !Object.hasOwn(impl, c.name)).map((c) => c.name),
-    stopBackground() { for (const { child } of background.values()) { try { child.kill(); } catch { /* gone */ } } background.clear(); },
+    stopBackground() { desktop?.stop(); for (const { child } of background.values()) { try { child.kill(); } catch { /* gone */ } } background.clear(); },
     ensureWorkspace() { fs.mkdirSync(workspaceDir, { recursive: true }); return workspaceDir; },
   };
 }

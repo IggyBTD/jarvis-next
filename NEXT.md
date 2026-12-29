@@ -13,6 +13,7 @@ Still to do:
 - Decided on 2026-12-29 (S-45): a script that only computes runs without asking and leaves the chat clean. Other scripts still ask.
 - Built on 2026-12-29 (S-46 to S-50): eighteen more scripts (`linear`, `matrix`, `uncertainty`, `complex`, `sequence`, `triangle`, `motion`, `logic`, `market`, `money`, `option_strategy`, `returns`, `grade_needed`, `free_time`, `random`, `list_tool`, `text_tool`, `subnet`), `solve` gives a derivative as a formula and sums a series, and four tools that look at files: `find_files`, `read_document`, `search_text`, `query_table`.
 - Look through the real chats (they are only on the PC) for what else comes back often.
+- Built on 2026-12-29 (CU-01 to CU-07, GAP-01 to GAP-06): using programs on the PC's screen, files of a mail and of OneDrive, PDF and Office in Drive, `edit_file`, `make_document`, `transfer_file`, `cancel_reminder` and repeating reminders, the past in the calendar, long Notion pages. Next there: the same for the Mac, once the PC part is proven.
 - Still not covered: a picture of text (a scan) cannot be read as text, the old .doc, .xls and .ppt neither, and a table attached to a chat (not on the disk) cannot be asked with `query_table`.
 
 ## 2. Find out why Ternary (Bonsai 2.5 27B) takes so much space

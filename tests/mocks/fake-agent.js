@@ -29,7 +29,7 @@ export async function startFakeAgent({ token, machine = 'pc', info = {}, port = 
       if (act) {
         calls.push({ name: act[1], args: body.args, dryRun: !!body.dryRun });
         const fn = results.get(act[1]);
-        return json(200, fn ? fn(body.args, body.dryRun) : { ok: true, data: body.dryRun ? { dryRun: true, would: act[1] } : { done: act[1], machine }, durationMs: 1 });
+        return Promise.resolve(fn ? fn(body.args, body.dryRun) : { ok: true, data: body.dryRun ? { dryRun: true, would: act[1] } : { done: act[1], machine }, durationMs: 1 }).then((o) => json(200, o), (e) => json(200, { ok: false, error: e.message }));
       }
       if (url.pathname === '/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
