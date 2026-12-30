@@ -1,10 +1,11 @@
 // Normal, binomial and Poisson probabilities, and the inverse normal. from and to are both included. Pure: no imports, files or network.
 const arg = (k) => process.env[`JARVIS_ARG_${k.toUpperCase()}`]?.trim() || undefined;
 const round = (x) => { const r = Number(x.toPrecision(10)); return r === 0 ? 0 : r; };
-function num(name, { need = false, min = -Infinity, max = Infinity, whole = false } = {}) {
-  const t = arg(name);
+function num(name, { need = false, min = -Infinity, max = Infinity, whole = false, percent = false } = {}) {
+  let t = arg(name), part = 1;
+  if (percent && t?.endsWith('%')) { t = t.slice(0, -1).trim(); part = 100; }
   if (t === undefined) { if (need) throw new Error(`${name} is needed`); return undefined; }
-  const v = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(t) ? Number(t) : NaN;
+  const v = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(t) ? Number(t) / part : NaN;
   if (!Number.isFinite(v)) throw new Error(`${name} must be a number, got "${t.slice(0, 40)}"`);
   if (v < min || v > max || (whole && !Number.isInteger(v))) throw new Error(`${name} must be ${whole ? 'a whole number' : 'a number'} ${max === Infinity ? `from ${min} up` : `from ${min} to ${max}`}`);
   return v;
@@ -30,7 +31,7 @@ function main() {
   const dist = arg('dist'), from = num('from'), to = num('to'), x = num('x');
   if (from !== undefined && to !== undefined && from > to) throw new Error('from must not be larger than to');
   if (dist === 'normal') {
-    const mean = num('mean') ?? 0, sd = num('sd', { min: 0 }) ?? 1, area = num('area', { min: 0, max: 1 });
+    const mean = num('mean') ?? 0, sd = num('sd', { min: 0 }) ?? 1, area = num('area', { min: 0, max: 1, percent: true });
     if (sd === 0) throw new Error('sd must be larger than 0');
     const base = { dist, mean, sd };
     if (area !== undefined) {
@@ -47,7 +48,7 @@ function main() {
   if (dist !== 'binomial' && dist !== 'poisson') throw new Error('dist must be normal, binomial or poisson');
   if (arg('area') !== undefined) throw new Error('area is only for the normal distribution');
   const binomial = dist === 'binomial';
-  const n = binomial ? num('n', { need: true, min: 0, max: 100000, whole: true }) : undefined, p = binomial ? num('p', { need: true, min: 0, max: 1 }) : undefined;
+  const n = binomial ? num('n', { need: true, min: 0, max: 100000, whole: true }) : undefined, p = binomial ? num('p', { need: true, min: 0, max: 1, percent: true }) : undefined;
   const mean = binomial ? n * p : num('mean', { need: true, min: 0, max: 100000 }), top = binomial ? n : Math.ceil(mean + 60 + 40 * Math.sqrt(mean));
   // every term from the likeliest one outwards, so nothing underflows; divided by their sum, which is 1 in theory
   const mode = Math.min(top, Math.floor(binomial ? (n + 1) * p : mean)), w = new Float64Array(top + 1);
