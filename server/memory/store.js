@@ -63,6 +63,17 @@ export function sameThing(oldText, newText, people = 0) {
   return people < 2 || a.filter((s) => b.includes(s)).join() === b.join(); // "Ana owes Luis" is not "Luis owes Ana"
 }
 
+// Does a text tell of this memory? texts: the memory and its earlier versions. Two of its subject words, or its one; a memory of common words only
+// has none, and then only its whole text counts: "none of nothing" would be every entry and every message.
+export function tellsOf(texts, cues = []) {
+  const about = stems([...texts, ...cues].join(' ')), whole = texts.map(bare).filter(Boolean);
+  return (text) => {
+    if (!about.length) return whole.some((w) => ` ${bare(text)} `.includes(` ${w} `));
+    const says = new Set(stems(text));
+    return about.filter((s) => says.has(s)).length >= Math.min(2, about.length);
+  };
+}
+
 export function createStore({ dataDir, now = () => new Date(), onChange = () => {} }) {
   const dir = path.join(dataDir, 'memory');
   const old = path.join(dataDir, 'memory.json'); // the notes from before
@@ -182,9 +193,8 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
       const i = find(id);
       if (!i) return noItem;
       const texts = [i.text, ...i.was.map((w) => w.text)], same = new Set(texts.map(bare));
-      const about = stems([...texts, ...i.cues].join(' ')), marked = [...i.sources, ...sourcesOf(asked)], from = new Set(marked.map((s) => s.convId));
-      const tells = (e) => { const says = new Set(stems([e.title, e.text, ...e.cues, ...e.open].join(' '))); return about.filter((s) => says.has(s)).length >= Math.min(2, about.length); };
-      const entries = episodes.filter((e) => from.has(e.convId) && tells(e));
+      const tells = tellsOf(texts, i.cues), marked = [...i.sources, ...sourcesOf(asked)], from = new Set(marked.map((s) => s.convId));
+      const entries = episodes.filter((e) => from.has(e.convId) && tells([e.title, e.text, ...e.cues, ...e.open].join(' ')));
       keepState({ story: storyWithout(id), forgotten: forget([...texts, ...entries.map((e) => e.text)], marked) });
       keepItems(items.filter((x) => x !== i));
       if (entries.length) keepEpisodes(episodes.filter((e) => !entries.includes(e)));

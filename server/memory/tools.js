@@ -2,7 +2,8 @@
 // instructions, and the router wraps it as such. remember asks first in a chat that has read outside content (core/taint.js), and every
 // note it keeps is announced to every client with its whole text and an undo (memory.added), so a planted one is seen at once.
 import { stateOf, isTainted } from '../core/taint.js';
-import { stems, ownWords } from './text.js';
+import { ownWords } from './text.js';
+import { tellsOf } from './store.js';
 import { proven, keepPhrase } from './phrases.js';
 
 const LIST_MAX = 30;
@@ -23,14 +24,13 @@ function pick(store, idOrText) {
 // The messages of this chat that tell of the thing to be forgotten: the one that asks for it, and every earlier one that names it, or whose
 // reply does. They are passed over from then on, or the diary of this very chat would write down what he wanted gone.
 function askedIn(conv, item) {
-  const about = stems([item.text, ...item.was.map((w) => w.text)].join(' '));
-  const tells = (m) => { const says = new Set(stems(m.content)); return about.filter((s) => says.has(s)).length >= Math.min(2, about.length); };
+  const tells = tellsOf([item.text, ...item.was.map((w) => w.text)]);
   const last = conv.messages.findLast((m) => m.role === 'user');
   const found = new Set();
   let asked = null;
   for (const m of conv.messages) {
     if (m.role === 'user') asked = m;
-    if (asked && (m === last || (['user', 'assistant'].includes(m.role) && typeof m.content === 'string' && tells(m)))) found.add(asked.ts);
+    if (asked && (m === last || (['user', 'assistant'].includes(m.role) && typeof m.content === 'string' && tells(m.content)))) found.add(asked.ts);
   }
   return [...found].map((ts) => ({ convId: conv.id, ts }));
 }

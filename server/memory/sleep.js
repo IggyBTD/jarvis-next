@@ -30,7 +30,7 @@ export function near(it, others, max = 5) {
 
 // What must not get lost when two notes become one: names, numbers, the day, and every word that says something ("loves volcanoes").
 const details = (it) => new Set([...(it.text.match(/\d+|(?<=\s)\p{Lu}[\p{L}'-]+/gu) ?? []).map(flat), ...(it.at ? [it.at] : [])]);
-const covers = (a, b) => { const [d, w] = [details(a), new Set(stems(`${a.text} ${a.cues.join(' ')}`))]; return [...details(b)].every((x) => d.has(x)) && stems(b.text).every((x) => w.has(x)); };
+const covers = (a, b) => { const [d, w] = [details(a), new Set(stems(`${a.text} ${a.cues.join(' ')}`))]; const said = stems(b.text); return said.length > 0 /* of common words only, nothing shows that a says it too */ && [...details(b)].every((x) => d.has(x)) && said.every((x) => w.has(x)); };
 
 // A note that tells of somebody else, or is only a guess, stands by itself in the story: joined with his own notes, "is in the last year of school"
 // would become the brother's.
