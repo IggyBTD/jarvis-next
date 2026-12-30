@@ -119,7 +119,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 
   const backend = createCodeBackend({ dataDir: cfg.dataDir, bus });
-  const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
+  const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, busy: (convId) => orchestrator.isBusy(convId), onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
   registerAgentTaskTool(router, tasks);
   registerBrowserTools(router, { notify: (m) => bus.publish(m.type, m) });
   const pointAt = createScreenPoint({ router, machines, windows: { hasLocal: () => !!wsApi?.hasLocal(), toLocal: (m) => !!wsApi?.toLocal(m) }, log });
