@@ -1,5 +1,5 @@
 // Static check of the one rule that matters: every tool call goes tool-router -> policy -> gate -> audit -> agent.
-//   1. Only server/core/tool-router.js may import agent-client.js (nothing else reaches an agent).
+//   1. Only server/core/tool-router.js may import agent-client.js, and only the files listed below use an agent's port.
 //   2. Only server/core/llm-client.js may use the model backend address (nothing else calls the model).
 //   3. No string-built commands anywhere: no exec/execSync/eval/Function, no shell option of any kind.
 //   4. child_process is imported only by the agent's run helper, the sidecar managers and the two launchers; the server never imports it.
@@ -22,6 +22,11 @@ const CAPABILITIES_OK = new Set(['server/core/tool-router.js']);
 const CAPABILITIES = /\.\s*capabilities\b(?!\s*\??\.\s*vision\b)|\[\s*['"`]capabilities['"`]\s*\]|\{[^{}]*\bcapabilities\b[^{}]*\}\s*=(?!=)/;
 const SERVER_KEY_OK = new Set(['shared/server-proof.js', 'server/index.js', 'scripts/gen-tokens.js']);
 const MODEL_ADDRESS_OK = new Set(['server/core/llm-client.js', 'server/core/config-schemas.js']);
+
+// the ways a file can load child_process: import, import(), require() and process.getBuiltinModule()
+const LOADS_CHILD_PROCESS = /from\s+['"](node:)?child_process['"]|(?:require|import|getBuiltinModule)\(\s*['"`](node:)?child_process/;
+// the files that may know where an agent listens: the one that reaches it, the agent itself, the config and the start and setup scripts
+const AGENT_PORT_OK = new Set(['server/core/agent-client.js', 'server/core/config.js', 'server/core/config-schemas.js', 'agent/index.js', 'scripts/doctor.js', 'scripts/install.js', 'scripts/launch-app.js', 'scripts/start-services.js', 'scripts/pc-starter.js']);
 
 function* walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -48,8 +53,9 @@ export function scan(root) {
       if (/\bbaseUrl\b/.test(text) && !MODEL_ADDRESS_OK.has(r)) add('uses the model backend address; only llm-client may call the model');
       if (/(?<![.\w$])(exec|execSync|eval)\s*\(|\bFunction\s*\(|\bshell\s*:\s*(true|['"`])|[{,]\s*shell\s*[,}]/.test(text)) add('string-built command, eval or a shell option (use runProgram with an argument array)');
       // a file that has child_process may not call its exec or execSync either, as a method (R1-6: the rule above lets x.exec( pass)
-      if (/from\s+['"](node:)?child_process['"]|require\(\s*['"](node:)?child_process/.test(text) && /\.\s*(exec|execSync)\s*\(/.test(text)) add('calls exec or execSync of child_process (use runProgram with an argument array)');
-      if (/from\s+['"](node:)?child_process['"]|require\(\s*['"](node:)?child_process/.test(text) && !CHILD_PROCESS_OK(r)) add('imports child_process outside the agent run helper, the sidecar managers and the launchers');
+      if (LOADS_CHILD_PROCESS.test(text) && /\.\s*(exec|execSync)\s*\(|\[\s*['"`](exec|execSync)['"`]\s*\]/.test(text)) add('calls exec or execSync of child_process (use runProgram with an argument array)');
+      if (LOADS_CHILD_PROCESS.test(text) && !CHILD_PROCESS_OK(r)) add('imports child_process outside the agent run helper, the sidecar managers and the launchers');
+      if (/\bagentPort\b/.test(text) && !AGENT_PORT_OK.has(r)) add('uses an agent\'s port; only agent-client may reach an agent');
       if (CAPABILITIES.test(text) && !CAPABILITIES_OK.has(r)) add('uses the raw capabilities() of the router; go through router.invoke (policy, gate, audit) or add a narrow, audited call to tool-router.js');
       if (/\b(ensureServerKey|privateKeyPath)\b|server-key\.pem/.test(text) && !SERVER_KEY_OK.has(r)) add('opens the server\'s signing key; only the server and gen-tokens may');
     }
