@@ -11,7 +11,7 @@ function grow() {
   if (years !== undefined && !(years > 0 && years <= 200)) throw new Error('years must be between 0 and 200');
   const end = (r, y) => { const i = r / 100 / n, k = n * y; return amount * (1 + i) ** k + (i ? (add * ((1 + i) ** k - 1)) / i : add * k); }; // a deposit at the end of each period
   const base = { amount, ...(add ? { deposit_each_period: add } : {}), per_year: n };
-  if (target !== undefined && years === undefined) { if (rate === undefined) throw new Error('give rate_percent or years'); const y = bisect((x) => end(rate, x) - target, 0, 200); if (y === null) throw new Error('the target is not reached within 200 years'); return { ...base, rate_percent: rate, target, years_needed: round(y, 10) }; }
+  if (target !== undefined && years === undefined) { if (rate === undefined) throw new Error('give rate_percent or years'); if (amount >= target) return { ...base, rate_percent: rate, target, years_needed: 0, note: 'already reached' }; const y = bisect((x) => end(rate, x) - target, 0, 200); if (y === null) throw new Error('the target is not reached within 200 years'); return { ...base, rate_percent: rate, target, years_needed: round(y, 10) }; }
   if (target !== undefined && rate === undefined) { const r = bisect((x) => end(x, years) - target, -99, 1000); if (r === null) throw new Error('no rate reaches the target'); return { ...base, years, target, rate_needed_percent: round(r, 10) }; }
   if (rate === undefined || years === undefined) throw new Error('grow needs amount, rate_percent and years (or a target and one of the two)');
   const v = end(rate, years), paid = amount + add * n * years, inflation = number('inflation_percent');
@@ -23,6 +23,7 @@ function grow() {
 function loan() {
   const amount = number('amount'), rate = number('rate_percent'), years = number('years'), n = number('per_year', 12), pay = number('payment');
   if (!(amount > 0) || rate === undefined || rate < 0) throw new Error('loan needs amount, rate_percent and years (or payment)');
+  if (!(n >= 1 && n <= 366)) throw new Error('per_year is how many payments a year, 1 to 366');
   const i = rate / 100 / n;
   if (pay !== undefined) { if (pay <= amount * i) throw new Error('that payment does not even cover the interest'); const k = i ? -Math.log(1 - (amount * i) / pay) / Math.log(1 + i) : amount / pay; return { payment: pay, payments_needed: Math.ceil(k - 1e-9), years: round(k / n, 10), interest: cents(pay * k - amount) }; }
   if (!(years > 0 && years <= 100)) throw new Error('years must be between 0 and 100');
