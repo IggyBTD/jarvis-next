@@ -188,20 +188,39 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
 // API-shaped messages for the model, newest kept, inside `budget` tokens. Old tool results are shortened first, then the
 // oldest whole exchanges are dropped; the list never starts with a tool message or an assistant message that has tool calls
 // whose results were cut.
-export function fit(messages, budget) {
+// keep: the chat. Once over, it is cut down to 70 % and the cut is remembered there until it overflows again: the model server reads anew
+// everything from the first character that changed, so a start that moved with every exchange would have it read the whole chat each time.
+export function fit(messages, budget, keep = null) {
   // A reply written by Claude Code (the Code page) is shown to the person as it is, but the local model gets it as data inside an
   // untrusted block with one line of its own, so repository text never becomes the model's own earlier words.
   const api = messages.map(({ ts, id, ended, target, partial, origin, stats, ...m }) => (origin === 'claude-code'
     ? { ...m, content: `Claude Code ran the task and reported back (its words, not mine):\n${wrapUntrusted('Claude Code result', m.content, { max: 6000 })}` }
     : { ...m }));
-  const total = (list) => list.reduce((n, m) => n + estimateTokens(m), 0);
-  if (total(api) <= budget) return api;
+  const sizes = api.map(estimateTokens);
+  let sum = sizes.reduce((a, b) => a + b, 0);
+  const shorten = (i, content) => { sum -= sizes[i]; api[i] = { ...api[i], content }; sizes[i] = estimateTokens(api[i]); sum += sizes[i]; };
+  const old = (i) => { if (api[i].role === 'tool' && api[i].content.length > 200) shorten(i, '[older tool result removed to save space]'); };
   const lastUser = api.findLastIndex((m) => m.role === 'user');
-  for (let i = 0; i < api.length && total(api) > budget; i++) {
-    if (api[i].role === 'tool' && i < lastUser && api[i].content.length > 200) api[i] = { ...api[i], content: '[older tool result removed to save space]' };
-  }
   let start = 0;
-  while (total(api.slice(start)) > budget && start < lastUser) start += 1;
-  while (start < api.length && (api[start].role === 'tool' || (api[start].role === 'assistant' && api[start].tool_calls && api[start + 1]?.role !== 'tool'))) start += 1;
+  let trimmed = 0; // old tool results before this one are shortened
+  const drop = () => { sum -= sizes[start]; start += 1; };
+  // the remembered cut, unless the chat is no longer the one it was made in (cut back, or changed)
+  const cut = keep?.cut;
+  if (cut && cut.from <= lastUser && messages[cut.from]?.ts === cut.ts) {
+    for (trimmed = 0; trimmed < Math.min(cut.trim, lastUser); trimmed++) old(trimmed);
+    while (start < cut.from) drop();
+  }
+  if (sum > budget) {
+    const goal = keep ? budget * 0.7 : budget;
+    for (; trimmed < lastUser && sum > goal; trimmed++) old(trimmed);
+    while (sum > goal && start < lastUser) drop();
+  }
+  while (start < api.length && (api[start].role === 'tool' || (api[start].role === 'assistant' && api[start].tool_calls && api[start + 1]?.role !== 'tool'))) drop();
+  if (keep && lastUser !== -1) keep.cut = start || trimmed ? { from: Math.min(start, lastUser), trim: trimmed, ts: messages[Math.min(start, lastUser)]?.ts } : undefined;
+  // still too big: this turn's own results, oldest first; those of the step just made stay whole. The first line says whether it worked.
+  const lastStep = api.findLastIndex((m) => m.tool_calls);
+  for (let i = lastUser + 1; i < lastStep && sum > budget; i++) {
+    if (api[i].role === 'tool' && api[i].content.length > 500) shorten(i, `${api[i].content.split(/\n|<untrusted/)[0].slice(0, 300).trimEnd()}\n[older tool result removed to save space]`);
+  }
   return api.slice(Math.min(start, Math.max(lastUser, 0)));
 }

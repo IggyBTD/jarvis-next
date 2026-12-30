@@ -239,10 +239,14 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
+  // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
+  const outputFor = (use, plan) => (plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens);
+  // the most a request of this kind asks to have written, for the history budget (orchestrator.js)
+  const maxTokensFor = ({ use = 'chat', effort = DEFAULT_EFFORT } = {}) => outputFor(use, thinkPlan(use, effort));
+
   async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false, format = null, fresh = false }) { // format: the JSON schema the answer must follow; quiet: not the last reply's numbers (the app shows those)
     const plan = thinkPlan(use, effort, forceLevel, think);
-    // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
-    maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
+    maxTokens ??= outputFor(use, plan);
     if (notes) { const i = messages.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string'); if (i !== -1) messages = messages.map((m, k) => (k === i ? { ...m, content: `${m.content}\n\n${notes}` } : m)); } // thinking counts against max_tokens, so a model that may think gets room for the answer too
     const body = applyThinking({
       model: config.requestModel ?? config.modelId, messages: cleanMessages(messages), stream: true, stream_options: { include_usage: true },
@@ -489,5 +493,5 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     try { return (await rawModels()).find((m) => sameModel(m.key, key))?.hasVision ?? null; } catch { return null; }
   }
 
-  return { chat, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
+  return { chat, maxTokensFor, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
 }
