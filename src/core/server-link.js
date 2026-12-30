@@ -200,7 +200,7 @@ let listTimer = 0;
 function handle(m) {
   switch (m.type) {
     case 'state':
-      Object.assign(state, { target: m.target, machines: m.machines, health: m.health, pending: m.pendingApprovals ?? [], telemetry: m.telemetry ?? {}, digest: m.digest, agentTasks: m.agentTasks ?? [], reminders: m.reminders ?? [], voice: m.voice ?? { enabled: false }, permissionMode: m.permissionMode ?? state.permissionMode, codeBackend: m.codeBackend ?? state.codeBackend });
+      Object.assign(state, { target: m.target, machines: m.machines, health: m.health, pending: m.pendingApprovals ?? [], telemetry: m.telemetry ?? {}, digest: m.digest, agentTasks: m.agentTasks ?? [], reminders: m.reminders ?? [], voice: m.voice ?? { enabled: false }, permissionMode: m.permissionMode ?? state.permissionMode, codeBackend: m.codeBackend ?? state.codeBackend, skills: m.skills ?? null });
       // one asked for before another chat was opened arrives late: what it says of that chat is not for the one on screen
       const left = (m.conversation?.id ?? convId) !== convId;
       if (!left) state.conversation = { ...m.conversation, id: convId };

@@ -19,7 +19,7 @@ import { estimateTokens, shouldCompact, trimToolResults, findCut, summaryRequest
 import { planOnly } from './mode-ui.js';
 import { workContext, setPlanMode, isPlanMode, getTasks, setTasks, formatTasks, taskSummary } from './work-state.js';
 import { projectInstructionsContext } from './project-instructions.js';
-import { loadSkills, skillsContext, findSkill, skillPrompt, getSkills } from './skills.js';
+import { loadSkills, skillsContext, findSkill, skillPrompt, getSkills, setServerSkills } from './skills.js';
 import { nameDue, cleanName, isSmallTalk } from '../../shared/chat-name.js';
 import { newSessionId, sessionTitle, saveSession, slimHistory, listSessions, loadSession, deleteSession, patchSession, copySession, toMarkdown, exportSession, textOf as messageText } from './sessions.js';
 import { projectContext } from './projects.js';
@@ -246,6 +246,7 @@ function setStatus(line, text) {
 
 const parseArgs = (a) => { try { return typeof a === 'string' ? JSON.parse(a || '{}') : a ?? {}; } catch { return {}; } };
 onLink(agentEvent);
+onLink((e) => { if (e.type === 'state') setServerSkills(link.skills); });
 
 // --- assistant blocks ----------------------------------------------------
 function artifactCard(p, done) {
@@ -683,7 +684,7 @@ async function send(given, { quiet = false } = {}) {
   // /<skill> task sends the skill's instructions as the message; every other slash command runs locally.
   const named = text.match(/^\/([\w-]+)\s*([\s\S]*)$/);
   const skill = named && !hasCommand(named[1]) ? findSkill(named[1]) : null;
-  const skillText = skill ? skillPrompt(skill, named[2].trim()) : null;
+  const skillText = skill && !serverMode() ? skillPrompt(skill, named[2].trim()) : null; // the server fills it in itself
   const command = text.startsWith('/') && !skill;
 
   if (!command && serverMode() && !isOnline()) { // nothing goes out, nothing runs here instead, and the text stays where it is

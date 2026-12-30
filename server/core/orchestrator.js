@@ -8,6 +8,7 @@ import { thinkNeed, messageKind, languageOf } from '../../shared/think-need.js';
 import { summarizeResult } from '../../shared/steps.js';
 import { isTainted, markTainted, stateOf, taintOf, isWebOnly, lentOnly, screenOnly } from './taint.js';
 import { lentNote } from './browser-tools.js';
+import { withSkill } from './skills.js';
 import { plainDashes } from './tone.js';
 
 // The same tool with the same arguments three times in one message is a loop, not progress.
@@ -79,7 +80,7 @@ export function moodOf(text, need, before, at) {
 export const kindOf = (...a) => moodOf(...a).kind;
 
 // mind (server/memory/index.js): what he remembers; without it he remembers nothing
-export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, mind = null, now = () => new Date() }) {
+export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, mind = null, skills = null, now = () => new Date() }) {
   const turnToolChars = () => models.turnToolChars ?? 24_000;
   const active = new Map(); // convId -> AbortController
 
@@ -117,7 +118,8 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const writing = conv.writing = { text: '', target }; // what this round has written so far
       // resume: no new user message; the system note already last in the history (a finished background task) is what the model answers
       if (!resume) {
-        const first = conversations.addUser(conv, { text, project, code, private: hidden, target, ...(id ? { id } : {}), ...(images?.length ? { images } : {}) });
+        const typed = source === 'user' ? skills?.typed(text) : null; // "/review the diff"
+        const first = conversations.addUser(conv, { text, project, code, private: hidden, target, ...(typed ? { skill: typed } : {}), ...(id ? { id } : {}), ...(images?.length ? { images } : {}) });
         saved = true;
         if (id) emit('chat.saved', { id });
         if (first) emit('chat.title', { title: conv.title });
@@ -126,7 +128,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const [built, lent] = await Promise.all([prompts.build(target, { now: now() }), source === 'agent' ? null : lentNote(router, target)]);
       if (lent) { conv.unlocked.add('browser'); conv.taint = markTainted(stateOf(conv), lent.why, now().toISOString()); } // a tab of the person's is his to use: he knows of it, has the tools, and has read its title
       // what he always has in mind: the same text on every turn of this chat, or the model server reads all of it again (L-08)
-      const system = [built, mind?.prompt(conv, { locked: chatsLocked }), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
+      const system = [built, skills?.prompt(conv), mind?.prompt(conv, { locked: chatsLocked }), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
       // whether this message needs a think, from its own words (a finished background task is no message: a short one)
       const asked = conv.messages.filter((m) => m.role === 'user').slice(-2);
       const own = resume || !mind || !['user', 'voice'].includes(source) ? null : mind.phrase({ conv, text }); // a phrase of his own: "lock me in"
@@ -160,8 +162,8 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         if (iteration > maxIterations) { finalText = `I stopped after ${maxIterations} steps without finishing. Tell me how to continue.`; break; }
         const users = conv.messages.filter((m) => m.role === 'user');
         const recent = conv.messages.slice(conv.messages.indexOf(users.at(-3) ?? users[0])).filter((m) => m.role === 'tool').slice(-8).map((m) => m.name);
-        const sel = wrapUp ? { tools: [] } : router.toolDefs(target, { text: [...users.slice(-3).map((m) => m.content), own?.means ?? ''].join('\n'), recent, unlocked: conv.unlocked, kept: conv.tools ??= {}, turn: users.length, hold: [...(lent ? ['browser'] : []), ...(own?.exact ? ['computer'] : [])] });
-        const history = fit(onlyLastPages(conv.messages), budgetFor(system, sel.tools) - (shot ? 1800 : 0));
+        const sel = wrapUp ? { tools: [] } : router.toolDefs(target, { text: [...users.slice(-3).map((m) => (m.skill ? `${m.content}\n${m.skill.body}` : m.content)), own?.means ?? ''].join('\n'), recent, unlocked: conv.unlocked, kept: conv.tools ??= {}, turn: users.length, hold: [...(lent ? ['browser'] : []), ...(own?.exact ? ['computer'] : [])] });
+        const history = fit(onlyLastPages(conv.messages.map(withSkill)), budgetFor(system, sel.tools) - (shot ? 1800 : 0));
         const lastUserAt = history.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
         if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now(), about)}${effortNote(effort) ? `
 ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${minded}` : ''}${own ? `\n\n${own.note}` : ''}` }; // request only, never stored
@@ -259,6 +261,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
     runTurn,
     abort(convId) { active.get(convId)?.abort(Object.assign(new Error('aborted'), { name: 'AbortError' })); return active.has(convId); },
     isBusy: (convId) => active.has(convId),
+    skills: () => skills?.list() ?? [], // for the app's "/" menu
     busyIds: () => [...active.keys()],
     abortAll() { for (const c of active.values()) c.abort(Object.assign(new Error('aborted'), { name: 'AbortError' })); },
   };

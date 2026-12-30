@@ -5,7 +5,7 @@
 
 // Results that are only this machine's own readings or JARVIS's own data. Anything not named here taints the chat.
 const CLEAN = new Set([
-  'list_action_categories', 'set_tasks',
+  'list_action_categories', 'set_tasks', 'use_skill', // use_skill: the owner's own instructions (skills.js)
   'get_volume', 'set_volume', 'mute', 'unmute', 'media_play_pause', 'media_next', 'media_previous',
   'turn_off_display', 'set_brightness', 'toggle_dark_mode', 'night_light', 'show_desktop', 'tile_windows',
   'get_power_plan', 'set_power_plan', 'lock_screen', 'sleep', 'hibernate', 'keep_awake', 'cancel_keep_awake', 'caffeinate',
@@ -22,6 +22,7 @@ const CLEAN = new Set([
 // names that are checked against a config file. Every other tool asks, once the chat is tainted, when it carries any text.
 const QUIET = new Set([
   'list_action_categories', 'set_tasks', // the checklist: shown to the person in this chat and nowhere else
+  'use_skill', // a name looked up in the skills folder
   'google_calendar_events', 'google_gmail_search', 'google_gmail_read', 'google_drive_search', 'google_drive_read',
   'microsoft_calendar_events', 'microsoft_mail_search', 'microsoft_mail_read', 'microsoft_onedrive_search', 'microsoft_onedrive_read', 'mail_attachment',
   'apple_calendar_events', 'apple_mail_search', 'apple_mail_read', 'github_repos', 'github_search', 'github_read_issue', 'github_read_file', 'notion_search', 'notion_read',

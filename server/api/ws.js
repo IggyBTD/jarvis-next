@@ -79,6 +79,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       conversation: { id: convId, title: conv?.title ?? '', ...(conv?.private ? { private: true } : {}), ...(hidden ? { locked: true } : {}), messages: conv ? conversations[busy ? 'transcript' : 'recent'](conv) : [], streaming: busy && conv?.writing?.text ? { text: conv.writing.text } : null },
       undo: undo.offers().filter((o) => own(o.convId)),
       running: (orchestrator.busyIds?.() ?? []).filter(own), permissionMode: modes?.get() ?? 'auto', codeBackend: backend?.get() ?? 'local', agentTasks: (agentTasks?.list?.() ?? []).filter((t) => own(t.convId)), reminders: reminders?.missedFor?.() ?? [], voice: voice ? { enabled: true } : { enabled: false },
+      skills: orchestrator.skills?.() ?? [],
     };
   }
 

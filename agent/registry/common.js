@@ -132,6 +132,8 @@ export function writablePath(raw, ctx, { also = null, from = null } = {}) {
   if (isArming(below) && !(from && path.basename(from).toLowerCase() === name.toLowerCase())) throw new Error(`JARVIS does not write ${name}: it can make a program run later`);
   if (!DATA_TYPES.has(ext) && !(also != null && also.toLowerCase() === ext)) throw new Error(`JARVIS does not create ${ext || 'that kind of'} files: scripts and programs could run on their own`);
   if (p.split(/[\\/]/).some((s) => AUTOLOAD_DIRS.has(s.toLowerCase()))) throw new Error('JARVIS does not write into a shell profile or startup folder');
+  // what stands there is read to the model as the owner's own instructions (server/core/skills.js)
+  if (ctx.jarvisDir && `${p}${path.sep}`.toLowerCase().startsWith(`${path.join(realOfDeepestExisting(path.resolve(ctx.jarvisDir)), 'skills')}${path.sep}`.toLowerCase())) throw new Error('JARVIS does not write into his own skills folder');
   return p;
 }
 export function dirPath(raw, ctx) {
