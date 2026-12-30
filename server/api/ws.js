@@ -131,7 +131,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
       if (orchestrator.isBusy(convId)) return unsent(c, m, 'The last message is still being answered.');
       if (m.code && backend?.get() === 'claude') return m.images?.length ? unsent(c, m, 'Not sent: Claude Code takes text only. Remove the image.') : codeTurn(c, convId, m).catch((e) => { log(`code message: ${e.stack ?? e}`); if (!conversations.get(convId)?.messages.some((x) => x.id && x.id === m.id)) unsent(c, m, `Not sent: ${e.message}`); else send(c, { type: 'chat.error', convId, reason: 'the coding task did not start' }); });
       const run = (onText) => orchestrator.runTurn({ convId, text: m.text, images: m.images, id: m.id, project: m.project, code: m.code, private: m.private, thread: m.thread, source: 'user', chatsLocked: c.chatsLocked(), effort: m.effort, think: m.think, voiceMode: !!(m.speak && voice), onText });
-      const turn = m.speak && voice ? voice.reply(c, run) : run();
+      const turn = m.speak && voice ? voice.reply(c, run, convId) : run();
       turn.catch((e) => { if (e instanceof BusyError) unsent(c, m, e.message); else { log(`chat.send: ${e.stack ?? e}`); broken(c, m, e.message); } });
     },
     'chat.abort'(c, m) { orchestrator.abort(m.convId); agentTasks?.abortConv?.(m.convId); },
