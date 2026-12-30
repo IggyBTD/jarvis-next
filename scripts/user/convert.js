@@ -37,7 +37,11 @@ for (const [sym, [f, dims, prefixes, more]] of Object.entries(UNITS)) for (const
 function unit(name) {
   const plain = ALIAS.get(name);
   if (plain) return plain;
-  for (const [p, k] of Object.entries(PREFIX)) if (name.startsWith(p)) { const u = ALIAS.get(name.slice(p.length)); if (u?.prefixes && u.short && (!p.endsWith('i') || u.dims[8] === 1)) return { f: u.f * k, dims: u.dims }; }
+  for (const [p, k] of Object.entries(PREFIX)) if (name.startsWith(p)) { const u = ALIAS.get(name.slice(p.length)); if (u?.prefixes && u.short && (!p.endsWith('i') || u.dims[8] === 1)) {
+    // "mb" is written for megabytes and "pt" for pints: a millibit or a picotonne is never meant, and would be answered without a word
+    if (k < 1 && (u.dims[8] === 1 || u === ALIAS.get('t'))) throw new Error(`"${name}" would be a ${p}-${name.slice(p.length)}: write Mb or MB for mega, kt or Mt, pint or pint_uk`);
+    return { f: u.f * k, dims: u.dims };
+  } }
   if (/^[A-Za-z]{2,}s$/.test(name) && name.length < 5) { try { return unit(name.slice(0, -1)); } catch { /* not kgs or hrs */ } }
   const low = name.toLowerCase();
   for (const w of [low, low.replace(/s$/, ''), low.replace(/es$/, '')]) {
@@ -54,7 +58,7 @@ const toK = { C: (x) => x + 273.15, F: (x) => ((x + 459.67) * 5) / 9, K: (x) => 
 const ZERO = { C: -273.15, F: -459.67, K: 0 };
 
 function read(text) { // "kg m/s^2" -> { f, dims }
-  const toks = text.replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁻¹/g, '^-1').replace(/⁻²/g, '^-2').replace(/\bper\b/gi, '/').replace(/\blight[- ]years?\b/gi, 'ly').replace(/\bnautical miles?\b/gi, 'nmi').replace(/\bfl\.? oz\b/gi, 'floz').replace(/\bmetric tons?\b/gi, 't').replace(/\bsq(?:uare|\.)?\s+([A-Za-z]+)/gi, '$1^2').replace(/\bcu(?:bic|\.)?\s+([A-Za-z]+)/gi, '$1^3').replace(/[·×⋅]/g, '*').replace(/\*\*/g, '^').match(/\d+\.?\d*(?:e[+-]?\d+)?|[A-Za-zµμΩÅ°_"']+|[-+^*/().]|\S/g) ?? [];
+  const toks = text.replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁻¹/g, '^-1').replace(/⁻²/g, '^-2').replace(/\bper\b/gi, '/').replace(/\blight[- ]years?\b/gi, 'ly').replace(/\bnautical miles?\b/gi, 'nmi').replace(/\bfl\.? oz\b/gi, 'floz').replace(/\bmetric tons?\b/gi, 't').replace(/\bsq(?:uare|\.)?\s+([A-Za-z]+)/gi, '$1^2').replace(/\bcu(?:bic|\.)?\s+([A-Za-z]+)/gi, '$1^3').replace(/(?<![A-Za-z])([kM]?)Nm(?![A-Za-z\d^])/g, '($1N m)').replace(/[·×⋅]/g, '*').replace(/\*\*/g, '^').match(/\d+\.?\d*(?:e[+-]?\d+)?|[A-Za-zµμΩÅ°_"']+|[-+^*/().]|\S/g) ?? [];
   let p = 0;
   const times = (a, b, s) => ({ f: a.f * b.f ** s, dims: a.dims.map((v, i) => v + s * b.dims[i]) });
   function all(closing) {
@@ -101,10 +105,18 @@ function main() {
     if (value < ZERO[a]) throw new Error(`${value} is below absolute zero (${ZERO[a]})`);
     return { value, from, result: round(fromK[b](toK[a](value))), to: to ?? 'K' };
   }
-  const x = read(from);
+  let x = read(from);
   if (!to) return { value, from, result: round(value * x.f), to: name(x.dims) };
-  const y = read(to);
-  if (x.dims.every((v, i) => v === y.dims[i])) return { value, from, result: round((value * x.f) / y.f), to };
+  let y = read(to);
+  const alike = (a, b) => a.dims.every((v, i) => v === b.dims[i]);
+  // C and F are the coulomb and the farad, but in cal/(g C) they are degrees: read so only when it does not fit otherwise
+  const inBrackets = /\([^()]*(?<![A-Za-z°])[CF](?![A-Za-z])[^()]*\)/;
+  if (!alike(x, y) && (inBrackets.test(from) || inBrackets.test(to))) {
+    const degrees = (t) => t.replace(/(?<![A-Za-z°])([CF])(?![A-Za-z])/g, '°$1');
+    const [a2, b2] = [read(degrees(from)), read(degrees(to))];
+    if (alike(a2, b2)) [x, y] = [a2, b2];
+  }
+  if (alike(x, y)) return { value, from, result: round((value * x.f) / y.f), to };
   if (x.dims.some(Boolean) && x.dims.every((v, i) => v === -y.dims[i])) { // l/100km and mpg, period and frequency
     if (value === 0) throw new Error('0 has no reciprocal');
     return { value, from, result: round(1 / (value * x.f * y.f)), to, note: `${from} and ${to} are each other's reciprocal` };
