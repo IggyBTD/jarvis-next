@@ -60,7 +60,9 @@ export function registerGithubTools(router, { accounts, create = createGithub })
   reg('github_read_issue', ({ account, repo, number }) => firstOf(account, async (g, who) => {
     const at = `/repos/${enc(repo)}/issues/${number}`;
     const i = await g.api(at);
-    const last = i.comments ? await g.api(`${at}/comments?per_page=10&page=${Math.ceil(i.comments / 10)}`) : [];
+    // the last page may hold only one or two: the one before it fills the ten
+    const pages = Math.ceil(i.comments / 10);
+    const last = i.comments ? (await Promise.all([pages - 1, pages].filter((n) => n > 0).map((n) => g.api(`${at}/comments?per_page=10&page=${n}`)))).flat().slice(-10) : [];
     return { account: who, repo, number, type: i.pull_request ? 'pull request' : 'issue', state: i.state, title: i.title, by: i.user?.login, created: i.created_at, labels: (i.labels ?? []).map((l) => l.name), text: clip(i.body ?? '', TEXT),
       comments: i.comments, lastComments: last.map((c) => ({ by: c.user?.login, at: c.created_at, text: clip(c.body ?? '', 700) })) };
   }));
@@ -79,7 +81,7 @@ export function registerGithubTools(router, { accounts, create = createGithub })
 export const githubTiers = {
   github_issue_write: () => 'T2',
   // a workflow file is code that GitHub runs with the repository's secrets
-  github_file_write: (a) => (a.do === 'write' && !/(^|\/)\.github\/(workflows|actions)(\/|$)/i.test(a.path) ? 'T2' : 'T3'),
+  github_file_write: (a) => (a.do === 'write' && !/(^|\/)\.github\/(workflows|actions)(\/|$)/i.test(String(a.path).split('/').filter((s) => s && s !== '.').join('/')) ? 'T2' : 'T3'),
   github_pull_request: (a) => (['create', 'edit'].includes(a.do) ? 'T2' : 'T3'),
 };
 export function registerGithubWrites(router, { accounts, create = createGithub }) {
