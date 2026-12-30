@@ -4,6 +4,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { action, safePath, writablePath, dirPath, resolveApp, knownApp, appName as appLabel, openable, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
 import { guard } from './documents.js';
 import { gitRun, projectRoot } from './git.js';
@@ -12,9 +13,10 @@ const osa = (script, ...argv) => ({ file: 'osascript', args: ['-e', script, ...a
 const text = (r) => clipText(r.at(-1).stdout.trim());
 const simple = (spec, parse = text) => action({ plan: () => spec, parse });
 const appName = (app, ctx) => resolveApp(app, ctx).target;
-const KEY = (code) => osa(`tell application "System Events" to key code ${code}`);
-// media keys through System Events are unreliable across macOS versions, so use the Music/Spotify-independent NX key events via a tiny script
-const MEDIA = (n) => osa(`tell application "System Events" to key code ${n} using {function down}`);
+// The media keys are not ordinary keys: 16, 17 and 18 (play, next, previous) are NX key types, and `key code` would type y, t
+// and 1. So they are sent as the system events the keyboard itself sends, down (0xa) and up (0xb).
+const MEDIA = (key) => ({ file: 'osascript', args: ['-l', 'JavaScript', '-e', `ObjC.import('Cocoa');
+for (const state of [0xa, 0xb]) $.CGEventPost(0, $.NSEvent.otherEventWithTypeLocationModifierFlagsTimestampWindowNumberContextSubtypeData1Data2(14, { x: 0, y: 0 }, state << 8, 0, 0, 0, 8, (${key} << 16) | (state << 8), -1).CGEvent);`] });
 // An app that is not in apps.json, by its name in the Applications folders: the one called so, or the only one with those words
 function installedApp(name) {
   const all = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(os.homedir(), 'Applications')].flatMap((d) => { try { return fs.readdirSync(d); } catch { return []; } }).filter((f) => f.endsWith('.app')).map((f) => f.slice(0, -4));
@@ -46,12 +48,12 @@ export const darwin = {
   unmute: simple(osa('set volume output muted false'), () => ({ muted: false })),
   set_audio_output: action({ plan: ({ device }) => ({ file: 'SwitchAudioSource', args: ['-s', device] }), parse: (r) => ({ output: text(r) }) }), // needs: brew install switchaudio-osx
   list_audio_devices: simple({ file: 'system_profiler', args: ['SPAudioDataType', '-json'], timeoutMs: 30_000 }, (r) => tryJson(r.at(-1).stdout, text(r))),
-  media_play_pause: simple(KEY(16), () => ({ ok: true })), // best effort: F8 equivalent
+  media_play_pause: simple(MEDIA(16), () => ({ ok: true })),
   media_next: simple(MEDIA(17), () => ({ ok: true })),
   media_previous: simple(MEDIA(18), () => ({ ok: true })),
 
   turn_off_display: simple({ file: 'pmset', args: ['displaysleepnow'] }, () => ({ ok: true })),
-  set_brightness: action({ plan: ({ level }) => osa(`tell application "System Events" to repeat 16 times\nkey code 145\nend repeat\nrepeat ${Math.round(level / 100 * 16)} times\nkey code 144\nend repeat`), parse: (_r, { level }) => ({ approximateBrightness: level, note: 'set with the brightness keys, so it is approximate' }) }),
+  set_brightness: action({ plan: ({ level }) => osa(`tell application "System Events"\nrepeat 16 times\nkey code 145\nend repeat\nrepeat ${Math.round(level / 100 * 16)} times\nkey code 144\nend repeat\nend tell`), parse: (_r, { level }) => ({ approximateBrightness: level, note: 'set with the brightness keys, so it is approximate' }) }),
   toggle_dark_mode: simple(osa('tell application "System Events" to tell appearance preferences to set dark mode to not dark mode\ntell application "System Events" to tell appearance preferences to return dark mode'), (r) => ({ darkMode: text(r) === 'true' })),
   list_displays: simple({ file: 'system_profiler', args: ['SPDisplaysDataType', '-json'], timeoutMs: 30_000 }, (r) => tryJson(r.at(-1).stdout, text(r))),
   set_wallpaper: action({ plan: ({ path: p }, ctx) => osa('on run argv\ntell application "System Events" to tell every desktop to set picture to (item 1 of argv)\nend run', safePath(p, ctx)), parse: (_r, { path: p }) => ({ wallpaper: p }) }),
@@ -128,7 +130,7 @@ export const darwin = {
       return { ran: name, output: clipText(r.stdout, 2000) };
     },
   }),
-  run_applescript_named: action({ plan: ({ name }, ctx) => { const e = ctx.scripts.scripts.find((s) => s.name === name && s.platform === 'darwin' && s.file.endsWith('.applescript')); if (!e) throw new Error(`no AppleScript "${name}" in scripts.json`); return { file: 'osascript', args: [path.join(ctx.scriptsDir, e.file)], timeoutMs: 60_000 }; } }),
+  run_applescript_named: action({ plan: ({ name }, ctx) => { const e = ctx.scripts.scripts.find((s) => s.name === name && s.platform === 'darwin' && s.file.endsWith('.applescript')); if (!e) throw new Error(`no AppleScript "${name}" in scripts.json`); const file = path.join(ctx.scriptsDir, e.file); if (crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== e.sha256) throw new Error('script changed since it was pinned; update the sha256 in scripts.json after reviewing it'); return { file: 'osascript', args: [file], timeoutMs: 60_000 }; } }),
   spotlight_search: action({
     async run({ query }, ctx) {
       if (query.startsWith('-')) throw new Error('query must not start with a dash');
