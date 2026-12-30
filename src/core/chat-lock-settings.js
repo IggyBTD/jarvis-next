@@ -1,5 +1,5 @@
 // Settings > Chat lock: set, change or remove the PIN.
-import { chatLock, serverMode, onLink } from './server-link.js';
+import { chatLock, isSetUp, onLink } from './server-link.js';
 
 const root = document.getElementById('set-lock-root');
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -12,7 +12,7 @@ function pinRow(id, label) {
 let said = '';
 let painted = '';
 function paint() {
-  const state = !serverMode() ? 'local' : chatLock.status === 'unknown' || !chatLock.supported ? 'away' : chatLock.set ? 'set' : 'none';
+  const state = !isSetUp() ? 'unpaired' : chatLock.status === 'unknown' || !chatLock.supported ? 'away' : chatLock.set ? 'set' : 'none';
   if (state === painted && !said) return; // what is being typed stays
   painted = state;
   if (state === 'local' || state === 'away') {

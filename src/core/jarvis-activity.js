@@ -10,10 +10,9 @@
 //   writing, speaking   waves run outwards with the words and the voice
 //   the status    one muted line under the ring that says the step of this moment, for as long as he works (#jm-status)
 //   a task list   the outside of the ring in as many parts as there are steps
-// Everything comes from messages that say it is happening (the server's, or chat-ui.js without it). It is drawn in the sphere's own loop
+// Everything comes from the server's messages that say it is happening. It is drawn in the sphere's own loop
 // (drawOver in node-mesh.js) and stops with it; with reduced motion the same signs stand still.
 import { onLink, getConvId, state } from './server-link.js';
-import { onEvent } from './llm-client.js';
 import { drawOver, holdTurn, turned, ROLL } from './node-mesh.js';
 import { BONDS_ALL } from './mesh-core.js';
 import { meshPoints } from './mesh-geometry.js';
@@ -303,10 +302,6 @@ export function mountActivity(page, { onChange = () => {} } = {}) {
     else if (e.type === 'status') step(state.status === 'online' ? WAITING : 'Reconnecting to the server');
   };
   onLink(hear);
-  onEvent((e) => { if (e.type === 'phase') step(e.phase === 'loading' ? phaseText('loading', e) : e.phase === 'unloading' ? 'Making room for the model' : WAITING); }); // without the server
-  document.addEventListener('jarvis:thinking', () => step('Thinking'));
-  document.addEventListener('jarvis:tool', (e) => hear(e.detail));
-  document.addEventListener('jarvis:approval', () => { const { s } = oldest(); if (s) show(s, 'waiting'); }); // without the server
   document.addEventListener('jarvis:line', ({ detail: { role, done: ended } }) => {
     if (role === 'user') { over = true; fresh(); status(); spread(nearest(0, 1), 0.9); } // it comes up from the microphone and goes round
     else if (role === 'assistant' && !ended) { step('Writing the answer'); if (mood === 'writing') wave(1, 0.7, 0.45); }

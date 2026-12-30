@@ -1,7 +1,7 @@
 // The PC card: processor and graphics card temperature and load, and the graphics card's memory (VRAM). The numbers are the active
 // computer's (the PC's from LibreHardwareMonitor and the server's own basic readings, the Mac's from its agent).
 import { getTelemetry, onTelemetry } from './telemetry-view.js';
-import { serverMode, state } from './server-link.js';
+import { state } from './server-link.js';
 import { $, meter, onTabPaint } from './panel-ui.js';
 
 const num = (d, k) => (typeof d[k] === 'number' && Number.isFinite(d[k]) ? d[k] : null);
@@ -11,7 +11,7 @@ const hint = $('pc-hint'); // it moves in with the meters: without a reading it 
 function paint() {
   const { data: d, offline } = getTelemetry();
   const v = offline ? {} : d;
-  const label = serverMode() ? (state.machines?.[state.target]?.label ?? state.target.toUpperCase()) : 'This PC';
+  const label = state.machines?.[state.target]?.label ?? state.target.toUpperCase();
   $('pc-title').textContent = label;
   const cpuTemp = num(v, 'CPU_Temperature');
   const gpuTemp = num(v, 'GPU_Temperature');

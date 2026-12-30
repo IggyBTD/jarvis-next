@@ -1,8 +1,8 @@
 // The client side of the JARVIS server (spec section 4.12). A thin WebSocket client: it holds a cache of what the server
 // said and sends the user's actions. It has no authority: the server decides the target, runs the tools and asks for approval.
-// Settings (server address, UI token) live in localStorage; the desktop build can move the token to the OS keychain later.
+// Settings (server address, UI token) live in localStorage.
 // Reconnects with exponential backoff and jitter, never blocks the interface, and shows a plain "offline" state.
-import { ingestTelemetry, useTelemetrySource } from './telemetry-view.js';
+import { ingestTelemetry } from './telemetry-view.js';
 import { getEffort, getThinking } from './effort-ui.js';
 import { chatStates as chatStatesOf } from './chat-states.js';
 import { createOutbox } from './outbox.js';
@@ -10,7 +10,7 @@ import { createChatLock } from './chat-lock.js';
 
 const KEY = 'jarvis.server';
 const CONV_KEY = 'jarvis.server.conv';
-const DEFAULTS = { url: 'ws://pc:7410', token: '', pcMac: '' };
+const DEFAULTS = { url: 'ws://pc:7410', token: '' };
 
 const read = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; } };
 let settings = read();
@@ -19,7 +19,7 @@ let settings = read();
 // The page's CSP (server/api/http.js) only lets it reach its own host, so a page the server served always talks to that host,
 // whatever address was saved before (a saved Tailscale or LAN address here is blocked and the app stays offline).
 export const LOCKED_SAYS = 'Chats are locked. Click the padlock to type the PIN.';
-const servedHere = !window.__TAURI_INTERNALS__ && /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.port === '7410';
+const servedHere = /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.port === '7410';
 const ownUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 if (servedHere) {
   const hash = new URLSearchParams(location.hash.slice(1));
@@ -95,7 +95,6 @@ const listeners = new Set();
 export const onLink = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
 function emit(event) { for (const cb of [...listeners]) { try { cb(event, state); } catch (e) { console.warn('[jarvis] server-link listener failed:', e); } } }
 
-export const serverMode = () => true; // there is no other way to run: the branches on it go with local mode
 export const isSetUp = () => !!settings.token && !!settings.url; // false: this window has never been connected to a server
 export const NOT_SET_UP = 'This window is not connected to a JARVIS server yet. Pair it, or put in the address and token, in Settings.';
 export const isOnline = () => state.status === 'online';
@@ -115,17 +114,9 @@ function probe() {
   unanswered = setTimeout(() => { unanswered = 0; retry(); }, 4000);
 }
 
-// The server usually runs on the PC this app runs on, and its LAN address changes (DHCP) while 127.0.0.1 does not. When the saved address
-// fails twice in the desktop app, the next tries go to the same port on this computer; if that fails twice too, back to the saved one.
-// The desktop app starts on this computer's own address: a saved LAN or Tailscale address that is unreachable hangs for ~20 s before it fails.
-let viaLoopback = !!window.__TAURI_INTERNALS__;
 const isLoopback = (url) => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url.trim().replace(/^ws/i, 'http')).hostname); } catch { return false; } };
 export const onServerPc = () => isLoopback(savedOrLocal()); // this window is on the PC the server runs on
-const savedOrLocal = () => {
-  if (servedHere) return ownUrl();
-  if (!viaLoopback) return settings.url;
-  try { return `ws://127.0.0.1:${new URL(settings.url.trim().replace(/^ws/i, 'http')).port || 7410}`; } catch { return settings.url; }
-};
+const savedOrLocal = () => (servedHere ? ownUrl() : settings.url); // a page the server served talks to that host
 function wsUrl() {
   const u = savedOrLocal().trim().replace(/^http/i, 'ws').replace(/\/+$/, '');
   return /\/ws$/.test(u) ? u : `${u}/ws`;
@@ -169,7 +160,6 @@ export function connect() {
     ws = null;
     attempts += 1;
     state.attempts = attempts;
-    if (!openedAt.t && attempts % 2 === 0 && window.__TAURI_INTERNALS__ && !isLoopback(settings.url)) viaLoopback = !viaLoopback;
     state.streaming = null;
     if (openedAt.t || state.status !== 'refused') setStatus('offline');
     if (!openedAt.t) checkToken();
@@ -188,7 +178,7 @@ async function checkToken() {
 // Retry now: the next try starts at once instead of when the wait is over.
 export function retry() { attempts = 0; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } connect(); }
 export function disconnect() { wanted = false; clearInterval(beat); beat = 0; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } setStatus(isSetUp() ? 'offline' : 'unpaired'); }
-function reconnect() { disconnect(); attempts = 0; viaLoopback = !!window.__TAURI_INTERNALS__; connect(); }
+function reconnect() { disconnect(); attempts = 0; connect(); }
 
 const send = (obj) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; };
 const reqId = () => Math.random().toString(36).slice(2, 10);
@@ -384,18 +374,6 @@ export async function chooseModel(model, { vision, context } = {}) { // vision: 
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
-// Wake the PC when it is unreachable: the desktop build sends the magic packet itself (a browser cannot send UDP).
-export async function wakePc() {
-  if (!settings.pcMac) return { ok: false, message: 'Enter the PC\'s MAC address in Settings first.' };
-  if (!window.__TAURI_INTERNALS__) return { ok: false, message: 'Wake-on-LAN needs the desktop app.' };
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('wake_on_lan', { mac: settings.pcMac });
-    return { ok: true, message: 'Wake packet sent. The PC can take a minute to start.' };
-  } catch (e) { return { ok: false, message: String(e) }; }
-}
-
-useTelemetrySource('server');
 connect();
 if (!isSetUp()) chatLock.refresh();
 // Coming back from a different network (leaving the house, a VPN switching): reconnect at once instead of waiting out the backoff.

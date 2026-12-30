@@ -1,8 +1,7 @@
 // The LLM tab: which model, how fast it writes, what it takes in video memory and RAM, and how full its context window is.
 import { getTelemetry, onTelemetry } from './telemetry-view.js';
 import { getModelHealth, onModelHealth } from './model-panel.js';
-import { getPreset } from './llm-client.js';
-import { serverMode, state, onLink } from './server-link.js';
+import { state, onLink } from './server-link.js';
 import { chatSpeed } from './reply-stats.js';
 import { prettyModelName } from './model-name.js';
 import { $, row, meter, note, fill, fmtK, onTabPaint } from './panel-ui.js';
@@ -10,16 +9,15 @@ import { $, row, meter, note, fill, fmtK, onTabPaint } from './panel-ui.js';
 const num = (d, k) => (typeof d[k] === 'number' && Number.isFinite(d[k]) ? d[k] : null);
 
 function paint() {
-  const server = serverMode();
   const m = state.health?.model;
   const live = getModelHealth();
-  const id = server ? m?.modelId : getPreset().model;
-  const present = server ? !!m?.modelPresent : live.ctxMax != null || live.tps != null;
+  const id = m?.modelId;
+  const present = !!m?.modelPresent;
   $('llm-name').textContent = id ? prettyModelName(id) : 'No model';
   $('llm-sum').textContent = $('llm-name').title = $('llm-name').textContent;
   $('llm-dot').dataset.state = present ? 'ok' : 'idle';
   const gb = m?.sizeBytes ? `${(m.sizeBytes / 1e9).toFixed(1)} GB on disk` : null;
-  $('llm-sub').textContent = [present ? 'loaded' : server && m?.reachable === false ? 'not reachable' : 'not loaded', live.ctxMax ? `${fmtK(live.ctxMax)} window` : null, gb].filter(Boolean).join('  ·  ');
+  $('llm-sub').textContent = [present ? 'loaded' : m?.reachable === false ? 'not reachable' : 'not loaded', live.ctxMax ? `${fmtK(live.ctxMax)} window` : null, gb].filter(Boolean).join('  ·  ');
 
   // speed: of the open chat, from the replies drawn in it (chat-ui.js marks each), so it follows every way a chat is opened or cleared
   const s = chatSpeed([...$('chat-output').querySelectorAll('[data-tps]')].map((l) => l.dataset));
@@ -49,7 +47,7 @@ function paint() {
 
   // how the model is set up (what the server sends with every request)
   const set = m?.settings;
-  fill('env-model', server && set ? [row('Thinking', set.thinking ? 'on' : 'off'), row('Temperature', set.temperature == null ? '--' : String(set.temperature)), row('Speculative decoding', set.mtp ? 'MTP on' : 'off'), row('Waiting requests', String(state.health?.queueDepth ?? 0))] : [note('Shown when the JARVIS server is on.')]);
+  fill('env-model', set ? [row('Thinking', set.thinking ? 'on' : 'off'), row('Temperature', set.temperature == null ? '--' : String(set.temperature)), row('Speculative decoding', set.mtp ? 'MTP on' : 'off'), row('Waiting requests', String(state.health?.queueDepth ?? 0))] : [note('Shown when the JARVIS server is connected.')]);
 }
 
 function sparkline(v) {

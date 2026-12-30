@@ -2,9 +2,9 @@
    what it opened is open. What moves is a state, not a greeting: a chevron that shows open or closed, the tick after a copy. */
 svg.ic * { transform-box: fill-box; transform-origin: center; }
 
-:is(.icon-btn, .tool-btn, .send-btn, .t-x, .row-btn, .copy-btn, .ci-more, .wb-btn, #side-toggle, .win-control-btn:not(.close-btn)) { transition: none; }
-:is(.icon-btn, .tool-btn, .send-btn, .t-x, .row-btn, .copy-btn, .ci-more, .wb-btn, #side-toggle, .win-control-btn:not(.close-btn)):is(:hover, [aria-expanded="true"]):not(:disabled, #dock-mic:is(.recording, .is-on, [data-active])) { background: var(--lit); color: var(--text); }
-:is(.icon-btn, .tool-btn, .send-btn, .t-x, .row-btn, .copy-btn, .ci-more, .wb-btn, #side-toggle, .win-control-btn:not(.close-btn)):is(:hover, [aria-expanded="true"]):not(:disabled, #dock-mic:is(.recording, .is-on, [data-active]), [aria-pressed="true"]) .icon { color: var(--text); }
+:is(.icon-btn, .tool-btn, .send-btn, .t-x, .row-btn, .copy-btn, .ci-more, #side-toggle, .win-control-btn:not(.close-btn)) { transition: none; }
+:is(.icon-btn, .tool-btn, .send-btn, .t-x, .row-btn, .copy-btn, .ci-more, #side-toggle, .win-control-btn:not(.close-btn)):is(:hover, [aria-expanded="true"]):not(:disabled, #dock-mic:is(.recording, .is-on, [data-active])) { background: var(--lit); color: var(--text); }
+:is(.icon-btn, .tool-btn, .send-btn, .t-x, .row-btn, .copy-btn, .ci-more, #side-toggle, .win-control-btn:not(.close-btn)):is(:hover, [aria-expanded="true"]):not(:disabled, #dock-mic:is(.recording, .is-on, [data-active]), [aria-pressed="true"]) .icon { color: var(--text); }
 
 /* sidebar toggle: the chevron points the other way when the sidebar is hidden */
 body.side-off .ic-sidebar path:nth-of-type(2) { transform: scaleX(-1); }

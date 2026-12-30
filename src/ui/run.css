@@ -84,7 +84,6 @@ li[data-state="queued"] > .step :is(.step-mark, .step-flag) { color: var(--warm)
 .step-why > summary { width: fit-content; font-size: var(--fs-2); line-height: var(--lh-xs); cursor: pointer; border-radius: var(--r-sm); }
 .step-why > summary:hover { color: var(--text-2); }
 .step-why > .step-thought { margin-top: var(--s-2); }
-.steps-list .tool-card { margin: 0; }
 .step-why + .step-part { margin-top: var(--s-3); }
 /* what the coding agent did inside a step */
 .step-sub { display: grid; gap: var(--s-1); margin: 0; padding: 0 0 var(--s-3) calc(var(--mark) + var(--s-3)); list-style: none; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); overflow-wrap: anywhere; }

@@ -83,7 +83,7 @@ body:not(.ws-off) #ws-head { margin-right: var(--wc-w); /* the strip ends where 
 .av.is-full .av-bar { padding-right: calc(var(--wc-w) + var(--s-4)); }
 .av.is-full .av-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-4)/var(--lh-md) var(--sans); }
 .av.is-full .wb-doc { max-width: calc(var(--measure) + 2 * var(--s-5)); margin: 0 auto; }
-body.av-full #sidebar #side-toggle, body.av-full .cli-float-panel:not(.approval) { visibility: hidden; }
+body.av-full #sidebar #side-toggle { visibility: hidden; }
 @media (display-mode: window-controls-overlay) { .av.is-full .av-bar { -webkit-app-region: drag; app-region: drag; } .av.is-full .av-bar button { -webkit-app-region: no-drag; app-region: no-drag; } }
 @media (prefers-reduced-motion: reduce) { .av.is-full { animation: none; } }
 
@@ -121,13 +121,8 @@ body.av-full #sidebar #side-toggle, body.av-full .cli-float-panel:not(.approval)
 .chg > summary { display: grid; grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--s-2); min-height: var(--h-md); border-radius: var(--r-sm); cursor: pointer; user-select: none; font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
 .chg > summary:hover { background: var(--surface-3); }
 .chg-kind { height: var(--lh-md); padding: 0 var(--s-2); border-radius: var(--r-sm); background: var(--surface-4); color: var(--text-2); font: 600 var(--fs-1)/var(--lh-md) var(--sans); }
-.chg-kind[data-kind="NEW"], .chg-kind[data-kind="WRITE"] { background: var(--ok-wash); color: var(--ok); }
 .chg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text); }
 .chg-dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); }
-.chg-count { font: 400 var(--fs-2)/var(--lh-xs) var(--mono); white-space: nowrap; }
-.chg-count .plus, .p-sum .plus { color: var(--ok); font-weight: 400; }
-.chg-count .minus, .p-sum .minus { color: var(--danger); font-weight: 400; }
-.chg .tc-diff { max-height: 320px; }
 
 /* Background tasks */
 .bg-list { display: flex; flex-direction: column; }
@@ -144,18 +139,14 @@ body.av-full #sidebar #side-toggle, body.av-full .cli-float-panel:not(.approval)
 .bg-item[data-state="done"] .bg-state, .bg-item[data-state="completed"] .bg-state { color: var(--ok); }
 .bg-item .av-btn { height: var(--h-sm); }
 
-/* Environment: the file tree sits under the folder, folded */
-.env-tree .cli-body { max-height: 240px; }
-.env-tree .cli-row { padding: 0 0 0 var(--s-5); }
-
 /* The Overview's sections (details): a small title, its rows, one hairline between two; no box. They fold, and the chevron stays out of the
-   way until the line is pointed at, focused with the keyboard or folded. "Files" and "More" fold the same way, one level down. */
+   way until the line is pointed at, focused with the keyboard or folded. "More" folds the same way, one level down. */
 .p-card { flex: none; }
 .p-card + .p-card { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); }
-:is(.p-card, .p-more, .env-tree) > summary { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-md); border-radius: var(--r-sm); color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); cursor: pointer; user-select: none; }
+:is(.p-card, .p-more) > summary { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-md); border-radius: var(--r-sm); color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); cursor: pointer; user-select: none; }
 .p-card > summary { font-weight: 600; }
 .p-more > summary { color: var(--text-3); }
-:is(.p-card, .p-more, .env-tree) > summary:hover { color: var(--text); }
+:is(.p-card, .p-more) > summary:hover { color: var(--text); }
 summary > .p-title { flex: 1; min-width: 0; }
 .p-chev { color: var(--text-3); opacity: 0; transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
 :is(summary:hover, summary:focus-visible, details:not([open]) > summary) > .p-chev { opacity: 1; }
@@ -171,17 +162,17 @@ details:not([open]) > summary > .p-chev { transform: rotate(-90deg); }
 
 /* ---- polish: folds open with a short reveal, tabs arrive, hover states ease -------------------------------------------------- */
 /* A card or group folds by height where the browser can (::details-content, interpolate-size); elsewhere it just opens. Its body also fades up 4 px. */
-.p-card, .out-group, .env-tree { interpolate-size: allow-keywords; }
-.p-card::details-content, .out-group::details-content, .env-tree::details-content { height: 0; overflow: clip; transition: height var(--dur) var(--ease-out), content-visibility var(--dur) allow-discrete; }
-.p-card[open]::details-content, .out-group[open]::details-content, .env-tree[open]::details-content { height: auto; }
+.p-card, .out-group { interpolate-size: allow-keywords; }
+.p-card::details-content, .out-group::details-content { height: 0; overflow: clip; transition: height var(--dur) var(--ease-out), content-visibility var(--dur) allow-discrete; }
+.p-card[open]::details-content, .out-group[open]::details-content { height: auto; }
 @keyframes fold-in { from { opacity: 0; transform: translateY(-4px); } }
-.p-card[open] > .p-body, .out-group[open] > :not(summary), .env-tree[open] > :not(summary) { animation: fold-in var(--dur) var(--ease-out); }
+.p-card[open] > .p-body, .out-group[open] > :not(summary) { animation: fold-in var(--dur) var(--ease-out); }
 /* a tab opened by the user (an artifact, System, Server) slides in once; the strip is rebuilt on every change, so only new ids get the class */
 @keyframes tab-in { from { opacity: 0; transform: translateY(4px); } }
 .ws-tab.is-new { animation: tab-in var(--dur-fast) var(--ease-out); }
 .ws-tab, .p-card > summary, .out-group > summary, .out-file, .chg > summary { transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .p-card { min-width: 0; }
-@media (prefers-reduced-motion: reduce) { .p-card::details-content, .out-group::details-content, .env-tree::details-content { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .p-card::details-content, .out-group::details-content { transition: none; } }
 
 /* ---- the panel's own tabs (panel-tabs.js) -------------------------------------------------------------------------------------- */
 /* the new tab: one short list in the middle of a clear page */

@@ -1,44 +1,12 @@
-/* Code: rows for files, changes and tasks, the floating diff and approval panels, and the usage home. Rows are 28. */
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: var(--strip-h); padding: 0 var(--pane-gutter); flex: none; font: 600 var(--fs-3)/var(--lh-sm) var(--sans); color: var(--text-2); }
-.panel-head .sub { font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Code: the rows of the task checklist, and the usage home. Rows are 28. */
 .cli-body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; user-select: text; }
 .wb-controls { display: flex; align-items: center; gap: var(--s-1); }
-.wb-btn { height: var(--h-sm); padding: 0 var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); }
-.wb-btn:hover { background: var(--surface-3); color: var(--text); }
-.wb-btn[aria-pressed="true"] { background: var(--accent-wash); color: var(--text); border-color: var(--accent); }
 .cli-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: var(--h-sm); padding: 0 var(--s-4); font: 400 var(--fs-3)/var(--lh-sm) var(--mono); color: var(--text-2); white-space: nowrap; }
 .cli-row .cli-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cli-row.dir { color: var(--text); }
-.cli-row .cli-tag { flex: none; font: 600 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--warm); }
-button.cli-row { width: 100%; background: none; border: 0; text-align: left; }
-button.cli-row:hover { background: var(--surface-3); color: var(--text); }
 #cli-tasks .cli-row, #cli-tasks .cli-name { height: auto; min-height: var(--h-sm); white-space: normal; overflow: visible; justify-content: flex-start; font-family: var(--sans); }
 #cli-tasks .cli-row.doing { color: var(--accent); }
 #cli-tasks .cli-row.done { color: var(--text-3); text-decoration: line-through; }
 .cli-empty { padding: var(--s-4); font-size: var(--fs-3); line-height: var(--lh-sm); color: var(--text-3); }
-#cli-float { position: absolute; inset: 0; pointer-events: none; z-index: 100; }
-.cli-float-panel { position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); pointer-events: auto; overflow: hidden; }
-.cli-float-panel .panel-head { cursor: grab; touch-action: none; border-bottom: 1px solid var(--border); background: var(--surface-1); padding: 0 var(--s-4); }
-.cli-float-panel .panel-head:active { cursor: grabbing; }
-.cli-float-panel .panel-head:focus-visible { outline-offset: -2px; /* optical: ring stays inside the head */ }
-.cli-float-panel .title-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.cli-float-panel .cli-body { flex: 1; min-height: 0; }
-.cli-float-panel .tc-diff { max-height: none; border-top: 0; }
-.cli-float-panel.approval { border-color: var(--warm); animation: float-in var(--dur) var(--ease-out); }
-@keyframes float-in { from { opacity: 0; transform: translateY(calc(-1 * var(--s-2))) scale(0.98); } }
-.cli-rz { position: absolute; right: 0; bottom: 0; width: var(--s-4); height: var(--s-4); cursor: nwse-resize; touch-action: none; }
-.cli-ask { padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--fs-3); line-height: var(--lh-sm); color: var(--text-2); }
-.cli-ask .cli-ask-title { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.cli-ask pre { margin: 0; max-height: 160px; overflow: auto; padding: var(--s-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* the answers never scroll away: the bar sits under the scrolling body, buttons of one width */
-.cli-ask-bar { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); }
-.cli-act { min-width: 0; height: var(--h-lg); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: transparent; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cli-act:hover { background: var(--surface-3); }
-.cli-act.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.cli-act.primary:hover { opacity: 0.9; }
-.cli-act.deny { border-color: var(--danger); color: var(--danger); }
-@media (prefers-reduced-motion: reduce) { .cli-float-panel.approval { animation: none; } }
-.cli-act.deny:hover { background: var(--danger-wash); }
 
 /* ---- Code home: usage, shown while the session is empty. Mono, hairlines, corner ticks. ------------------- */
 /* the Code home (usage) takes the place of the greeting while the session is empty */

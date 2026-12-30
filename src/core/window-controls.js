@@ -1,12 +1,9 @@
-// Custom title-bar buttons, for a window without a frame: JARVIS's own on Windows (window/src/main.rs, which gives the page `window.ipc`) and the
-// Tauri desktop app on Windows and Linux (decorations=false in tauri.conf.json).
-// A Mac has its own title bar whatever app it runs in (tauri.macos.conf.json turns the frame on there), and a browser or an installed web
-// app has the browser's own, so in those the buttons are not shown at all (shell.css reads html[data-shell] and html[data-os]).
+// Custom title-bar buttons, for a window without a frame: JARVIS's own on Windows (window/src/main.rs, which gives the page `window.ipc`).
+// A browser or an installed web app has the browser's own title bar, so there the buttons are not shown at all (shell.css reads html[data-shell] and html[data-os]).
 const root = document.documentElement;
-const tauri = !!window.__TAURI_INTERNALS__;
-const own = !tauri && !!window.ipc;
+const own = !!window.ipc;
 const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
-root.dataset.shell = tauri ? 'tauri' : own ? 'own' : 'browser';
+root.dataset.shell = own ? 'own' : 'browser';
 root.dataset.os = mac ? 'mac' : 'other';
 const maxBtn = document.getElementById('win-max');
 
@@ -25,7 +22,7 @@ if (own) {
   act = (what) => window.ipc.postMessage(what);
   window.addEventListener('jarvis:window', (e) => showMaximized(e.detail.maximized));
   act('state');
-  // the strips move the window (the same mark as Tauri's: only the strip itself, not what stands on it); twice maximizes
+  // the strips move the window (marked data-tauri-drag-region: only the strip itself, not what stands on it); twice maximizes
   document.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !e.target.hasAttribute?.('data-tauri-drag-region')) return;
     e.preventDefault();
@@ -37,17 +34,4 @@ if (own) {
     grip.addEventListener('mousedown', (e) => { if (e.button === 0) { e.preventDefault(); act(edge); } });
     document.body.append(grip);
   }
-}
-
-if (tauri) {
-  import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
-    const win = getCurrentWindow();
-    const sync = async () => showMaximized(await win.isMaximized());
-    const run = { min: () => win.minimize(), max: async () => { await win.toggleMaximize(); await sync(); }, close: () => win.close() };
-    act = (what) => run[what]().catch((e) => console.warn('[jarvis] window control failed:', e));
-    // Belt and braces: the config already turns the native title bar off; this makes sure of it for any window it did not reach.
-    if (!mac) win.setDecorations(false).catch(() => {});
-    win.onResized(sync); // also from the keyboard (Win+Up) or snapping
-    sync();
-  }).catch((e) => console.warn('[jarvis] window controls failed:', e));
 }

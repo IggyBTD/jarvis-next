@@ -2,7 +2,8 @@
 //   terminal = the coding agent (it works in a terminal: edits files, runs commands)    bell = a reminder
 //   mail = the morning digest                                                           globe = a task in the browser
 // A running task shows how long it has run and a Stop button. The checklist the agent keeps (set_tasks) sits under the list.
-import { state, serverMode, abortAgentTask, onLink, dismissReminder } from './server-link.js';
+import { state, isSetUp, NOT_SET_UP, abortAgentTask, onLink, dismissReminder } from './server-link.js';
+import { getTasks, onTasks, taskSummary } from './work-state.js';
 import { icon } from '../icons/index.js';
 import { $, el, onTabPaint } from './panel-ui.js';
 
@@ -23,7 +24,7 @@ function item(iconName, title, meta, state, action) {
 
 function paint() {
   const box = $('bg-list');
-  if (!serverMode()) { box.replaceChildren(el('div', { className: 'info-note', textContent: 'Background tasks run on the JARVIS server. Turn it on in Settings.' })); $('bg-count').textContent = ''; return; }
+  if (!isSetUp()) { box.replaceChildren(el('div', { className: 'info-note', textContent: NOT_SET_UP })); $('bg-count').textContent = ''; return; }
   const items = [];
   const tasks = (state.agentTasks ?? []).slice().sort((a, b) => Date.parse(b.startedAt ?? b.createdAt ?? 0) - Date.parse(a.startedAt ?? a.createdAt ?? 0));
   let running = 0;
@@ -51,3 +52,18 @@ function paint() {
 const tab = onTabPaint('tasks', paint);
 onLink(tab.poke);
 setInterval(() => { if (tab.isActive() && (state.agentTasks ?? []).some((t) => !FINAL.has(t.state))) tab.poke(); }, 1000); // the running time ticks only while a task runs and the tab is open
+
+// The checklist the agent keeps: one row a task, in every state of the tab.
+const MARK = { todo: '[ ]', doing: '[~]', done: '[x]' };
+function renderTasks(list) {
+  const box = $('cli-tasks');
+  $('cli-tasks-count').textContent = list.length ? taskSummary(list) : '';
+  if (!list.length) { box.replaceChildren(el('div', { className: 'cli-empty', textContent: 'No tasks yet' })); return; }
+  box.replaceChildren(...list.map((t) => {
+    const r = el('div', { className: `cli-row ${t.status}`, title: t.text }, el('span', { className: 'cli-name', textContent: `${MARK[t.status]} ${t.text}` }));
+    r.style.paddingLeft = '16px';
+    return r;
+  }));
+}
+onTasks(renderTasks);
+renderTasks(getTasks());

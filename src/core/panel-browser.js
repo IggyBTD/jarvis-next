@@ -6,7 +6,7 @@
 // JARVIS. The strip, the bar and the notices are the same; what they do goes to the window, and the person can lend JARVIS a tab there.
 import { pageZoom } from './zoom.js';
 import { icon } from '../icons/index.js';
-import { serverFetch, serverMode, state as link, onLink, isOnline } from './server-link.js';
+import { serverFetch, state as link, onLink, isOnline } from './server-link.js';
 import { el } from './panel-ui.js';
 import { hasTabs, tell, follow } from './panel-web.js';
 import { record as remember } from './browser-history.js';
@@ -76,7 +76,7 @@ function create() {
     if (real !== hasTabs()) { stop(); real = hasTabs(); now = { tabs: [], shown: null, width: 1000, height: 700 }; canvas.dataset.on = ''; box.toggleAttribute('data-real', real); past.close(); pastBtn.hidden = !real; }
     if (real) { startReal(); return; }
     if (on) { size(); canvas.focus({ preventScroll: true }); return; }
-    if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
+    if (!isOnline()) { blank('The browser needs the JARVIS server.'); return; }
     on = true;
     ctl = new AbortController();
     const mine = ctl;
@@ -123,7 +123,7 @@ function create() {
     }
     if (!on) { on = true; tell('hello'); view.start(); } else view.look();
     if (now.ready) { if (page()) tell('in'); return; }
-    if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
+    if (!isOnline()) { blank('The browser needs the JARVIS server.'); return; }
     const r = await post({ type: 'window' }).catch((e) => ({ reason: e.message })); // wakes the helper, whose proxy every page goes through
     if (r.window) paint(); else if (real && on && !now.ready) blank(r.reason ?? 'The browser helper of this computer does not know this window yet. Restart JARVIS\'s helper.', true);
   }

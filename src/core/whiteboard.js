@@ -142,7 +142,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defau
 window.addEventListener('message', (e) => { if (full && e.data?.jarvis === 'restore' && e.source === document.querySelector('.av.is-full .wb-frame')?.contentWindow) leaveByEsc(); });
 document.addEventListener('jarvis:page', () => full?.leave());
 document.addEventListener('jarvis:workspace', () => full?.leave());
-document.addEventListener('jarvis:approval', () => { if (currentPage() !== 'code') full?.leave(); }); // on the Chat page the request is a card in the conversation, which would be covered
 
 export function artifactView(id) {
   const el = document.createElement('div');
@@ -209,24 +208,16 @@ export function artifactView(id) {
     setIconBtn(copyBtn, ok ? 'check' : 'close', ok ? 'Copied' : 'Failed');
     setTimeout(() => setIconBtn(copyBtn, 'copy', 'Copy'), 1200);
   });
-  // Save: native Save dialog + write in the desktop app; plain download when run in a browser.
-  saveBtn.addEventListener('click', async () => {
+  // Save: a download.
+  saveBtn.addEventListener('click', () => {
     const a = getArtifact(id);
     const name = fileNameFor(a);
     const { content } = a.versions[state.idx];
     let ok = true;
     try {
-      if (window.__TAURI_INTERNALS__) {
-        const { save } = await import('@tauri-apps/plugin-dialog');
-        const { writeTextFile } = await import('@tauri-apps/plugin-fs');
-        const path = await save({ defaultPath: name });
-        if (!path) return; // cancelled
-        await writeTextFile(path, content);
-      } else {
-        const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
-        Object.assign(document.createElement('a'), { href: url, download: name }).click();
-        URL.revokeObjectURL(url);
-      }
+      const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
+      Object.assign(document.createElement('a'), { href: url, download: name }).click();
+      URL.revokeObjectURL(url);
     } catch (e) {
       console.warn('[jarvis] save failed:', e);
       ok = false;

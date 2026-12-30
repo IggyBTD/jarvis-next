@@ -1,7 +1,7 @@
 // A private chat: JARVIS never learns from it and never finds it again (docs/memory-design.md). It is chosen before the first message, with
 // the button in the title strip; the server keeps it from then on. Until then the choice belongs to the unsent words: it stays with the
 // draft (drafts.js), through a reload and when a message is given back, so words meant for a private chat never end up in an ordinary one.
-import { serverMode, state, onLink, getConvId } from './server-link.js';
+import { state, onLink, getConvId } from './server-link.js';
 import { newDraft, draftEmpty } from './drafts.js';
 import { shownThread } from './greet.js';
 
@@ -14,7 +14,7 @@ const mark = document.getElementById('chat-private');
 export const isPrivate = () => (newDraft() ? chosen.has(newDraft()) : known.has(getConvId()));
 // What goes with the first message of a chat, typed or said; nothing with the later ones.
 export function opening() {
-  if (!serverMode() || !newDraft()) return {};
+  if (!newDraft()) return {};
   if (isPrivate()) return { private: true };
   const thread = shownThread();
   return thread ? { thread: thread.id } : {};
@@ -30,8 +30,8 @@ export function knownPrivate(ids) { for (const id of ids) known.add(id); paint()
 
 let seen = '';
 function paint() {
-  const on = serverMode() && isPrivate();
-  button.hidden = !serverMode() || !newDraft();
+  const on = isPrivate();
+  button.hidden = !newDraft();
   button.setAttribute('aria-pressed', String(on));
   mark.hidden = !on;
   const now = `${on} ${getConvId()}`;

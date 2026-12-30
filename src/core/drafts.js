@@ -1,7 +1,7 @@
 // What is typed and not sent yet stays with its chat: it is put away when another chat opens and comes back with its own, after a reload
 // too. Files stay with their chat as well, in memory only (attachments.js). A chat nothing was sent in yet has no place in the list, so it
 // shares one draft with the next new chat (one for Chat, one for Code) and nothing typed there can get lost. chat-ui.js says which chat is open.
-import { serverMode, getConvId } from './server-link.js';
+import { getConvId } from './server-link.js';
 import { currentPage } from './whiteboard-mode.js';
 import { hasAttachments, openQueue, renameQueue, forgetQueue } from './attachments.js';
 import { toggleLatexMode } from './latex-mode.js';
@@ -31,7 +31,7 @@ try {
 
 let open = null; // the open chat's id, null while nothing was sent in it
 const keyOf = (id) => id ?? (currentPage() === 'code' ? 'new-code' : 'new-chat');
-if (serverMode()) { try { if (localStorage.getItem(UNSENT) !== getConvId()) open = getConvId(); } catch { open = getConvId(); } }
+{ try { if (localStorage.getItem(UNSENT) !== getConvId()) open = getConvId(); } catch { open = getConvId(); } }
 let key = keyOf(open);
 openQueue(key);
 

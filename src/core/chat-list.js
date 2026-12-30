@@ -12,7 +12,7 @@ import { ask } from './ask.js';
 import { listProjects, getProjectById, onProjects, createProject, updateProject, deleteProject } from './projects.js';
 import { icon } from '../icons/index.js';
 import { pageZoom } from './zoom.js';
-import { serverMode, getConvId, chatStates, onLink, chatLock } from './server-link.js';
+import { getConvId, chatStates, onLink, chatLock } from './server-link.js';
 import { knownPrivate } from './private-chat.js';
 
 const $ = (id) => document.getElementById(id);
@@ -122,7 +122,7 @@ function setState(node, st, name) {
   if (node.classList.contains('chat-item')) node.title = st ? `${name}: ${STATE_TEXT[st].toLowerCase()}` : name;
 }
 function syncStates() {
-  const states = serverMode() ? chatStates() : new Map();
+  const states = chatStates();
   const nameOf = new Map(sessions.map((s) => [s.id, s.name || 'Untitled']));
   for (const b of list.querySelectorAll('.chat-item')) setState(b, states.get(b.dataset.id) ?? null, nameOf.get(b.dataset.id) ?? '');
   const shown = new Set([...list.querySelectorAll('.chat-item')].map((b) => b.dataset.id));
@@ -402,7 +402,7 @@ async function deleteChats(ids) {
   const yes = await ask({
     title: one ? 'Delete this chat?' : `Delete ${chats(ids.length)}?`,
     text: one ? `"${one.name || 'Untitled'}" will be deleted. This cannot be undone.` : 'This cannot be undone.',
-    note: serverMode() && sessions.some((s) => ids.includes(s.id) && !s.private) ? `What JARVIS learned from ${one ? 'it' : 'them'} stays. See Memory.` : '',
+    note: sessions.some((s) => ids.includes(s.id) && !s.private) ? `What JARVIS learned from ${one ? 'it' : 'them'} stays. See Memory.` : '',
     action: one ? 'Delete chat' : `Delete ${chats(ids.length)}`,
     danger: true,
   });
@@ -631,7 +631,7 @@ registerContext('.chat-item', (el) => { if (picked.size > 1 && picked.has(el.dat
 // the title above the conversation opens the menu of the chat that is open (nothing to offer before the chat is saved)
 const titleBtn = $('chat-title-btn');
 registerContext('#chat-title-btn', () => {
-  const s = sessions.find((x) => x.id === (current || (serverMode() ? getConvId() : '')));
+  const s = sessions.find((x) => x.id === (current || getConvId()));
   if (!s) return [];
   const rowBtn = list.querySelector(`.chat-item[data-id="${s.id}"]`);
   return chatMenu(s, rowBtn ?? titleBtn);
@@ -640,7 +640,7 @@ titleBtn.addEventListener('click', () => openMenuAt(titleBtn, titleBtn));
 
 // --- the header's own buttons: back and forward through the chats opened so far, pin, export, search ---------------------
 const hBack = $('head-back'), hFwd = $('head-fwd'), hPin = $('head-pin'), hExport = $('head-export'), hSearch = $('head-search');
-const openId = () => current || (serverMode() ? getConvId() : '');
+const openId = () => current || getConvId();
 const openChat = () => sessions.find((x) => x.id === openId());
 let hist = [], pos = -1;
 function syncHead() {

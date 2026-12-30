@@ -1,11 +1,9 @@
 // The Outputs tab: every file JARVIS gave you in this session, sorted by type. Each type is a folder you can fold; a click on a file
-// shows its raw code (with a Copy button, and for an artifact a button that opens it as a tab). Artifacts and files the agent
-// created or wrote are listed; a file the agent only edited is in Changes.
+// shows its raw code (with a Copy button, and for an artifact a button that opens it as a tab). Artifacts are listed.
 import { visibleArtifacts, onArtifactsChange } from './artifacts.js';
 import { chatLock } from './server-link.js';
 import { fileNameFor, openArtifact } from './whiteboard.js';
 import { highlightCode } from './markdown.js';
-import { changedFiles } from './cli-page.js';
 import { icon } from '../icons/index.js';
 import { $, el, onTabPaint } from './panel-ui.js';
 
@@ -13,19 +11,11 @@ const TYPES = { html: 'HTML pages', svg: 'SVG images', md: 'Markdown', mmd: 'Mer
 const HLJS = { html: 'xml', svg: 'xml', md: 'markdown', mmd: '', json: 'json', txt: '', css: 'css', js: 'javascript', mjs: 'javascript', ts: 'typescript', py: 'python', rs: 'rust', sh: 'bash', ps1: 'powershell', csv: '' };
 const extOf = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : 'txt');
 
-function files() {
-  const out = visibleArtifacts().map((a) => {
-    const name = fileNameFor(a);
-    const v = a.versions.at(-1);
-    return { key: `a:${a.id}`, name, ext: extOf(name), content: v.content, at: v.time, note: a.versions.length > 1 ? `${a.versions.length} versions` : null, artifactId: a.id };
-  });
-  for (const f of changedFiles()) {
-    if (f.kind === 'EDIT') continue;
-    const name = f.path.split(/[\\/]/).pop();
-    out.push({ key: `f:${f.path}`, name, ext: extOf(name), content: f.after ?? '', at: Date.now(), note: f.path.includes('/') || f.path.includes('\\') ? f.path : null, artifactId: null });
-  }
-  return out;
-}
+const files = () => visibleArtifacts().map((a) => {
+  const name = fileNameFor(a);
+  const v = a.versions.at(-1);
+  return { key: `a:${a.id}`, name, ext: extOf(name), content: v.content, at: v.time, note: a.versions.length > 1 ? `${a.versions.length} versions` : null, artifactId: a.id };
+});
 
 const folded = new Set(); // type folders the person closed
 let viewing = null;      // key of the file open in the viewer
@@ -45,7 +35,7 @@ function listView() {
     items.sort((a, b) => b.at - a.at).forEach((f) => {
       const b = el('button', { type: 'button', className: 'out-file', title: f.note ?? f.name });
       b.innerHTML = icon('file', { size: 16 });
-      b.append(el('span', { className: 'out-fname', textContent: f.name }), el('span', { className: 'out-fnote', textContent: f.note && !f.note.includes('/') && !f.note.includes('\\') ? f.note : '' }));
+      b.append(el('span', { className: 'out-fname', textContent: f.name }), el('span', { className: 'out-fnote', textContent: f.note ?? '' }));
       b.addEventListener('click', () => show(f));
       d.append(b);
     });
@@ -66,7 +56,7 @@ function show(f) {
   $('out-body').scrollTop = 0;
   // an artifact can also open as a tab with its preview
   $('out-viewer').querySelector('.out-open')?.remove();
-  if (f.artifactId) {
+  {
     const b = el('button', { type: 'button', className: 'av-btn av-act out-open', title: 'Open it as a tab with its preview' });
     b.innerHTML = `${icon('artifacts', { size: 16 })}<span>Open as tab</span>`;
     b.addEventListener('click', () => openArtifact(f.artifactId));
@@ -91,4 +81,3 @@ const tab = onTabPaint('outputs', () => {
 document.addEventListener('jarvis:session-name', tab.poke);
 chatLock.onChange(tab.poke);
 onArtifactsChange(tab.poke);
-document.addEventListener('jarvis:changes', tab.poke);

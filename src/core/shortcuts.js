@@ -9,7 +9,6 @@ import { toggleLatexMode } from './latex-mode.js';
 
 const input = document.getElementById('hud-chat-input');
 const PANEL = { d: 'changes', b: 'browser', f: 'files' }; // with Shift
-const PRESETS = ['btn-code', 'btn-abliterated', 'btn-general']; // the model menu, top to bottom
 
 export const SHORTCUTS = [
   { keys: 'Ctrl+B', does: 'Show or hide the workspace beside the chat' },
@@ -27,12 +26,10 @@ export const SHORTCUTS = [
   { keys: 'Esc or Ctrl+.', does: 'Stop the reply that is running (Esc closes an open menu or dialog first)' },
   { keys: 'Ctrl+Shift+J', does: 'Jarvis Mode: only JARVIS and your voice (again, or Esc, to go back)' },
   { keys: 'Space (in Jarvis Mode)', does: 'Hold to talk, or press to start and press again to send' },
-  { keys: 'Ctrl+M', does: 'Microphone on or off' },
-  { keys: 'F8 (hold)', does: 'Talk while held, release to send (keys are in config/voice.json)' },
-  { keys: 'F9', does: 'Press to start talking, press again to send' },
-  { keys: 'Ctrl+Shift+1 to 3', does: 'Model: Bonsai 2.5, Qwen 3.8 Abliterated, Qwen 3' },
+  { keys: 'Ctrl+M', does: 'Talk: press to start, press again to send' },
+  { keys: 'Ctrl+Space (hold)', does: 'Talk while held, release to send' },
   { keys: 'Shift+Tab (in the message field)', does: 'On the Code page, the permission mode: Auto, Manual (asks before every change), Plan' },
-  ];
+];
 
 function togglePanelNumber(n) {
   const artifact = visibleArtifacts()[n - 1];
@@ -46,8 +43,7 @@ function run(e) {
   const key = e.key.toLowerCase();
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
   if (e.shiftKey && key !== '+') {
-    if (digit && Number(digit) <= PRESETS.length) document.getElementById(PRESETS[Number(digit) - 1])?.click();
-    else if (key === 'j') document.dispatchEvent(new CustomEvent('jarvis:mode'));
+    if (key === 'j') document.dispatchEvent(new CustomEvent('jarvis:mode'));
     else if (key === 'o') document.getElementById('new-chat').click();
     else if (PANEL[key]) openWidget(PANEL[key]);
     else return false;
