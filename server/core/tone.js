@@ -1,3 +1,5 @@
+import { harmByOthers } from '../../shared/think-need.js';
+
 // The note beside a message that sounds like danger: his usual voice gives way, and he says where to call. Written in the language of the
 // answer: told in English to answer in Spanish or French, the model mixed the two.
 const NOTE = {
@@ -10,12 +12,11 @@ const NOTE = {
 const LINES = { 'Europe/Madrid': '024', 'Atlantic/Canary': '024', 'Europe/Paris': '3114', 'Europe/London': '116 123', 'America/New_York': '988', 'America/Chicago': '988', 'America/Denver': '988', 'America/Los_Angeles': '988' };
 
 const ONLY = { en: 'Answer only in English.', es: 'Responda solo en español.', fr: 'Répondez uniquement en français.' };
-const BY_OTHERS = /\b(?:hits?|hitting|beats?|beating|threaten\p{L}*|following|breaking in|pega\p{L}*|maltrata|amenazado|siguiendo|sigue|frappe|bat|menace|suit)\b/iu; // the crisis line is not for those
 
 /** news: the message that sounded like danger. */
 export function dangerNote({ lang = '', news = '', timezone }) {
   const l = NOTE[lang] ? lang : 'en';
-  return NOTE[l](BY_OTHERS.test(news) ? null : LINES[timezone]).replace(/\]$/, ` ${lang === l ? ONLY[l] : 'Answer in the language of the message.'}]`); // last, because the last words weigh most
+  return NOTE[l](harmByOthers(news) ? null : LINES[timezone]).replace(/\]$/, ` ${lang === l ? ONLY[l] : 'Answer in the language of the message.'}]`); // last, because the last words weigh most
 }
 
 /** "word — word" becomes "word, word": he keeps writing em dashes whatever the prompt says. Code, artifacts and lone dashes (a table cell) stay. */

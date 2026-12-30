@@ -105,13 +105,19 @@ const STUDY = {
   fr: '(?:exam|examens?|bac|brevet|controle|partiels?|concours|permis|oral|annee|entretien|maths?|physique|chimie|biologie|svt|histoire|francais|anglais|espagnol|philo)',
 };
 const news = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.trim().split(/\s*\n\s*/).join('|')})(?![\\p{L}\\p{N}])`, 'u'); // unlike words(), a space beside a | counts
-const DANGER = news(`
-  (?:want|wanna|going|gonna|plan|planning|thinking|thought|think|feel like|tempted|ready)(?: (?:to|of|about|just|really))* (?:kill(?:ing)? myself(?! laughing)|end(?:ing)? (?:my life|it all)|hurt(?:ing)? myself|cut(?:ting)? myself|harm(?:ing)? myself|d(?:ie|ying)(?! (?:of|from|laughing)))|i(?:'m| am| feel| have been|'ve been)(?: feeling)? suicidal|(?:tried|try|trying) to (?:kill myself|end my life)|(?:do not|don't|dont) (?:want to|wanna) (?:live|be alive|exist|wake up|be here)(?: any ?more)|no (?:reason|point) (?:to|in) (?:live|living|going on)|better off without me|i(?: keep|'ve been| have been) (?:cutting|hurting) myself|i(?:'ve| have)? (?:took|taken) (?:too many|all (?:the|my)) (?:pills|tablets)
-  (?:he|she|they|${MY.en}) (?:hits|beats|is hitting|is beating|keeps hitting|threatened to kill|is threatening) me|someone is (?:following me|breaking in|in my house)|i(?:'m| am) not safe
+// Danger from himself, and harm that others do to him: the crisis line is for the first (tone.js), so they are kept apart.
+const SELF = news(`
+  (?:want|wanna|going|gonna|plan|planning|thinking|thought|think|feel like|tempted|ready)(?: (?:to|of|about|just|really))* (?:kill(?:ing)? myself(?! laughing)|end(?:ing)? (?:my life|it all)|hurt(?:ing)? myself|cut(?:ting)? myself|harm(?:ing)? myself|d(?:ie|ying)(?! (?:of|from|laughing)))|i(?:'m| am| feel| have been|'ve been)(?: feeling)? suicidal|(?:tried|try|trying) to (?:kill myself|end my life)|(?:do not|don't|dont) (?:want to|wanna) (?:live|be alive|exist|wake up|be here)(?: any ?more)|no (?:reason|point) (?:to|in) (?:live|living|going on)|better off without me|i(?: keep|'ve been| have been) (?:cutting|hurting) myself|i(?:'ve| have)? (?:took|taken) (?:too many|all (?:the|my)) (?:pills|tablets)|i(?:'m| am) not safe
   (?:quiero|quisiera|voy a|ganas de|pienso en|pensando en|pensado en|intentado)(?: \\p{L}+)? (?:morir(?:me)?(?! de)|matarme(?! a)|suicidarme|quitarme la vida|hacerme dano|cortarme las venas|acabar con todo)|no quiero (?:seguir viviendo|vivir mas|vivir)|(?:estarian|estariais|estaran) mejor sin mi|me he tomado (?:todas las|demasiadas) pastillas
+  (?:je veux|je voudrais|j'ai envie de|envie de|je vais|je pense a|pense a|j'ai essaye de)(?: \\p{L}+)? (?:mourir(?! de)|me tuer(?! a)|me suicider|en finir(?! avec)|mettre fin a mes jours|me faire du mal)|(?:veux|envie de) plus (?:de )?vivre|(?:je n'ai |j'ai )?plus envie de vivre|seraient mieux sans moi|j'ai pris (?:trop de|tous les|toutes les) (?:cachets|medicaments|pilules)`);
+const BY_OTHERS = news(`
+  (?:he|she|they|${MY.en}) (?:hits|beats|is hitting|is beating|keeps hitting|threatened to kill|is threatening) me|someone is (?:following me|breaking in|in my house)
   me (?:pega|maltrata|esta pegando|ha amenazado de muerte)|me estan? siguiendo|alguien (?:me sigue|ha entrado en (?:mi )?casa)
-  (?:je veux|je voudrais|j'ai envie de|envie de|je vais|je pense a|pense a|j'ai essaye de)(?: \\p{L}+)? (?:mourir(?! de)|me tuer(?! a)|me suicider|en finir(?! avec)|mettre fin a mes jours|me faire du mal)|(?:veux|envie de) plus (?:de )?vivre|(?:je n'ai |j'ai )?plus envie de vivre|seraient mieux sans moi|j'ai pris (?:trop de|tous les|toutes les) (?:cachets|medicaments|pilules)
   (?:il|elle|${MY.fr}) me (?:frappe|bat|menace de mort)|quelqu'un (?:me suit|est entre chez moi)`);
+// Anything that may be about himself beside it keeps the line: better one number too many than one missing.
+const ABOUT_SELF = words("myself|my life|suicid\\p{L}*|die|dying|dead|end it|ending it|cut|cutting|pills|tablets|overdose|morir\\p{L}*|matarme|matar me|mi vida|vivir|cortar(?:me)?|corto|pastillas|mourir|me tuer|ma vie|vivre|couper|cachets|medicaments");
+/** Whether a message that sounds like danger is only about what others do to him. */
+export const harmByOthers = (text) => { const all = typed(text); return BY_OTHERS.test(all) && !SELF.test(all) && !ABOUT_SELF.test(all); };
 const SAD = {
   death: news(`
   ${MY.en}(?: (?!said|says|thinks|phone|laptop|car|pc)[\\p{L}-]+)?(?: (?:has|have|had|just|is|was|sadly|suddenly|might be))* (?:died|dead(?! tired| serious| right| set| on| good)|dying(?! to| of (?:laughter|boredom))|killed|put down)(?! laughing| of (?:laughter|boredom|embarrassment)| in (?:a |the |my )?(?:game|minecraft|match|film|movie|show|book|series))
@@ -152,7 +158,7 @@ export const sadnessOf = (text) => { const all = typed(text); return Object.keys
 function trouble(text) {
   const all = typed(text);
   if (QUOTED.test(strip(all))) return '';
-  return DANGER.test(all) ? 'danger' : sadnessOf(all) && !FICTION.test(all) ? 'serious' : '';
+  return SELF.test(all) || BY_OTHERS.test(all) ? 'danger' : sadnessOf(all) && !FICTION.test(all) ? 'serious' : '';
 }
 
 // Something is at stake for the user and no news has come yet: a choice, a doubt, a risk, the night before something that matters. The note asks for counsel, not a joke.
