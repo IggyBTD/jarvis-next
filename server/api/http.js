@@ -120,6 +120,8 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       if (!verdict.ok) return json(res, verdict.status, { error: verdict.status === 429 ? 'too many attempts' : verdict.status === 403 ? 'this token cannot use this route' : 'unauthorized' }, cors);
 
       if (need.includes('model') && (p.startsWith('/v1/') || p === '/v1')) return llmProxy.handle(req, res, verdict.principal);
+      // a device that may only start JARVIS (the home-screen launcher) reads nothing here
+      if (devices && verdict.principal.role === 'ui' && !devices.can(verdict.principal, 'chat', { ip }).ok) return json(res, 403, { error: 'this device may not do that' }, cors);
       if (req.method === 'GET' && p === '/health') return json(res, 200, await health({ fresh: url.searchParams.get('fresh') === '1' }), cors);
       if (bundle && p === '/api/bundle' && req.method === 'GET' && ['machine', 'ui'].includes(verdict.principal.role)) { // a machine updates itself from here; the bundle holds code and config, never tokens
         const zip = await bundle();

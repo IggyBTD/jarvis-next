@@ -47,7 +47,8 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     if (c.ws.bufferedAmount > MAX_BUFFER) { c.ws.close(1013, 'too slow'); return; }
     c.ws.send(JSON.stringify(obj));
   };
-  const broadcast = (obj) => { for (const c of clients) { const o = chatLock ? chatLock.redact(who(c), obj) : obj; if (o) send(c, o); } };
+  // only a window that said hello hears anything
+  const broadcast = (obj) => { for (const c of clients) { if (!c.hello) continue; const o = chatLock ? chatLock.redact(who(c), obj) : obj; if (o) send(c, o); } };
   // A refused chat message is answered as that chat's error: the app is waiting for a reply to it, and would wait for ever. unsent: it is
   // saved nowhere, so the app puts the words back into the message field.
   const unsent = (c, m, reason) => send(c, { type: 'chat.error', convId: typeof m.convId === 'string' ? m.convId : DEFAULT_CONV, id: typeof m.id === 'string' ? m.id : undefined, unsent: true, reason });
@@ -197,6 +198,8 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
     const ip = callerIp(req);
     const verdict = auth.check(header, { roles: ['ui'], ip });
     if (!verdict.ok) return refuse(verdict.status === 429 ? 429 : verdict.status === 403 ? 403 : 401, 'Unauthorized');
+    // a launcher (scope start) only rings the PC's starter: everything on this socket is chat
+    if (devices && !devices.can(verdict.principal, 'chat', { ip }).ok) return refuse(403, 'Forbidden');
     wss.handleUpgrade(req, socket, head, (ws) => {
       // the bearer is kept in memory so sweep() can ask the device store whether it still holds (revoked or rotated: closed)
       const id = `ui-${Math.random().toString(36).slice(2, 10)}`;
@@ -237,7 +240,7 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
   const here = () => [...clients].filter((c) => c.hello && c.ws.readyState === 1 && isLoopback(c.ip) && may(c, 'chat').ok).sort((a, b) => (b.used ?? 0) - (a.used ?? 0))[0];
 
   return {
-    clientCount: () => clients.size,
+    clientCount: () => [...clients].filter((c) => c.hello).length, // who can be asked: a socket that said nothing is nobody
     hasLocal: () => !!here(),
     toLocal: (obj) => { const c = here(); if (c) send(c, obj); return !!c; },
     buildState, broadcast, sweep,
