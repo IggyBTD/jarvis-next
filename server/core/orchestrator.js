@@ -126,7 +126,8 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const [built, lent] = await Promise.all([prompts.build(target, { now: now() }), source === 'agent' ? null : lentNote(router, target)]);
       if (lent) { conv.unlocked.add('browser'); conv.taint = markTainted(stateOf(conv), lent.why, now().toISOString()); } // a tab of the person's is his to use: he knows of it, has the tools, and has read its title
       // what he always has in mind: the same text on every turn of this chat, or the model server reads all of it again (L-08)
-      const system = [built, mind?.prompt(conv, { locked: chatsLocked }), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
+      const known = mind?.prompt(conv, { locked: chatsLocked });
+      const system = [built, known, voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
       // whether this message needs a think, from its own words (a finished background task is no message: a short one)
       const asked = conv.messages.filter((m) => m.role === 'user').slice(-2);
       const own = resume || !mind || !['user', 'voice'].includes(source) ? null : mind.phrase({ conv, text }); // a phrase of his own: "lock me in"
@@ -137,6 +138,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const about = { ...mood, lang }; // for the note that goes with it (prompt-builder.js)
       // what comes to mind with this message: once for all its steps, in the request only
       const minded = resume || !mind ? '' : mind.forTurn({ conv, text, kind, need, voice: voiceMode, thread: asked.length === 1 ? thread : null, locked: chatsLocked });
+      const holdsMemory = !!(known || minded || mind?.profile()); // his memory is in the prompt, recalled or not (tool-router.js: addresses)
       let failed = false; // a tool of the last step did not work
       let calls = 0;
       let turnChars = 0;
@@ -215,7 +217,7 @@ ${effortNote(effort)}` : ''}${lent ? `\n\n${lent.text}` : ''}${minded ? `\n\n${m
             // the chat's taint is read fresh for every call (a mail read earlier in this same batch counts), and set by any result that
             // carries someone else's text (server/core/taint.js); it is saved with the chat and lasts as long as the chat
             // a chat that looked back into his memory holds private things: from then on nothing leaves in an address unasked, as after a mail
-            const r = await router.invoke(c, { target, source, actions: calls - (perTool.get('set_tasks') ?? 0), chatsLocked, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), taintScreen: conv.recalled ? null : screenOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
+            const r = await router.invoke(c, { target, source, actions: calls - (perTool.get('set_tasks') ?? 0), chatsLocked, holdsMemory, convId: conv.id, signal: ctl.signal, conversation: conv, tainted: isTainted(stateOf(conv)), taintWeb: isWebOnly(stateOf(conv)) && !conv.recalled, taintLent: conv.recalled ? null : lentOnly(stateOf(conv)), taintScreen: conv.recalled ? null : screenOnly(stateOf(conv)), offered: new Set(sel.names ?? []) });
             const why = taintOf(c.name, r);
             if (r.ok && (c.name === 'recall' || c.name === 'list_memories')) conv.recalled = true;
             if (why) conv.taint = markTainted(stateOf(conv), why, now().toISOString());
