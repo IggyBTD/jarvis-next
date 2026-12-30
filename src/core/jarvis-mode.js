@@ -200,12 +200,13 @@ function down() {
   downAt = performance.now();
   begin();
 }
-function up() {
+function up(e) {
   if (!downAt) return;
   const held = performance.now() - downAt > HOLD_MS;
   downAt = 0;
-  if (!talking()) return;
-  if (held) finish(); else if (phase() === 'listening') say('hint', 'Press again to send');
+  const lost = e?.type === 'blur' || e?.type === 'pointercancel'; // the release will never be seen
+  // also when nothing is heard yet: a hold let go at the permission prompt must not start a recording afterwards
+  if (held || (lost && phase() !== 'listening')) finish(); else if (phase() === 'listening') say('hint', 'Press again to send');
 }
 talkBtn.addEventListener('pointerdown', (e) => { if (e.button === 0) { talkBtn.setPointerCapture(e.pointerId); down(); } });
 talkBtn.addEventListener('pointerup', up);

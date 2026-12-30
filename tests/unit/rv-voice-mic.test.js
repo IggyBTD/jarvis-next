@@ -126,6 +126,27 @@ test('off and on again while it opens: one stream, and it is on', async () => {
   assert.equal(switches.getSwitches().mic, true);
 });
 
+for (const [name, letGo] of [['released', () => key('keyup', 'F8')], ['lost to another window', () => win.fire('blur')]]) {
+  test(`the hold key ${name} while voice is starting: nothing records afterwards`, async () => {
+    await reset();
+    key('keydown', 'F8'); letGo();
+    await openAll();
+    assert.equal(voice.voicePhase(), 'listening');
+    assert.ok(!log.includes('sending true'), log.join(', '));
+  });
+}
+
+test('a hold key still down when voice is ready records, and the talk key twice before that does not', async () => {
+  await reset();
+  key('keydown', 'F8'); await openAll();
+  assert.ok(log.includes('sending true'));
+  key('keyup', 'F8');
+  await reset();
+  key('keydown', 'F9'); key('keyup', 'F9'); key('keydown', 'F9');
+  await openAll();
+  assert.ok(!log.includes('sending true'), log.join(', '));
+});
+
 test('server voice: silence right after a talk, or while the microphone opens, leaves no track live', async () => {
   await reset();
   globalThis.rvServer = true;
@@ -141,10 +162,20 @@ test('server voice: silence right after a talk, or while the microphone opens, l
   } finally { globalThis.rvServer = false; }
 });
 
-test('Jarvis Mode: leaving closes the microphone in both voices', async () => {
+test('Jarvis Mode: a hold released at the permission prompt cancels, and leaving closes the microphone in both voices', async () => {
   await import('../../src/core/jarvis-mode.js');
+  const button = byId.get('jm-talk');
   globalThis.rvPage = 'jarvis';
   doc.fire('jarvis:page');
+  const press = async (ms) => { button.fire('pointerdown'); const from = performance.now(); while (performance.now() - from < ms) await new Promise((ok) => setTimeout(ok, 20)); };
+
+  log.length = 0; await press(400); button.fire('pointerup');
+  assert.deepEqual(log, ['talk', 'stop'], 'held, then let go');
+  log.length = 0; await press(0); win.fire('blur');
+  assert.deepEqual(log, ['talk', 'stop'], 'the prompt took the window');
+  log.length = 0; await press(0); button.fire('pointerup');
+  assert.deepEqual(log, ['talk'], 'a short press leaves it on for the second press');
+
   for (const server of [false, true]) {
     globalThis.rvServer = server; globalThis.rvPage = 'jarvis'; doc.fire('jarvis:page');
     log.length = 0; globalThis.rvPage = 'chat'; doc.fire('jarvis:page');

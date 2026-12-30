@@ -315,12 +315,21 @@ const inJarvisMode = () => document.body.dataset.page === 'jarvis'; // there eve
 document.addEventListener('keydown', (e) => {
   if (e.repeat || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === KEY_HOLD) { e.preventDefault(); if (!talk) beginTalk('hold'); }
-  else if (e.key === KEY_TOGGLE) { e.preventDefault(); if (talk) endTalk(); else beginTalk('toggle'); }
+  else if (e.key === KEY_TOGGLE) {
+    e.preventDefault();
+    if (talk) endTalk();
+    else if (pendingTalk === 'toggle') pendingTalk = null; // pressed again before voice was ready: that was "stop"
+    else beginTalk('toggle');
+  }
 });
+// A hold that ends before voice was ready must not start a recording later, with no key down.
+const dropPendingHold = () => { if (pendingTalk === 'hold') pendingTalk = null; };
 document.addEventListener('keyup', (e) => {
-  if (e.key === KEY_HOLD && talk === 'hold') endTalk();
+  if (e.key !== KEY_HOLD) return;
+  dropPendingHold();
+  if (talk === 'hold') endTalk();
 });
-window.addEventListener('blur', endTalk); // a key released while another window had focus is never seen
+window.addEventListener('blur', () => { dropPendingHold(); endTalk(); }); // a key released while another window had focus is never seen
 
 // Speech in a language that is not allowed was heard and dropped by the sidecar (config asr.languages).
 const LANGUAGE_NAMES = { en: 'English', es: 'Spanish', fr: 'French', it: 'Italian' };
