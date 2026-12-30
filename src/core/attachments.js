@@ -173,11 +173,29 @@ export function fileCard({ name, src, text = '', type = name.match(/\.([a-z0-9]{
   return card;
 }
 
+const ATTACHED = /\n*<attached-file name="([^"]*)"[^>]*>\n([\s\S]*?)\n<\/attached-file>/g;
+// The files and pictures of a message that was sent go back to the queue (Edit). A text file keeps the very block it was sent as, with what
+// it says about where it came from and whether it was cut. Pictures that were not kept with a saved chat cannot come back.
+export function putBackSent(content) {
+  const parts = Array.isArray(content) ? content : [{ type: 'text', text: content ?? '' }];
+  const files = parts.filter((p) => p.type === 'text').flatMap((p) => [...p.text.matchAll(ATTACHED)])
+    .map(([block, name, text]) => ({ name, kind: 'text', content: text, block: block.trim() }));
+  const pictures = parts.filter((p) => p.type === 'image_url').map((p) => {
+    const url = p.image_url.url;
+    const [head, data] = url.split(',');
+    const file = new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'picture', { type: head.slice(5).split(';')[0] });
+    return { name: 'Picture', kind: 'image', content: url, file };
+  });
+  if (!files.length && !pictures.length) return;
+  queue.items.unshift(...pictures, ...files);
+  notify();
+}
+
 // The reverse of takeAsContent for a saved message: what was typed, and the files that travelled inside it.
 // ponytail: a file that itself holds "</attached-file>" is cut there on the card; escape it if that ever matters.
 export function splitAttached(message) {
   const files = [];
-  const text = message.replace(/\n*<attached-file name="([^"]*)"[^>]*>\n([\s\S]*?)\n<\/attached-file>/g, (m, name, content) => {
+  const text = message.replace(ATTACHED, (m, name, content) => {
     files.push({ name, text: content.slice(0, 400) });
     return '';
   });
@@ -203,6 +221,7 @@ export function takeAsContent(text, budget = TEXT_BUDGET) {
   const images = taken.filter((i) => i.kind === 'image' || seen(i)).map((i) => (i.kind === 'image' ? { url: i.content, file: i.file } : { url: i.image, file: i.file }));
   const files = taken.map(previewOf);
   const blocks = textFiles.map((f, n) => {
+    if (texts[n].block) return texts[n].block; // sent before (putBackSent)
     const note = f.truncated ? ` truncated="first ${f.text.length} of ${f.total} characters"` : '';
     // from="screen": someone else's words, so the server taints the chat (server/core/screen-point.js FROM_SCREEN)
     return `<attached-file name="${f.name.replace(/"/g, "'").replace(/\n/g, ' ')}"${texts[n].kind === 'screen' ? ' from="screen"' : ''}${note}>\n${f.text}\n</attached-file>`;

@@ -1,0 +1,86 @@
+// From the review of 2026-12-29 (docs/decisions.md, RV).
+// The chat without the server: Retry and Edit keep what was attached, and Stop holds while the chat is being compacted.
+// Run alone: node --test --test-force-exit tests/browser/rv-chat.test.js
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+import { waitFor } from '../helpers.js';
+import { ROOT } from '../../server/core/config.js';
+
+const VITE_PORT = 5242;
+let vite; let browser;
+
+before(async () => {
+  vite = await createServer({ configFile: path.join(ROOT, 'vite.config.js'), server: { port: VITE_PORT, strictPort: true, hmr: false }, logLevel: 'error' });
+  await vite.listen();
+  browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }));
+});
+after(async () => { await browser?.close(); await vite?.close(); });
+
+const idle = (page) => page.waitForSelector('#dock-stop', { state: 'hidden' });
+const textOf = (m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => p.text ?? '').join(''));
+
+// A page with a fake LM Studio. asked: every chat request; hold(body) true: the request is left unanswered.
+async function open({ ctx = 40960, hold = () => false } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const asked = [];
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  await page.route('http://localhost:1234/**', (route) => {
+    const url = route.request().url();
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (url.endsWith('/api/v1/models')) { const m = (key) => ({ key, type: 'llm', max_context_length: ctx, loaded_instances: [{ id: key, config: { context_length: ctx } }] }); return route.fulfill({ headers: cors, json: { models: ['ternary-bonsai-2.5-27b', 'qwen/qwen3-14b'].map(m) } }); }
+    if (!url.endsWith('/v1/chat/completions')) return route.fulfill({ headers: cors, json: {} });
+    const body = JSON.parse(route.request().postData());
+    asked.push(body.messages);
+    if (hold(body)) return undefined;
+    return route.fulfill({ headers: { ...cors, 'Content-Type': 'text/event-stream' }, body: `data: ${JSON.stringify({ choices: [{ delta: { content: `answer ${asked.length}` } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } })}\n\ndata: [DONE]\n\n` });
+  });
+  await page.goto(`http://localhost:${VITE_PORT}/index.html`);
+  await page.waitForSelector('#hud-chat-input');
+  const send = async (text) => { const n = asked.length; await page.fill('#hud-chat-input', text); await page.keyboard.press('Enter'); await waitFor(() => asked.length > n); await idle(page); };
+  const attach = (name, text) => page.evaluate(async ([n, t]) => { await (await import('/src/core/attachments.js')).addFile(new File([t], n)); }, [name, text]);
+  const users = () => asked.at(-1).filter((m) => m.role === 'user').map(textOf);
+  return { page, asked, send, attach, users };
+}
+
+test('Retry and Edit send the attached file again', async () => {
+  const { page, asked, send, attach, users } = await open();
+  await send('one');
+  await attach('plan.txt', 'THE-FILE-TEXT');
+  await send('what is in it');
+  assert.match(users().at(-1), /THE-FILE-TEXT/);
+
+  await page.locator('.chat-regen').click();
+  await waitFor(() => asked.length === 3);
+  await idle(page);
+  assert.equal(users().filter((t) => /what is in it/.test(t)).length, 1);
+  assert.match(users().at(-1), /THE-FILE-TEXT/, 'Retry sends the file with the question');
+  assert.match(users()[0], /one/, 'the turn before is kept');
+
+  await page.locator('.chat-line.user').last().hover();
+  await page.locator('.chat-edit').last().click();
+  await waitFor(async () => await page.inputValue('#hud-chat-input') !== '');
+  assert.equal(await page.inputValue('#hud-chat-input'), 'what is in it');
+  await send('and the second line?');
+  assert.match(users().at(-1), /THE-FILE-TEXT/, 'Edit gives the file back to the message');
+  await page.context().close();
+});
+
+test('Stop while the chat is being compacted starts no reply', async () => {
+  const summary = (body) => !body.tools; // the request for the summary is the one without tools
+  const { page, asked, send } = await open({ ctx: 16000, hold: summary });
+  const long = 'word '.repeat(2200);
+  for (const n of [1, 2, 3, 4]) await send(`${n} ${long}`);
+  const before = asked.length;
+  await page.fill('#hud-chat-input', 'five');
+  await page.keyboard.press('Enter');
+  await waitFor(() => asked.length > before); // the summary, which never comes back
+  await page.locator('#dock-stop').click();
+  await idle(page);
+  await page.waitForTimeout(500);
+  assert.equal(asked.length, before + 1, 'no reply is asked for after Stop');
+  await page.context().close();
+});
