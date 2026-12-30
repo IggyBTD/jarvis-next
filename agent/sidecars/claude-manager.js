@@ -22,10 +22,12 @@ export function findClaude(env = process.env, platform = process.platform) {
 const readBody = (req) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > 20_000) { reject(new Error('body too large')); req.destroy(); } else c.push(d); }); req.on('end', () => { try { resolve(c.length ? JSON.parse(Buffer.concat(c).toString('utf8')) : {}); } catch { reject(new Error('body must be JSON')); } }); req.on('error', reject); });
 const reply = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 
-export function createClaudeManager({ workspaceDir, policy = {}, protect = [], env = process.env, spawnFn = spawn, command = findClaude(env), log = () => {} }) {
+export function createClaudeManager({ workspaceDir, policy = {}, protect = [], env = process.env, spawnFn = spawn, command = findClaude(env), platform = process.platform, log = () => {} }) {
   const events = new EventEmitter();
   const runs = new Map(); // runId -> child
   const emit = (e) => events.emit('event', e);
+  // Windows ends a process alone: the commands claude started would go on
+  const end = (child) => { if (platform !== 'win32' || !child.pid) return void child.kill(); spawnFn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill()); };
 
   function start({ runId, prompt, mode, folder }) {
     const cwd = folder ? path.join(workspaceDir, folder) : workspaceDir;
@@ -56,7 +58,7 @@ export function createClaudeManager({ workspaceDir, policy = {}, protect = [], e
   return {
     events,
     status: () => ({ installed: command === 'claude' ? null : fs.existsSync(command), running: runs.size, command: path.basename(command) }),
-    stop: async () => { for (const c of runs.values()) c.kill(); runs.clear(); },
+    stop: async () => { for (const c of runs.values()) end(c); runs.clear(); },
     async proxy(req, res, sub) {
       const p = sub.split('?')[0];
       try {
@@ -70,7 +72,7 @@ export function createClaudeManager({ workspaceDir, policy = {}, protect = [], e
         }
         if (req.method === 'POST' && p === '/abort') {
           const b = await readBody(req);
-          runs.get(b.runId)?.kill();
+          if (runs.has(b.runId)) end(runs.get(b.runId));
           return reply(res, 200, { ok: true });
         }
         return reply(res, 404, { error: 'not found' });
