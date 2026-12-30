@@ -4,9 +4,9 @@
 //! fetched, including through a redirect, so a page cannot steer the model at LM Studio or a router.
 use regex::Regex;
 use serde::Serialize;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
@@ -22,18 +22,67 @@ fn check_allowed() -> Result<(), String> {
     if ALLOWED.load(Ordering::SeqCst) { Ok(()) } else { Err("internet access is switched off".into()) }
 }
 
-/// Hosts that must never be fetched: this machine, the local network, link-local and the like.
-/// shortcut: checks the name and IP literals only, not what a public name resolves to (DNS
-/// rebinding); upgrade by resolving first if the agent ever runs unattended.
+fn private_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_broadcast() || o[0] == 0 || o[0] >= 224 || o[0] == 100 && (64..128).contains(&o[1])
+}
+
+fn private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => private_v4(ip),
+        IpAddr::V6(ip) => {
+            let s = ip.segments();
+            let v4 = |hi: u16, lo: u16| private_v4(Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)));
+            // IPv4 written as IPv6 reaches the IPv4 address: mapped, compatible, NAT64 and 6to4
+            if s[..5] == [0; 5] && (s[5] == 0xffff || s[5] == 0) || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return v4(s[6], s[7]);
+            }
+            if s[0] == 0x2002 {
+                return v4(s[1], s[2]);
+            }
+            ip.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xff80) == 0xfe80
+        }
+    }
+}
+
+/// Hosts that must never be fetched: this machine, the local network, link-local and the like. What a public name
+/// resolves to is checked by PublicOnly.
 pub fn is_private_host(host: &str) -> bool {
-    let h = host.trim_matches(|c| c == '[' || c == ']').to_lowercase();
+    let h = host.trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_lowercase();
     if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".lan") || h.ends_with(".internal") || !h.contains('.') && !h.contains(':') {
         return true;
     }
-    match h.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast() || ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]),
-        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified() || (ip.segments()[0] & 0xfe00) == 0xfc00 || (ip.segments()[0] & 0xffc0) == 0xfe80,
-        Err(_) => false,
+    h.parse::<IpAddr>().is_ok_and(private_ip)
+}
+
+/// One private address among them refuses the name: which one gets connected to is not ours to choose.
+fn public_only(addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
+    if addrs.iter().any(|a| private_ip(a.ip())) {
+        return Err("pages on this machine or the local network are not fetched".into());
+    }
+    Ok(addrs)
+}
+
+/// The names of the proxies set in the environment. Their own lookup goes through the resolver too, and they are often local.
+fn proxy_hosts() -> Vec<String> {
+    ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"].iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .filter_map(|v| reqwest::Url::parse(&v).or_else(|_| reqwest::Url::parse(&format!("http://{v}"))).ok()?.host_str().map(str::to_string))
+        .collect()
+}
+
+/// The client's DNS lookup, so that a public name pointing at this machine or network is refused, on every redirect too.
+struct PublicOnly;
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let mut addrs: Vec<SocketAddr> = (name.as_str(), 0).to_socket_addrs()?.collect();
+            if !proxy_hosts().iter().any(|p| p.eq_ignore_ascii_case(name.as_str())) {
+                addrs = public_only(addrs)?;
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
     }
 }
 
@@ -53,6 +102,7 @@ fn client() -> &'static reqwest::blocking::Client {
         reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(15))
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS")
+            .dns_resolver(Arc::new(PublicOnly))
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() >= 5 || public_url(attempt.url()).is_err() { attempt.stop() } else { attempt.follow() }
             }))
@@ -330,5 +380,32 @@ mod tests {
         let hits = parse_searxng(r#"{"results":[{"title":"A","url":"https://a.org","content":"x"},{"title":"bad","url":"javascript:1"}]}"#, 8).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].url, "https://a.org");
+    }
+}
+
+#[cfg(test)]
+mod review_address_tests {
+    use super::*;
+
+    #[test]
+    fn other_spellings_of_a_private_address_are_refused() {
+        for h in ["localhost.", "nas.local.", "[::ffff:127.0.0.1]", "[::ffff:192.168.1.1]", "[::127.0.0.1]", "[64:ff9b::7f00:1]", "[2002:c0a8:101::1]", "0.1.2.3", "224.0.0.1", "[ff02::1]"] {
+            assert!(is_private_host(h), "{h}");
+        }
+        for h in ["example.com.", "[::ffff:8.8.8.8]", "[64:ff9b::808:808]", "[2606:4700::1111]"] {
+            assert!(!is_private_host(h), "{h}");
+        }
+    }
+
+    #[test]
+    fn a_public_name_that_points_inside_is_refused() {
+        let addr = |a: &str| std::net::SocketAddr::new(a.parse().unwrap(), 0);
+        assert!(public_only(vec![addr("127.0.0.1")]).is_err());
+        assert!(public_only(vec![addr("93.184.216.34"), addr("192.168.1.1")]).is_err());
+        assert_eq!(public_only(vec![addr("93.184.216.34")]).unwrap().len(), 1);
+        // the client's own lookup goes through the same check (localhost needs no network)
+        use reqwest::dns::Resolve;
+        let name: reqwest::dns::Name = "localhost".parse().unwrap();
+        assert!(tauri::async_runtime::block_on(PublicOnly.resolve(name)).is_err());
     }
 }
