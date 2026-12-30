@@ -4,6 +4,7 @@
 // Your normal `npm run tauri dev` (port 5174) is left alone.
 import { spawn, execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
+import { commandOf } from './launch-app.js';
 
 const only = process.argv[3];
 const versions = JSON.parse(readFileSync('tools/versions/versions.json', 'utf8')).filter((v) => !only || v.key === only);
@@ -13,7 +14,9 @@ const launch = (cmd, env = {}) => { const c = spawn('cmd.exe', ['/c', cmd], { de
 
 if (process.argv[2] === 'stop') {
   const pids = existsSync(PIDS) ? JSON.parse(readFileSync(PIDS, 'utf8')) : [];
-  for (const pid of pids) { try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' }); } catch { /* already gone */ } }
+  // a saved pid may be another program by now: only the two commands started below are stopped
+  const ours = /\bvite --port \d+ --strictPort\b|\btauri dev --config tools[\\/]versions[\\/][\w-]+\.json\b/;
+  for (const pid of pids.filter((p) => ours.test(commandOf(p)))) { try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' }); } catch { /* already gone */ } }
   for (const v of versions) {
     try { execSync(`powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ${v.port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"`, { stdio: 'ignore' }); } catch { /* none */ }
   }

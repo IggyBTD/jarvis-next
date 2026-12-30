@@ -19,30 +19,48 @@ const BROWSERS = {
 export const appId = (startUrl) => [...createHash('sha256').update(startUrl).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
 
 // Newest file change under these paths (files and folders, skipping node_modules and dist).
-const newest = (paths) => {
+const newest = (paths, root = ROOT) => {
   let t = 0;
   const walk = (p) => {
     let st; try { st = fs.statSync(p); } catch { return; }
     if (!st.isDirectory()) { t = Math.max(t, st.mtimeMs); return; }
     for (const n of fs.readdirSync(p)) if (n !== 'node_modules' && n !== 'dist') walk(path.join(p, n));
   };
-  paths.forEach((p) => walk(path.join(ROOT, p)));
+  paths.forEach((p) => walk(path.join(root, p)));
   return t;
 };
 const mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } };
 
+// The command line a process runs with now, '' when it cannot be told. A process id read from a file may belong to any program by now
+// (ids are reused, above all after a restart), so this is asked before anything is stopped.
+export function commandOf(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return '';
+  const [file, args] = process.platform === 'win32'
+    ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]]
+    : ['ps', ['-p', String(pid), '-o', 'command=']];
+  return String(spawnSync(file, args, { encoding: 'utf8', timeout: 10_000, windowsHide: true }).stdout ?? '').trim();
+}
+// Our server: started with its full path (background below) or by hand in this folder (npm run server).
+function isServer(command, root) {
+  const plain = (s) => { const p = s.replace(/\\/g, '/').replace(/"/g, ''); return process.platform === 'win32' ? p.toLowerCase() : p; };
+  const line = ` ${plain(command)} `;
+  return [`${plain(root)}/server/index.js`, 'server/index.js', './server/index.js'].some((s) => line.includes(` ${s} `));
+}
+
 // Makes the window show the code as it is now, whichever way the app is opened: rebuilds dist/ when src/ changed, and stops a
 // server that started before the last change to server/, shared/ or config/ (the launcher then starts a fresh one).
 // ponytail: the agent (agent/) is not restarted; add it here if agent changes need to show up on launch too.
-export async function freshen({ probe = reachable, port = 7410 } = {}) {
-  if (newest(['src', 'index.html', 'vite.config.js', 'package.json']) > mtime(path.join(ROOT, 'dist', 'index.html'))) {
+export async function freshen({ probe = reachable, port = 7410, root = ROOT } = {}) {
+  if (newest(['src', 'index.html', 'vite.config.js', 'package.json'], root) > mtime(path.join(root, 'dist', 'index.html'))) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: ROOT, stdio: 'ignore', windowsHide: true });
     if (r.status !== 0) fs.appendFileSync(path.join(ROOT, 'data', 'logs', 'launch.log'), `${new Date().toISOString()} build failed, opening the previous build
 `);
   }
-  const pidFile = path.join(ROOT, 'data', 'server.pid');
-  if (mtime(pidFile) && newest(['server', 'shared', 'config']) > mtime(pidFile)) {
-    try { process.kill(Number(fs.readFileSync(pidFile, 'utf8'))); } catch { /* already gone */ }
+  const pidFile = path.join(root, 'data', 'server.pid');
+  if (mtime(pidFile) && newest(['server', 'shared', 'config'], root) > mtime(pidFile)) {
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    if (!isServer(commandOf(pid), root)) return; // the file outlived the server: whatever has its number now is left alone
+    try { process.kill(pid); } catch { /* already gone */ }
     for (let i = 0; i < 20 && (await probe('127.0.0.1', port)); i++) await sleep(250);
   }
 }

@@ -41,3 +41,6 @@ dist-mac/
 docs/ui-shots/layout/
 data-*.err
 data-tauri-dev.out
+
+# process ids of a running scripts/versions.mjs
+tools/versions/.pids.json
