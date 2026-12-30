@@ -126,7 +126,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const [built, lent] = await Promise.all([prompts.build(target, { now: now() }), source === 'agent' ? null : lentNote(router, target)]);
       if (lent) { conv.unlocked.add('browser'); conv.taint = markTainted(stateOf(conv), lent.why, now().toISOString()); } // a tab of the person's is his to use: he knows of it, has the tools, and has read its title
       // what he always has in mind: the same text on every turn of this chat, or the model server reads all of it again (L-08)
-      const system = [built, mind?.prompt(conv), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
+      const system = [built, mind?.prompt(conv, { locked: chatsLocked }), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
       // whether this message needs a think, from its own words (a finished background task is no message: a short one)
       const asked = conv.messages.filter((m) => m.role === 'user').slice(-2);
       const own = resume || !mind || !['user', 'voice'].includes(source) ? null : mind.phrase({ conv, text }); // a phrase of his own: "lock me in"

@@ -190,10 +190,12 @@ export function createRecall({ store, conversations = null, now = () => new Date
 
   // ---- always in mind -----------------------------------------------------------------------------------------------------------
   // The story of last night, plus what the user asked for by hand since. Before the first night the strongest things he knows. Nothing delicate.
-  function always() {
-    const live = store.items({ state: 'live' }), byId = new Map(live.map((i) => [i.id, i]));
+  // locked: as with a message (C-06), nothing of what is coming up or of what was said between them. The facts about him stay.
+  function always({ locked = false } = {}) {
+    const live = store.items({ state: 'live' }).filter((i) => !(locked && ['thread', 'own', 'joke'].includes(i.kind))), byId = new Map(store.items({ state: 'live' }).map((i) => [i.id, i]));
     const { lines } = store.story();
-    const told = lines.filter((l) => !l.from.some((id) => byId.get(id)?.sensitive));
+    const hides = (l) => byId.get(l)?.sensitive || (locked && ['thread', 'own', 'joke'].includes(byId.get(l)?.kind));
+    const told = lines.filter((l) => !l.from.some(hides) && !(locked && l.part === 'now'));
     const inStory = new Set(told.flatMap((l) => l.from));
     const rest = live.filter((i) => !i.sensitive && !inStory.has(i.id) && !['joke', 'thread'].includes(i.kind)).sort((a, b) => b.pinned - a.pinned || (b.by === 'user') - (a.by === 'user') || b.vivid - a.vivid);
     const own = rest.filter((i) => i.pinned || i.by === 'user'), other = lines.length ? [] : rest.filter((i) => !own.includes(i) && i.sure === 'told');
