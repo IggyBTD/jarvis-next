@@ -428,7 +428,8 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   const sameModel = (a, b) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
   const profileFor = (key) => config.profiles?.[key] ?? Object.entries(config.profiles ?? {}).find(([k]) => sameModel(k, key))?.[1] ?? { thinkingMethod: 'chat_template_kwargs', thinking: { chat: false, tools: false, digest: false, agent: false } };
   // vision false on a model with a twin sends the requests to the twin; context is the budget the app plans history by
-  function applyProfile(key, { vision, context } = {}) {
+  function applyProfile(key, { vision, context, picked } = {}) {
+    if (picked !== undefined) pinned = picked; // a size the person chose stays, also for a profile that would grow by need
     const p = profileFor(key);
     config.modelId = key;
     config.requestModel = vision === false && p.vision?.textOnly ? p.vision.textOnly : key;

@@ -37,11 +37,12 @@ export function loadConfig({ configDir = process.env.JARVIS_CONFIG_DIR ?? path.j
   if (cfg.machines) {
     const ports = new Set([cfg.machines.server.port]);
     for (const [id, m] of Object.entries(cfg.machines.machines)) {
-      if (ports.has(m.agentPort) && m.host === cfg.machines.machines.pc?.host && id !== 'pc') problems.push(`machines.json: ${id}.agentPort ${m.agentPort} is already used`);
+      if (ports.has(m.agentPort) && m.host === cfg.machines.machines.pc?.host) problems.push(`machines.json: ${id}.agentPort ${m.agentPort} is already used`);
       ports.add(m.agentPort);
     }
     if (!cfg.machines.machines.pc || !cfg.machines.machines.mac) problems.push('machines.json: both "pc" and "mac" must be defined');
   }
+  if (cfg.schedules) { try { new Intl.DateTimeFormat('en', { timeZone: cfg.schedules.timezone }); } catch { problems.push(`schedules.json: timezone "${cfg.schedules.timezone}" is not a time zone`); } }
   if (cfg.actions) {
     const seen = new Set();
     for (const a of cfg.actions.actions) {

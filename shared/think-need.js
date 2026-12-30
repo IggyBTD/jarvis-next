@@ -26,7 +26,7 @@ const WORK = words(`
 const CORRECTION = new RegExp([
   "^(?:no|nope|non|nein)[ ,.:!]+(?!thanks|thank you|gracias|merci|problem|worries|need|pasa nada|importa)\\p{L}",
   "\\b(?:wrong|incorrect|not (?:right|true|correct|what i)|are you sure|that's not|that isn't|you (?:missed|forgot|said)|check (?:it |that )?again|try again|mistake)\\b",
-  "\\b(?:incorrecto|te equivocas|te has equivocado|esta mal|no es (?:cierto|verdad|correcto|asi|eso)|estas seguro|segur[oa]\\?|revisalo|intentalo otra vez|has dicho)\\b",
+  "\\b(?:incorrecto|te equivocas|te has equivocado|esta mal|no es (?:cierto|verdad|correcto|asi|eso)|estas segur[oa]|segur[oa](?=\\?)|revisalo|intentalo otra vez|has dicho)\\b",
   "\\b(?:c'est faux|faux|incorrecte?|tu te trompes|tu es sur|t'es sur|c'est pas|ce n'est pas|verifie|tu as dit|refais)\\b",
 ].join('|'), 'u');
 const CODE = /```|<attached-file|\$[^$\n]+\$|\\[a-z]+\{|=>|\)\s*\{|;\s*$|https?:\/\/\S+\s+\S+.*https?:\/\/|[>=^]=?\s*-?\d|\d\s*[-+*/x×÷^]\s*\d/m;

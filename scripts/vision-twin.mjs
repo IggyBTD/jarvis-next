@@ -18,7 +18,10 @@ for (const publisher of fs.readdirSync(root, { withFileTypes: true }).filter((d)
     fs.mkdirSync(twin, { recursive: true });
     for (const f of files.filter((n) => /\.gguf$/i.test(n) && !/^mmproj/i.test(n))) {
       const to = path.join(twin, f);
-      if (fs.existsSync(to)) { console.log(`already there: ${to}`); continue; }
+      // the same file, not only the same name: a model downloaded again leaves the old one behind in the twin
+      const id = (p) => fs.statSync(p, { bigint: true }).ino;
+      if (fs.existsSync(to) && id(to) === id(path.join(dir, f))) { console.log(`already there: ${to}`); continue; }
+      fs.rmSync(to, { force: true });
       fs.linkSync(path.join(dir, f), to);
       console.log(`linked: ${to}`);
       made += 1;

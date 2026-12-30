@@ -112,7 +112,6 @@ const T = {
   run_shown: (a) => [`Doing ${q(a.name, 50)} as you showed`, `Did ${q(a.name, 50)} as you showed`],
   mail_attachment: (a) => [`Opening the attachment${a.name ? ` ${q(a.name, 50)}` : ''}`, `Opened the attachment${a.name ? ` ${q(a.name, 50)}` : ''}`],
   microsoft_onedrive_read: () => ['Reading a file in OneDrive', 'Read a file in OneDrive'],
-  edit_file: (a) => [`Changing ${q(base(a.path), 50)}`, `Changed ${q(base(a.path), 50)}`],
   make_document: (a) => [`Making ${q(base(a.path), 50)}`, `Made ${q(base(a.path), 50)}`],
   transfer_file: (a) => [`Sending ${q(base(a.path), 50)} to the other computer`, `Sent ${q(base(a.path), 50)} to the other computer`],
   cancel_reminder: () => ['Cancelling a reminder', 'Cancelled a reminder'],
@@ -203,7 +202,7 @@ export function summarizeResult(name, data, error) {
 }
 
 // What a saved tool message says about how the call went (the router writes "[PC] name finished:", "... failed:", "... was not run:").
-export const resultState = (content) => { const s = String(content).slice(0, 300); return /needs approval and nobody/.test(s) ? 'queued' : /did not approve/.test(s) ? 'denied' : /Cancelled before|^The server stopped during this step/.test(s) ? 'stopped' : /\] \S+ finished:/.test(s) ? 'ok' : 'failed'; };
+export const resultState = (content) => { const s = String(content).slice(0, 300); return /\] \S+ finished:/.test(s.split('<untrusted')[0]) ? 'ok' : /needs approval and nobody/.test(s) ? 'queued' : /did not approve/.test(s) ? 'denied' : /Cancelled before|^The server stopped during this step/.test(s) ? 'stopped' : 'failed'; };
 
 // A saved tool message ("[PC] name finished:\n<untrusted ...>{json}</untrusted>") back into a summary, for chats that are reopened.
 export function summarizeSaved(name, content) {

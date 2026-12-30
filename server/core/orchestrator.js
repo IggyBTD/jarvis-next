@@ -1,5 +1,5 @@
 // The chat loop: one user message -> model -> tool calls through the router -> model ... -> answer.
-// Limits per turn (models.json): 100 model calls and 200 tool calls by default, a runaway guard only, and at most maxCallsPerTool (20) calls
+// Limits per turn (models.json): no cap on model or tool calls unless one is set there, and at most maxCallsPerTool (200) calls
 // of any one tool, whatever its arguments (F5-1: an injected loop that varies its arguments stops there). The target is bound when the turn starts and
 // stays for the whole turn. The user can abort at any time; the conversation never keeps a tool call without a result.
 import { fit, estimateTokens, NO_VISION } from './conversations.js';
