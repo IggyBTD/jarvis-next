@@ -105,6 +105,7 @@ let wanted = false;
 let fresh = false; // a new connection whose first `state` has not come yet
 // A socket can die without a close (a Mac waking, another network): it is asked for a sign of life and replaced without one.
 let unanswered = 0; // the timer of a ping nothing has come back for
+let beat = 0; // asks every 25 seconds while the window is looked at; runs only while a connection is wanted
 const heard = () => { clearTimeout(unanswered); unanswered = 0; }; // anything the server says is a sign of life
 function probe() {
   if (unanswered || !send({ type: 'ping' })) return;
@@ -140,6 +141,7 @@ export function connect() {
   wanted = true;
   clearTimeout(timer);
   if (!serverMode()) { setStatus('off'); useTelemetrySource('local'); return; }
+  if (!beat) beat = setInterval(() => { if (!document.hidden) probe(); }, 25_000);
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   if (!attempts) setStatus('connecting'); // later tries keep saying offline or refused until one works
   let socket;
@@ -182,7 +184,7 @@ async function checkToken() {
 }
 // Retry now: the next try starts at once instead of when the wait is over.
 export function retry() { attempts = 0; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } connect(); }
-export function disconnect() { wanted = false; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } setStatus(serverMode() ? 'offline' : 'off'); }
+export function disconnect() { wanted = false; clearInterval(beat); beat = 0; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } setStatus(serverMode() ? 'offline' : 'off'); }
 function reconnect() { disconnect(); attempts = 0; viaLoopback = !!window.__TAURI_INTERNALS__; if (serverMode()) { useTelemetrySource('server'); connect(); } else useTelemetrySource('local'); }
 
 const send = (obj) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; };
@@ -272,7 +274,6 @@ function comeBack() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) comeBack(); });
 window.addEventListener('online', comeBack);
-setInterval(() => { if (!document.hidden) probe(); }, 25_000);
 
 // ---- actions ---------------------------------------------------------------------------------------------------------
 const notReachable = () => (state.status === 'connecting' ? 'Still connecting to the JARVIS server.' : 'The JARVIS server is not reachable. Nothing was sent, and nothing was run on this computer instead.');
