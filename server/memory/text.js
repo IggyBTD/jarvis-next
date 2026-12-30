@@ -26,7 +26,18 @@ const COMMON = {
   es: new Set(list(`a al algo alguien algun alguna algunas algunos alli ahi aqui ahora antes aquel aquella asi aun aunque ayer bien bueno buena buenos buenas cada casi como con contra cosa cosas creo cual cuales cuando cuanto de del desde despues dia dias dice dijo donde dos el ella ellas ello ellos en entonces entre era eran es esa esas ese eso esos esta estaba estado estan estar estas este esto estos estoy fue fueron fui gran grande ha haber habia hace hacer haces hago han hasta hay he hecho hola hora horas hoy ir la las le les lo los luego malo manana mas mayor me mejor menos mes meses mi mia mio mis mismo mucha muchas mucho muchos muy nada nadie ni ningun ninguna no noche nos nosotros nuestro nueva nuevo nunca o os otra otras otro otros para pero poco podria por porque pues puede puedes puedo que quien quiero quieres quiere quizas se sea semana semanas senor ser sera si sido siempre sin sobre solo son soy su sus tal tambien tan tanto tarde te tener tengo tiene tienes tiempo toda todas todo todos trabajo tres tu tus un una unas uno unos usuario va vamos van vaya ver vez veces voy y ya yo dime dame recuerda recuerdas olvida pregunta idea ideas problema ayuda llama llamas llamo decir digo haciendo gusta gustan prefiere acuerdas hablar hablamos dijiste dije casa ciudad colegio escuela llamaba`)),
   fr: new Set(list(`a ai as au aux aussi autre autres avant avec avoir avait avez beaucoup bien bon bonne car ce ceci cela celle celui ces cet cette chaque chez chose choses comme comment dans de deja demain depuis des deux dire dis dit dois doit donc du elle elles en encore entre es est et etais etait etant etat ete etes etre eu eux fais fait faire faut fois hier ici il ils j je jour jours jusque l la le les leur leurs lui m ma maintenant mais mal matin me meme merci mes mien moi moins mois mon monsieur n ne ni non nos notre nous nouveau nouvelle on ont ou oui par parce pas peu peut peux plus pour pourquoi pourrais pres puis qu quand que quel quelle quelles quels quelque quelques qui quoi rien s sa sais sans sera ses seulement si sien soir sommes sont sous souvent soit suis sur ta tant te tellement temps tes toi ton toujours tous tout toute toutes tres trois trop tu un une utilisateur vais vas vers veut veux voici voila voir vos votre vous vrai vraiment semaine semaines an ans annee heure heures aujourd hui question idee idees probleme aide appelle appelles souviens rappelle oublie parler parle disais aime aimes prefere travail grand petit mieux meilleur maison ville ecole`)),
 };
-const isCommon = (w) => COMMON.en.has(w) || COMMON.es.has(w) || COMMON.fr.has(w);
+// Grammar in one of the lists, and a thing in another language: a car, a son, the sea, a van, a French cat. Such a word counts for nothing
+// only in a text whose other small words are of the language that lists it; alone, as a cue is, it counts.
+const ELSEWHERE = { car: 'fr', son: 'es fr', sea: 'es', van: 'es', chat: 'en' };
+function isCommon(w, lang) {
+  if (Object.hasOwn(ELSEWHERE, w)) return !!lang && ELSEWHERE[w].includes(lang);
+  return COMMON.en.has(w) || COMMON.es.has(w) || COMMON.fr.has(w);
+}
+function grammarOf(all) {
+  const rest = all.filter((w) => !Object.hasOwn(ELSEWHERE, w));
+  const lang = langOf(rest.join(' '));
+  return rest.some((w) => COMMON[lang].has(w)) ? lang : null;
+}
 
 // When something is, not what it is about: read as a date (whenOf), never as a cue.
 const WHEN_WORDS = new Set(list(`monday tuesday wednesday thursday friday saturday sunday lunes martes miercoles jueves viernes sabado domingo lundi mardi mercredi jeudi vendredi samedi dimanche weekend ago pasado pasada proximo proxima dernier derniere prochain prochaine
@@ -34,23 +45,28 @@ const WHEN_WORDS = new Set(list(`monday tuesday wednesday thursday friday saturd
 
 // The family is one word each, whatever the language.
 const KIN = Object.fromEntries(['mother mom mum mommy mummy mama madre mere maman', 'father dad daddy padre pere papa', 'sister hermana soeur', 'brother hermano frere', 'grandmother grandma granny abuela grandmere mamie', 'grandfather grandpa grandad abuelo grandpere papi',
-  'daughter hija', 'uncle tio oncle', 'aunt tia tante', 'cousin primo prima cousine', 'parents padres', 'wife esposa mujer', 'husband esposo marido mari', 'girlfriend novia copine', 'boyfriend novio copain'].flatMap((g) => list(g).map((w) => [w, `=${list(g)[0]}`])));
+  'son hijo fils', 'daughter hija fille', 'uncle tio oncle', 'aunt tia tante', 'cousin primo prima cousine', 'parents padres', 'wife esposa mujer', 'husband esposo marido mari', 'girlfriend novia copine', 'boyfriend novio copain'].flatMap((g) => list(g).map((w) => [w, `=${list(g)[0]}`])));
 export const isKin = (s) => s.startsWith('=');
 
 // "exams" and "exam", "cansado" and "cansada", "training" and "train" are the same word. Rough on purpose; both sides go through it.
 export function stem(w) {
   if (Object.hasOwn(KIN, w)) return KIN[w];
+  if (w.length > 3 && w.endsWith('s') && Object.hasOwn(KIN, w.slice(0, -1))) return KIN[w.slice(0, -1)];
   let s = w;
   if (s.length >= 7 && s.endsWith('ing')) s = s.slice(0, -3).replace(/([^aeiouls])\1$/, '$1');
   else if (s.length >= 6 && s.endsWith('ed')) s = s.slice(0, -2).replace(/([^aeiouls])\1$/, '$1');
   if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1);
-  if (s.length >= 5 && /[aeo]$/.test(s)) s = s.slice(0, -1);
-  return s.replace(/y$/, 'i');
+  else if (s.length >= 4 && /(?:eau|eu)x$/.test(s)) s = s.slice(0, -1); // French bateaux, cheveux
+  else if (s.length >= 5 && s.endsWith('aux')) s = `${s.slice(0, -3)}al`; // animaux
+  if (s.length >= 6 && s.endsWith('ee')) s = s.slice(0, -2); // French fatiguee and fatigue
+  else if (s.length >= 5 && /[aeo]$/.test(s)) s = s.slice(0, -1);
+  if (s.length >= 4 && s.endsWith('ce')) s = s.slice(0, -1); // Spanish luces and luz
+  return s.replace(/y$/, 'i').replace(/(?<=..)z$/, 'c');
 }
 export const words = (t) => plain(t).replace(/œ/g, 'oe').replace(/grand-([mp])ere/g, 'grand$1ere').match(/[\p{L}\p{N}]+/gu) ?? [];
-const says = (w) => w.length > 1 && !/^\d+$/.test(w) && !isCommon(w) && !WHEN_WORDS.has(w);
+const says = (w, lang) => w.length > 1 && !/^\d+$/.test(w) && !isCommon(w, lang) && !WHEN_WORDS.has(w);
 /** The words that say what a text is about, each once. */
-export const stems = (t) => [...new Set(words(t).filter(says).map(stem))];
+export const stems = (t) => { const all = words(t), lang = grammarOf(all); return [...new Set(all.filter((w) => says(w, lang)).map(stem))]; };
 export const commonWord = (w) => !says(w);
 
 /** 'en', 'es' or 'fr' by the small words of a text. */
@@ -172,7 +188,9 @@ export function secretIn(text) {
 
 /** A search for one word (a stem) in plain texts, in every way it is written: (plainText) => its place, or -1. Fast enough for old chats. */
 export function finder(s) {
-  const starts = isKin(s) ? Object.keys(KIN).filter((w) => KIN[w] === s) : [s.replace(/i$/, '')];
+  const root = s.replace(/i$/, '');
+  // "luc" is also written luz, "animal" also animaux
+  const starts = isKin(s) ? Object.keys(KIN).filter((w) => KIN[w] === s) : [root, ...(root.endsWith('c') ? [`${root.slice(0, -1)}z`] : []), ...(root.endsWith('al') ? [`${root.slice(0, -1)}u`] : [])];
   return (text) => {
     for (const p of starts) {
       for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
