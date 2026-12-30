@@ -19,8 +19,16 @@ const ACTS = 'opens?|plays?|starts?|launch(?:es)?|runs?|turns?|sets?|puts?|switc
 const ACT = new RegExp(`^(?:${ACTS})$`);
 const TEACH = /(?:^|\s)(?:(?:when(?:ever)?|if|(?:every|each|any) ?time)\s+i\s+(?:say|tell you|type|write)|(?:cuando|si|cada vez que)\s+(?:yo\s+)?(?:te\s+)?(?:diga|digo|escriba|escribo)|(?:quand|si|lorsque|chaque fois que)\s+je\s+(?:te\s+)?(?:dis|dirai|[ée]cris))\s*:?\s+/iu;
 const NOT_TEACHING = /\b(?:what|why|how|who|does|did|do you|happens?|people|she|he|they|hates?|imagine|suppose|pretend|que pasa|por que|pourquoi|imagina|imagine)\b/;
-const JOIN = /^(?:[\s,:;.\u2013\u2014-]+|(?:then|it means|that means|means|which means|i mean|i(?: would|'d) like you to|i want (?:you|jarvis|it) to|you (?:should|can|must|need to|have to)|you|it should|it|please|just|and|like|jarvis|entonces|significa|quiero que|debes|tienes que|por favor|y|alors|[çc]a veut dire|je veux que tu|tu dois|tu|s'il te pla[iî]t|et)(?![\p{L}']))+/iu;
+const JOIN = /^(?:[\s,:;.\u2013\u2014-]+|(?:then|it means|that means|means|which means|i mean|i(?: would|'d) like you to|i want (?:you|jarvis|it) to|you (?:should|can|must|need to|have to)|you|it should|it|please|just|and|also|now|can you|could you|will you|i need you to|like|jarvis|entonces|significa|quiero que|debes|tienes que|por favor|tambi[eé]n|t[uú]|que|y|alors|[çc]a veut dire|je veux que tu|tu dois|tu|s'il te pla[iî]t|que|et)(?![\p{L}']))+/iu;
 const SPLIT = /\s*[,;:]\s*|\s+(?=(?:then|it means|that means|i want|i'd like|i would like|you should|you must|please|entonces|significa|quiero|alors|[çc]a veut dire|je veux)\s)/iu;
+// What he teaches is an order to JARVIS, so it begins with one. "it opens Spotify" is the one other shape, and only for a verb that works a
+// device, set off from the phrase, after "say": "when I write code it shows errors" only tells what happens.
+const THIRD = /^(?:opens|plays|starts|launches|runs|turns|sets|puts|switches|closes|quits|mutes|locks|pauses|stops|shows|reads|sends|dims|shuffles|brings|gives|checks|tells|searches|lowers|raises|creates|adds|goes)$/;
+const DEVICE = /^(?:opens|plays|starts|launches|turns|sets|puts|switches|closes|mutes|locks|pauses|dims|shuffles|lowers|raises)$/;
+// Without a comma the phrase ends where the verb starts. One that ends in somebody ("goodbye they", "bedtime the kids", "hola mi jefe") is the
+// subject of a story, and one that ends half a sentence ("I will not") is no phrase.
+const SOMEBODY = /(?:\s(?:he|she|they|we|i|se|people|kids|children|il|elle|ils|elles|el|ella|ellos|ellas|will|would|can|could|should|must|to|not|cannot|don't|won't|can't|and|y|et)|\s(?:the|my|his|her|their|our|your)\s+\p{L}+s|\s(?:mi|mis|su|sus|mon|ma|mes|ses)\s+\p{L}+)$/u;
+
 const NEVER = new Set(['stop', 'yes', 'no', 'ok', 'okay', 'hi', 'hello', 'hey', 'thanks', 'jarvis', 'please', 'si', 'hola', 'gracias', 'para', 'vale', 'oui', 'non', 'merci', 'salut', 'bonjour']);
 
 const bare = (s) => words(s).join(' ');
@@ -40,6 +48,17 @@ function meansOf(raw) {
   const m = good.join(' ').replace(JOIN, '').replace(/[\s.,;:]+$/, '');
   return acts(m) && m.length <= MOST.means && words(m).length > 1 ? m : null; // too long to keep whole: left to the model, never cut
 }
+/** The meaning in a message that teaches, only when it is an order. apart: set off from the phrase; said: he says it, not types it. */
+function orderOf(raw, { apart, said }) {
+  const m = meansOf(raw);
+  if (!m) return null;
+  const [first, next, ...rest] = words(plain(m));
+  if (!ACT.test(first) || (first === 'do' && ['you', 'i', 'we', 'they'].includes(next))) return null;
+  if (!THIRD.test(first)) return m;
+  const itDoes = /\bit\W*$/i.test(raw.slice(0, raw.indexOf(m))) && apart && said && DEVICE.test(first);
+  const happens = !next || next === 'to' || /ing$/.test(next) || (first === 'turns' && ![next, ...rest.slice(0, 3)].some((w) => /^(?:on|off|up|down)$/.test(w)));
+  return itDoes && !happens ? m : null;
+}
 
 /** What this message teaches: { phrase, means } in his own words, or null. */
 export function taught(text) {
@@ -51,18 +70,20 @@ export function taught(text) {
     if (NOT_TEACHING.test(plain(before))) continue;
     const quoted = /^(?:["“”«]\s*([^"“”«»]+?)\s*["”“»]|['‘](.+?)['’](?=[\s,:;.]|$))/u.exec(after);
     let phrase = null, means = null;
-    if (quoted) { phrase = phraseOf(quoted[1] ?? quoted[2]); means = meansOf(after.slice(quoted[0].length)); }
+    const said = !/(?:type|write|escrib|[ée]cris)/iu.test(t[0]);
+    if (quoted) { phrase = phraseOf(quoted[1] ?? quoted[2]); means = orderOf(after.slice(quoted[0].length), { apart: true, said }); }
     else {
       const rest = after.replace(/^(?:(?:hey|ok|okay)[\s,]+)?jarvis[\s,]+/i, '');
       const cut = SPLIT.exec(rest);
-      if (cut && cut.index) { phrase = phraseOf(rest.slice(0, cut.index)); means = meansOf(rest.slice(cut.index)); }
+      if (cut && cut.index) { phrase = phraseOf(rest.slice(0, cut.index)); means = orderOf(rest.slice(cut.index), { apart: /[,;:]/.test(cut[0]), said }); }
       if (!phrase || !means) { // dictated, without a comma: his words turn into an order at the first verb after the first word
         const w = rest.split(/\s+/), at = w.findIndex((x, i) => i > 0 && i <= MOST.words && ACT.test(bare(plain(x))));
-        if (at > 0) { phrase = phraseOf(w.slice(0, at).join(' ')); means = meansOf(w.slice(at).join(' ')); }
+        const head = w.slice(0, at).join(' '); // with a comma or a full stop in it, it was not dictated in one breath
+        if (at > 0 && !/[,;:.!?]/.test(head) && !SOMEBODY.test(plain(head))) { phrase = phraseOf(head); means = orderOf(w.slice(at).join(' '), { apart: false, said }); }
       }
     }
     // "open Spotify when I say lock me in"
-    if (!means && acts(before)) { phrase = phraseOf(quoted ? quoted[1] ?? quoted[2] : after.split(/(?<=[.!?…])\s+/)[0]); means = meansOf(before); }
+    if (!means && acts(before)) { phrase = phraseOf(quoted ? quoted[1] ?? quoted[2] : after.split(/(?<=[.!?…])\s+/)[0]); means = orderOf(before, { apart: true, said }); }
     if (phrase && means) return { phrase, means };
   }
   return null;
