@@ -44,3 +44,10 @@ data-tauri-dev.out
 
 # process ids of a running scripts/versions.mjs
 tools/versions/.pids.json
+
+# logs of runs, local copies and secrets
+*.out
+bench-*.err
+*.bak
+.env
+.env.*
