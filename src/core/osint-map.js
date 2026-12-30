@@ -32,6 +32,8 @@ let airOn = true;
 let tankOn = true;
 let seaOn = true;
 let socket = null;
+let retry = 0; // waiting to open the ship stream again
+let retryMs = 5000;
 let timers = [];
 let renderedBy = '';
 let colours = {};
@@ -279,18 +281,26 @@ function onAis(m) {
 function connectShips() {
   const key = $('osint-key').value.trim();
   if (socket || !key || !(seaOn || tankOn)) return;
+  clearTimeout(retry);
   socket = new WebSocket('wss://stream.aisstream.io/v0/stream');
-  socket.addEventListener('open', () => socket.send(JSON.stringify({ APIKey: key, BoundingBoxes: [[[-90, -180], [90, 180]]], FilterMessageTypes: ['PositionReport', 'ShipStaticData'] })));
+  const mine = socket;
+  socket.addEventListener('open', () => mine.send(JSON.stringify({ APIKey: key, BoundingBoxes: [[[-90, -180], [90, 180]]], FilterMessageTypes: ['PositionReport', 'ShipStaticData'] })));
   socket.addEventListener('message', async (e) => {
     try {
       const m = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text());
       if (m.error) { say(`AIS stream: ${m.error}`); return; }
       onAis(m);
+      retryMs = 5000;
     } catch { /* one bad message is not worth a stop */ }
   });
-  socket.addEventListener('close', () => { socket = null; });
+  socket.addEventListener('close', () => {
+    if (socket !== mine) return; // closed here, maybe with another already in its place
+    socket = null;
+    retry = setTimeout(connectShips, retryMs); // the other side ended it: again, a little later each time
+    retryMs = Math.min(retryMs * 2, 300_000);
+  });
 }
-const disconnectShips = () => { socket?.close(); socket = null; };
+const disconnectShips = () => { clearTimeout(retry); const s = socket; socket = null; s?.close(); };
 
 // --- the globe ----------------------------------------------------------------------------------------------------
 async function build() {
