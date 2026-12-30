@@ -264,10 +264,21 @@ function artifactCard(p, done) {
 // panel shows it (CSS), so the conversation there reads like a coding tool: you watch the code
 // being written. Highlighting waits for the finished artifact; while it streams it is plain text.
 const SOURCE_LANG = { html: 'xml', svg: 'xml' };
+const sources = new Map(); // finished sources highlighted so far: each paint of a reply asks for its cards again
+function highlighted(code, lang) {
+  const key = `${lang}\u0000${code}`;
+  let html = sources.get(key);
+  if (html === undefined) {
+    html = highlightCode(code, lang);
+    if (sources.size >= 20) sources.delete(sources.keys().next().value);
+    sources.set(key, html);
+  }
+  return html;
+}
 function artifactSource(p) {
   if (p.opening || !p.content || !(p.type === 'code' || p.type in SOURCE_LANG)) return '';
   const lang = p.type === 'code' ? p.lang : SOURCE_LANG[p.type];
-  const body = p.complete ? highlightCode(p.content, lang) : escapeHtml(p.content);
+  const body = p.complete ? highlighted(p.content, lang) : escapeHtml(p.content);
   return `<div class="code-box ac-source">${codeHead(escapeHtml(lang || ''))}<pre><code class="hljs">${body}</code></pre></div>`;
 }
 
@@ -510,6 +521,20 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
       follow(following);
       end();
     };
+    // as in local mode (paintStreaming): a long reply costs more to draw than a frame holds, so a paint waits four times its last cost
+    let paintCost = 0;
+    let lastPaint = 0;
+    function drawStreaming() {
+      frame = 0;
+      if (over) return;
+      if (performance.now() - lastPaint < paintCost * 4) { frame = requestAnimationFrame(drawStreaming); return; }
+      const started = performance.now();
+      const stick = nearBottom();
+      paint(false);
+      follow(stick);
+      lastPaint = performance.now();
+      paintCost = lastPaint - started;
+    }
     const off = onLink((e) => {
       if (over) return;
       switch (e.type) {
@@ -540,7 +565,7 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
           latest += e.text;
           pulse();
           feedMesh(e.text);
-          if (!frame) frame = requestAnimationFrame(() => { frame = 0; const stick = nearBottom(); paint(false); follow(stick); });
+          if (!frame) frame = requestAnimationFrame(drawStreaming);
           break;
         case 'resume': // reconnected while the reply was being written: the server sends what it has so far
           if (!e.text) break;

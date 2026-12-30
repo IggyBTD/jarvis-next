@@ -421,7 +421,8 @@ onLink((e) => {
     default: break;
   }
   if (e.type === 'state' || e.type === 'agent.status') showCodingTasks();
-  paint();
+  // nothing drawn here changes with the letters of a reply, and repainting the open tab for each one took its focus and swallowed clicks
+  if (e.type !== 'chat.delta' && e.type !== 'chat.reasoning') paint();
 });
 document.addEventListener('jarvis:cleared', () => { if (serverMode()) newConversation(); });
 paint();
