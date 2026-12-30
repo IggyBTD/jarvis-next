@@ -61,6 +61,27 @@ export function createStarter({ token, check = null, allowed, ports, limiter = c
   };
 }
 
+// Listens where resolve() says. Windows starts this at logon, before Tailscale is up: on loopback it looks again until the address is
+// there and answers on that too (as server/index.js does), or the phone and the Mac could not start JARVIS until the next logon.
+export async function listenStarter(handler, port, { resolve = () => starterBind(), lookAgainMs = 15_000, log = console.log } = {}) {
+  const bind = resolve();
+  const server = http.createServer(handler), late = http.createServer(handler);
+  await new Promise((ok, no) => { server.once('error', no); server.listen(port, bind.host, ok); });
+  const at = server.address().port;
+  log(`JARVIS starter on ${bind.host}:${at} (${bind.reason})`);
+  let timer = null;
+  if (bind.host === '127.0.0.1') {
+    timer = setInterval(() => {
+      const now = resolve();
+      if (now.host === '127.0.0.1' || late.listening) return;
+      late.removeAllListeners('error');
+      late.once('error', (e) => log(`not yet on ${now.host}: ${e.message}`));
+      late.listen(at, now.host, () => { clearInterval(timer); log(`JARVIS starter now also on ${now.host}:${at} (${now.reason})`); });
+    }, lookAgainMs);
+  }
+  return { port: at, late, close: () => { clearInterval(timer); for (const s of [server, late]) { s.closeAllConnections(); s.close(); } } };
+}
+
 if (isMain(import.meta.url)) {
   const cfg = loadConfig({ only: ['machines.json'] });
   const m = cfg.machines;
@@ -68,6 +89,5 @@ if (isMain(import.meta.url)) {
   const devices = createDevices({ dataDir: cfg.dataDir, legacyToken: () => currentUiToken(cfg) });
   const port = (m.server.port ?? 7410) + 1;
   const handler = createStarter({ check: deviceCheck(devices), allowed: m.server.starterCallers ?? STARTER_CALLERS, ports: { server: m.server.port ?? 7410, agent: m.machines.pc.agentPort } });
-  const bind = starterBind();
-  http.createServer(handler).listen(port, bind.host, () => console.log(`JARVIS starter on ${bind.host}:${port} (${bind.reason})`));
+  await listenStarter(handler, port);
 }
