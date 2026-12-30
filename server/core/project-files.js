@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const MAX_LIST = 1000, MAX_READ = 512 * 1024;
 const HIDE = new Set(['.git']);
-const SECRET = /^(\.env(\..+)?|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|ed25519).*|credentials(\..+)?|.*\.(pem|key|pfx|p12|token|enc|jks|keystore|kdbx))$/i;
+const SECRET = /^(\.env(\..+)?|\.git-credentials|\.htpasswd|\.pypirc|secrets\.(json|ya?ml|toml)|service-?account.*\.json|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|ed25519).*|credentials(\..+)?|.*\.(pem|key|pfx|p12|token|enc|jks|keystore|kdbx))$/i;
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const same = process.platform === 'win32' || process.platform === 'darwin' ? (s) => s.toLowerCase() : (s) => s;
 const inside = (p, root) => same(p) === same(root) || same(p).startsWith(root.endsWith(path.sep) ? same(root) : same(root) + path.sep); // a whole drive (D:\) ends in the separator already

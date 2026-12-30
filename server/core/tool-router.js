@@ -228,7 +228,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     let tier = null;
 
     const refuse = async (reason, decision = 'deny', extra = {}) => {
-      await audit.append({ ...base, action: name, args: args && typeof args === 'object' ? args : { raw: clip(call.arguments, 200) }, tier, decision, outcome: 'refused', reason, durationMs: now() - started }).catch(() => {}); // a refusal stands even if it cannot be written down
+      await audit.append({ ...base, action: name, args: args && typeof args === 'object' ? args : { unreadable: `${String(call.arguments ?? '').length} characters` }, /* cut-off arguments have no keys to redact by */ tier, decision, outcome: 'refused', reason, durationMs: now() - started }).catch(() => {}); // a refusal stands even if it cannot be written down
       return envelope(false, target, name, `[${tag(target)}] ${name} was not run: ${reason}`, { refused: true, ...extra });
     };
 
