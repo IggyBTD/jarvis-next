@@ -274,3 +274,15 @@ test('Stop and Ctrl+. silence server speech outside Jarvis Mode; Esc leaves it w
     assert.ok(log.includes('voice.stop true'), log.join(', '));
   } finally { globalThis.rvServer = false; globalThis.rvPending.length = 0; }
 });
+
+test('a reply in Spanish, French or Italian is spoken by a voice of that language', async () => {
+  await reset();
+  switches.setMic(true);
+  await openAll();
+  log.length = 0;
+  const said = [];
+  globalThis.rvSpeaker.speak = (text, { voice: name }) => said.push(name);
+  const reply = voice.beginTurn();
+  reply.end('The files are in the folder that you asked for. Los archivos están en la carpeta que me pediste. Sí. Les fichiers sont dans le dossier que vous avez demandé. I file sono nella cartella che mi hai chiesto. That is all of them for today.');
+  assert.deepEqual(said, ['bm_jarvis', 'em_alex', 'em_alex', 'ff_siwis', 'if_sara', 'bm_jarvis']);
+});

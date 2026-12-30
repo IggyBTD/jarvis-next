@@ -18,11 +18,14 @@ import { createThinkingTone } from './thinking-tone.js';
 import { getSwitches, onSwitchChange, getMicStream, setMic, micProblem } from './switches.js';
 import { setSpeechLevel } from './mesh-state.js';
 import { createSentenceStream } from './speech-text.js';
+import { languageVerdict } from '../../sidecars/voice/language.mjs';
 import { reportService } from './service-status.js';
 import { attach, detach, setTalking, isSilent } from './voice-wave.js';
 import { ensureSidecar, createListener, createSpeaker, listVoices } from './voice-client.js';
 
 const KEY = 'jarvis.voice';
+// Each language is read by its own rules (V-02): the chosen voice reads English, and these the others.
+const VOICE_FOR = { es: 'em_alex', fr: 'ff_siwis', it: 'if_sara' };
 const RESUME_DELAY_MS = 350; // let the room's tail of the last spoken word die out before listening again
 
 const TONE_DELAY_MS = 1200;    // a quick answer never gets a "thinking" note in front of it
@@ -186,13 +189,19 @@ export function beginTurn() {
   const sentences = createSentenceStream();
   let thinkTimer = 0;
   let thoughtSaid = false;
+  let language = 'en'; // of the reply, which need not be the question's; a sentence too short to tell keeps the one before
+  const voiceFor = (sentence) => {
+    const verdict = languageVerdict(sentence, ['en', 'es', 'fr', 'it']);
+    if (verdict.why === 'allowed language') language = verdict.language;
+    return VOICE_FOR[language] ?? prefs.voice;
+  };
   const say = (list) => {
     if (talk) turnMuted ||= list.length > 0; // the person is talking: this reply is not spoken, over them or from its middle later
     if (!list.length || turnMuted) return;
     replyQueued = true; // the real answer has begun: no more waiting sounds or status lines
     clearTimeout(thinkTimer);
     updateTone();
-    list.forEach((s) => speaker.speak(s, { voice: prefs.voice, speed: prefs.speed }));
+    list.forEach((s) => speaker.speak(s, { voice: voiceFor(s), speed: prefs.speed }));
   };
   const finish = () => {
     turnActive = false;
