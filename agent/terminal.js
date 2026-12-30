@@ -14,13 +14,18 @@ export const shellFor = (os) => (os === 'win32' ? { file: onPath('pwsh.exe') ? '
 
 export function createTerminals({ cwd, load = () => import('node-pty'), shell = shellFor(process.platform) }) {
   const live = new Map(); // id -> pty
+  let loading = 0; // asked for and not there yet: these have their place too
   return {
     count: () => live.size,
     async open(res, { cols, rows } = {}) {
       const refuse = (status, error) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error })); };
-      if (live.size >= MAX) return refuse(429, `${MAX} terminals are open already`);
-      let pty;
-      try { const m = await load(); pty = (m.spawn ? m : m.default).spawn(shell.file, shell.args, { name: 'xterm-256color', cols: clamp(cols, 10, 500, 80), rows: clamp(rows, 2, 300, 24), cwd: cwd(), env: childEnv(process.env, { TERM: 'xterm-256color', COLORTERM: 'truecolor' }) }); } catch (e) { return refuse(503, `the terminal could not start (${String(e.message ?? e).slice(0, 160)})`); }
+      if (live.size + loading >= MAX) return refuse(429, `${MAX} terminals are open already`);
+      // the caller may leave while node-pty is loading, and 'close' is not said again: a shell started then would stay
+      let pty, left = false;
+      const leave = () => { left = true; };
+      res.once('close', leave);
+      loading += 1;
+      try { let m; try { m = await load(); } finally { loading -= 1; res.off('close', leave); } if (left || res.destroyed) return; pty = (m.spawn ? m : m.default).spawn(shell.file, shell.args, { name: 'xterm-256color', cols: clamp(cols, 10, 500, 80), rows: clamp(rows, 2, 300, 24), cwd: cwd(), env: childEnv(process.env, { TERM: 'xterm-256color', COLORTERM: 'truecolor' }) }); } catch (e) { return refuse(503, `the terminal could not start (${String(e.message ?? e).slice(0, 160)})`); }
       const id = crypto.randomBytes(8).toString('hex');
       live.set(id, pty);
       const end = () => { if (live.delete(id)) try { pty.kill(); } catch { /* gone */ } };
