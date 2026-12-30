@@ -12,12 +12,13 @@ export const splitSentences = (text) => String(text).replace(/\s+/g, ' ').match(
 export const forSpeech = (t) => String(t).replace(/```[\s\S]*?```/g, ' (code omitted) ').replace(/`([^`]*)`/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_#>|]/g, '');
 
 // ready: async () => is the speech service there at all; asked when a talk starts, so nobody speaks into nothing.
-export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator, labelOf, send, sendBinary, ready = null, log = () => {} }) {
+export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator, labelOf, send, sendBinary, ready = null, now = Date.now, log = () => {} }) {
   const sessions = new Map();
-  const get = (c) => { if (!sessions.has(c)) sessions.set(c, { state: 'idle', convId: 'voice', epoch: 0, chunks: [], mode: voiceCfg.mode, turn: createTurn({ ...voiceCfg.turn, ...voiceCfg.vad }), pendingSwitch: null, language: 'en' }); return sessions.get(c); };
+  const get = (c) => { if (!sessions.has(c)) sessions.set(c, { state: 'idle', convId: 'voice', epoch: 0, chunks: [], mode: voiceCfg.mode, turn: createTurn({ ...voiceCfg.turn, ...voiceCfg.vad }), pendingSwitch: null, began: 0, language: 'en' }); return sessions.get(c); };
   const setState = (c, s, state) => { s.state = state; send(c, { type: 'voice.state', state }); };
 
-  async function say(c, s, text, epoch) {
+  // onSpoken: called once, when the first sentence has gone out (a question that never sounded is not waiting for an answer)
+  async function say(c, s, text, epoch, onSpoken) {
     setState(c, s, 'speaking');
     for (const sentence of splitSentences(forSpeech(text))) {
       if (s.epoch !== epoch) return false;
@@ -26,6 +27,8 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
         if (s.epoch !== epoch) return false;
         for (let i = 0; i < pcm.length; i += 8192) sendBinary(c, frame(TTS, pcm.subarray(i, i + 8192)));
         send(c, { type: 'voice.speech', text: sentence });
+        onSpoken?.();
+        onSpoken = null;
       } catch (e) { log(`tts failed: ${e.message}`); send(c, { type: 'voice.error', reason: 'text-to-speech is not available' }); break; }
     }
     if (s.epoch === epoch) setState(c, s, 'idle');
@@ -63,6 +66,7 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
   async function finish(c, s) {
     const epoch = ++s.epoch;
     const pcm = Buffer.concat(s.chunks);
+    const { began } = s;
     s.chunks = [];
     s.turn.reset();
     if (pcm.length < 3200) { setState(c, s, 'idle'); return; } // under 100 ms: a stray tap
@@ -74,19 +78,21 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
     s.language = ['en', 'es', 'fr'].includes(heard.language) ? heard.language : 'en';
     send(c, { type: 'voice.transcript', text: heard.text, language: s.language });
 
-    if (s.pendingSwitch) {
-      const target = s.pendingSwitch;
-      s.pendingSwitch = null;
-      if (matchYesNo(heard.text) === true) {
-        try { targetState.set(target, { by: 'voice', clientId: c.id }); await say(c, s, { en: `Switched to the ${labelOf(target)}.`, es: `Cambiado al ${labelOf(target)}.`, fr: `Passé sur le ${labelOf(target)}.` }[s.language], epoch); } catch (e) { await say(c, s, e.message, epoch); }
-      } else await say(c, s, { en: 'Cancelled.', es: 'Cancelado.', fr: 'Annulé.' }[s.language], epoch);
+    // The question waits 20 seconds, in the chat it was asked in. Only a yes or a no answers it; anything else is a message as any other.
+    const asked = s.pendingSwitch;
+    s.pendingSwitch = null;
+    const answer = asked && began <= asked.until && asked.convId === s.convId ? matchYesNo(heard.text) : null;
+    if (answer === true) {
+      const { target } = asked;
+      try { targetState.set(target, { by: 'voice', clientId: c.id }); await say(c, s, { en: `Switched to the ${labelOf(target)}.`, es: `Cambiado al ${labelOf(target)}.`, fr: `Passé sur le ${labelOf(target)}.` }[s.language], epoch); } catch (e) { await say(c, s, e.message, epoch); }
       return;
     }
+    if (answer === false) { await say(c, s, { en: 'Cancelled.', es: 'Cancelado.', fr: 'Annulé.' }[s.language], epoch); return; }
     const wanted = matchTarget(heard.text);
     if (wanted) {
       if (wanted === targetState.get()) { await say(c, s, { en: `Already on the ${labelOf(wanted)}.`, es: `Ya estoy en el ${labelOf(wanted)}.`, fr: `Déjà sur le ${labelOf(wanted)}.` }[s.language], epoch); return; }
-      s.pendingSwitch = wanted;
-      await say(c, s, confirmQuestion(wanted, labelOf(wanted), s.language), epoch);
+      const { convId } = s;
+      await say(c, s, confirmQuestion(wanted, labelOf(wanted), s.language), epoch, () => { s.pendingSwitch = { target: wanted, convId, until: now() + 20_000 }; });
       return;
     }
     const { convId } = s;
@@ -106,6 +112,7 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
       s.chunks = [];
       s.turn.reset();
       s.mode = mode ?? voiceCfg.mode;
+      s.began = now();
       s.convId = convId;
       s.first = { private: hidden, thread }; // counts only when what is said begins the chat (orchestrator.js)
       setState(c, s, 'listening');
@@ -113,22 +120,23 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
       ready?.().then((up) => { if (up || s.epoch !== epoch || s.state !== 'listening') return; s.epoch += 1; s.chunks = []; send(c, { type: 'voice.error', reason: 'speech-to-text is not available' }); setState(c, s, 'idle'); });
     },
     // cancel: what was being said is thrown away instead of sent. Anything but listening: the rest of the reply is not spoken.
-    stop(c, { cancel = false } = {}) { const s = sessions.get(c); if (!s) return; if (s.state === 'listening' && !cancel) finish(c, s).catch((e) => log(`voice: ${e.message}`)); else { s.epoch += 1; s.chunks = []; if (s.state !== 'idle') setState(c, s, 'idle'); } },
+    stop(c, { cancel = false } = {}) { const s = sessions.get(c); if (!s) return; if (cancel) s.pendingSwitch = null; if (s.state === 'listening' && !cancel) finish(c, s).catch((e) => log(`voice: ${e.message}`)); else { s.epoch += 1; s.chunks = []; if (s.state !== 'idle') setState(c, s, 'idle'); } },
     // A typed message whose answer is to be spoken (chat.send with speak): unless the person stopped it or began to talk meanwhile.
     reply(c, run) {
       const s = get(c);
+      s.pendingSwitch = null; // a typed message: the talk has moved on
       const epoch = ++s.epoch;
       let turn;
       speakWhile(c, s, epoch, (onText) => (turn = run(onText))).catch((e) => log(`voice: ${e.message}`));
       return turn;
     },
-    bargeIn(c) { const s = sessions.get(c); if (s) { s.epoch += 1; orchestrator.abort?.(s.convId); setState(c, s, 'listening'); } },
+    bargeIn(c) { const s = sessions.get(c); if (s) { s.epoch += 1; s.began = now(); orchestrator.abort?.(s.convId); setState(c, s, 'listening'); } },
     onBinary(c, data) {
       const f = parse(data);
       if (!f || f.kind !== MIC) return;
       const s = get(c);
       const speech = vad.isSpeech(f.pcm);
-      if (s.state === 'speaking' && speech) { s.epoch += 1; s.chunks = []; setState(c, s, 'listening'); } // the cheap energy gate: speaking over the reply stops it
+      if (s.state === 'speaking' && speech) { s.epoch += 1; s.chunks = []; s.began = now(); setState(c, s, 'listening'); } // the cheap energy gate: speaking over the reply stops it
       if (s.state !== 'listening') return;
       s.chunks.push(Buffer.from(f.pcm));
       if (s.mode === 'open' && s.turn.push(speech, f.pcm.length / 32) === 'end') finish(c, s).catch((e) => log(`voice: ${e.message}`));

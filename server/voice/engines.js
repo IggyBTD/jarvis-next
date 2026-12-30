@@ -57,10 +57,14 @@ export function matchTarget(text) {
   }
   return null;
 }
+// An answer to "Switch to the Mac?" is the whole of what was said: "si puedes dime la hora" and "ok what is the weather" are not one.
+const YES = "(?:yes|yeah|yep|sure|ok|okay|confirm|do it|go ahead|sí|si|vale|claro|adelante|oui|ouais|d'accord|bien sûr)";
+const NO = "(?:no|nope|cancel|stop|don't|do not|nunca|cancela|cancelar|non|annule|pas)";
+const POLITE = "(?:please|thanks|thank you|sir|switch|por favor|gracias|señor|merci|monsieur|s'il te plaît|s'il vous plaît)";
+const only = (word) => new RegExp(`^${word}(?: (?:${word}|${POLITE}))*$`);
+const [ONLY_YES, ONLY_NO] = [only(YES), only(NO)];
 export const matchYesNo = (text) => {
-  const t = norm(text);
-  if (/^(yes|yeah|yep|sure|ok|okay|confirm|do it|sí|si|vale|claro|adelante|oui|ouais|d'accord|bien sûr)( .*)?$/.test(t) && !/\bno\b/.test(t)) return true;
-  if (/^(no|nope|cancel|stop|don't|do not|nunca|cancela|cancelar|non|annule|pas)( .*)?$/.test(t)) return false;
-  return null;
+  const t = norm(text).replace(/’/g, "'");
+  return ONLY_YES.test(t) ? true : ONLY_NO.test(t) ? false : null;
 };
 export const confirmQuestion = (target, label, language) => ({ en: `Switch to the ${label}? Say yes to confirm.`, es: `¿Cambio al ${label}? Di sí para confirmar.`, fr: `Passer sur le ${label} ? Dites oui pour confirmer.` }[language] ?? `Switch to the ${label}? Say yes to confirm.`);
