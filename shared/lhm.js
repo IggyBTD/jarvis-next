@@ -1,19 +1,21 @@
 // LibreHardwareMonitor data.json -> flat metrics. Same keys as the original Rust mapping (src-tauri/src/telemetry.rs), so the
 // HUD's telemetry view and the server's telemetry stream stay compatible. Sensor ids are stable across languages; labels are not.
+// Windows set to Spanish or French writes "45,3 %". The sensor program writes no separators between thousands.
+const dotted = (s) => String(s ?? '').trim().replace(',', '.');
 const parseNum = (s) => {
-  const t = String(s ?? '').trim();
-  for (const unit of ['%', '°C', ' GB', ' MB', ' MHz', ' W', ' V', ' Hz', ' ns']) if (t.endsWith(unit)) { const n = Number(t.slice(0, -unit.length).trim()); return Number.isFinite(n) ? n : null; }
+  const t = dotted(s);
+  for (const unit of ['%', '°C', ' GB', ' MB', ' MHz', ' W', ' V', ' Hz', ' ns']) if (t.endsWith(unit)) { const head = t.slice(0, -unit.length).trim(); const n = Number(head); return head !== '' && Number.isFinite(n) ? n : null; }
   const n = Number(t);
   return t !== '' && Number.isFinite(n) ? n : null;
 };
-const parseBps = (v) => { const m = String(v ?? '').trim().match(/^([\d.]+) B\/s$/); return m ? Number(m[1]) : null; };
+const parseBps = (v) => { const m = dotted(v).match(/^(\d+(?:\.\d+)?) B\/s$/); return m ? Number(m[1]) : null; };
 const gb = (raw, v) => (String(raw).toLowerCase().includes('mb') ? v / 1024 : v);
 
 function collect(node, p) {
   const t = String(node.Text ?? '').toLowerCase();
-  if (node.Value != null) {
-    const val = parseNum(node.Value) ?? 0;
-    const id = node.SensorId ?? '';
+  const id = node.SensorId ?? '';
+  const val = node.Value == null ? null : parseNum(node.Value);
+  if (val !== null) { // a value that cannot be read is left out: 0 would be shown as a measurement
     const setIfAbsent = (k) => { if (!(k in p)) p[k] = val; };
     if (t === 'cpu total') p.CPU_Load = val;
     else if (t === 'core (tctl/tdie)') p.CPU_Temperature = val;
@@ -38,11 +40,12 @@ function collect(node, p) {
       else if (t === 'd3d compute 0' || t === 'd3d compute 1') setIfAbsent('GPU_Compute_Load');
       else if (t === 'gpu core' && id.includes('/temperature/')) p.GPU_Temperature = val;
     }
-    if (id.startsWith('/nic/')) {
-      const bps = parseBps(node.RawValue) ?? 0;
-      const key = t === 'upload speed' ? 'Network_Upload_Bps' : t === 'download speed' ? 'Network_Download_Bps' : null;
-      if (key && bps > (p[key] ?? 0)) p[key] = bps;
-    }
+  }
+  // the network rate is in RawValue: Value is in units parseNum does not know
+  if (id.startsWith('/nic/')) {
+    const bps = parseBps(node.RawValue);
+    const key = t === 'upload speed' ? 'Network_Upload_Bps' : t === 'download speed' ? 'Network_Download_Bps' : null;
+    if (key && bps !== null && bps >= (p[key] ?? 0)) p[key] = bps;
   }
   for (const c of node.Children ?? []) collect(c, p);
 }
@@ -50,8 +53,7 @@ function collect(node, p) {
 export function parseLhm(root) {
   const p = {};
   collect(root, p);
-  p.Network_Speed_Bps = (p.Network_Upload_Bps ?? 0) + (p.Network_Download_Bps ?? 0);
-  const total = (p.Memory_Usage ?? 0) + (p.Memory_Available ?? 0);
-  if (total > 0) p.Memory_Total = total;
+  if (p.Network_Upload_Bps != null || p.Network_Download_Bps != null) p.Network_Speed_Bps = (p.Network_Upload_Bps ?? 0) + (p.Network_Download_Bps ?? 0);
+  if (p.Memory_Usage != null && p.Memory_Available != null) p.Memory_Total = p.Memory_Usage + p.Memory_Available;
   return p;
 }

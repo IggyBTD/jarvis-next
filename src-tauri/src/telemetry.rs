@@ -121,45 +121,51 @@ pub fn start_telemetry(state: tauri::State<'_, TelemetryState>, app_handle: taur
     Ok(())
 }
 
+// Windows set to Spanish or French writes "45,3 %". The sensor program writes no separators between thousands.
+fn number(s: &str) -> Option<f64> {
+    s.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
 fn parse_num(s: &str) -> Option<f64> {
     let s = s.trim();
     for unit in ["%", "°C", " GB", " MB", " MHz", " W", " V", " Hz", " ns"] {
         if let Some(stripped) = s.strip_suffix(unit) {
-            return stripped.trim().parse::<f64>().ok();
+            return number(stripped);
         }
     }
-    s.parse::<f64>().ok()
+    number(s)
 }
 
 fn build_payload(root: &Node) -> serde_json::Value {
     let mut p = serde_json::Map::new();
     collect(root, &mut p);
 
-    let upload = p.get("Network_Upload_Bps").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-    let download = p.get("Network_Download_Bps").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-    p.insert("Network_Speed_Bps".into(), serde_json::Value::from(upload + download));
+    let rate = |key: &str| p.get(key).and_then(serde_json::Value::as_f64);
+    let (upload, download) = (rate("Network_Upload_Bps"), rate("Network_Download_Bps"));
+    if upload.is_some() || download.is_some() {
+        p.insert("Network_Speed_Bps".into(), serde_json::Value::from(upload.unwrap_or(0.0) + download.unwrap_or(0.0)));
+    }
 
-    let memory_used = p.get("Memory_Usage").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-    let memory_available = p.get("Memory_Available").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-    if memory_used + memory_available > 0.0 {
-        p.insert("Memory_Total".into(), serde_json::Value::from(memory_used + memory_available));
+    let gigabytes = |key: &str| p.get(key).and_then(serde_json::Value::as_f64);
+    if let (Some(used), Some(available)) = (gigabytes("Memory_Usage"), gigabytes("Memory_Available")) {
+        p.insert("Memory_Total".into(), serde_json::Value::from(used + available));
     }
     serde_json::Value::Object(p)
 }
 
 fn collect(node: &Node, p: &mut serde_json::Map<String, serde_json::Value>) {
     let t = node.text.to_lowercase();
-    if let Some(v) = &node.value {
-        let val = parse_num(v);
-        let sensor_id = node.sensor_id.as_deref().unwrap_or_default();
+    let sensor_id = node.sensor_id.as_deref().unwrap_or_default();
+    // A value that cannot be read is left out: 0 would be shown as a measurement.
+    if let Some((v, val)) = node.value.as_ref().and_then(|v| Some((v, parse_num(v)?))) {
         match t.as_str() {
-            "cpu total" => { p.insert("CPU_Load".into(), serde_json::Value::from(val.unwrap_or(0.0))); }
-            "core (tctl/tdie)" => { p.insert("CPU_Temperature".into(), serde_json::Value::from(val.unwrap_or(0.0))); }
+            "cpu total" => { p.insert("CPU_Load".into(), serde_json::Value::from(val)); }
+            "core (tctl/tdie)" => { p.insert("CPU_Temperature".into(), serde_json::Value::from(val)); }
             "memory used" if sensor_id.starts_with("/ram/") => {
-                p.insert("Memory_Usage".into(), serde_json::Value::from(val.unwrap_or(0.0)));
+                p.insert("Memory_Usage".into(), serde_json::Value::from(val));
             }
             "memory available" if sensor_id.starts_with("/ram/") => {
-                p.insert("Memory_Available".into(), serde_json::Value::from(val.unwrap_or(0.0)));
+                p.insert("Memory_Available".into(), serde_json::Value::from(val));
             }
             _ => {}
         }
@@ -167,7 +173,7 @@ fn collect(node: &Node, p: &mut serde_json::Map<String, serde_json::Value>) {
         if let Some(n) = t.strip_prefix("cpu core #") {
             if let Ok(core_number) = n.parse::<usize>() {
                 if let Some(index) = core_number.checked_sub(1) {
-                    p.insert(format!("CPU_Core_{}_Load", index), serde_json::Value::from(val.unwrap_or(0.0)));
+                    p.insert(format!("CPU_Core_{}_Load", index), serde_json::Value::from(val));
                 }
             }
         }
@@ -176,11 +182,11 @@ fn collect(node: &Node, p: &mut serde_json::Map<String, serde_json::Value>) {
         // changes, unlike display labels. Prefer the primary NVMe drive when
         // available, but keep sensible fallbacks for other PCs.
         let insert_if_absent = |key: &str, p: &mut serde_json::Map<String, serde_json::Value>| {
-            p.entry(key).or_insert_with(|| serde_json::Value::from(val.unwrap_or(0.0)));
+            p.entry(key).or_insert_with(|| serde_json::Value::from(val));
         };
 
         if sensor_id.starts_with("/ram/") && t == "memory used" {
-            p.insert("Memory_Usage".into(), serde_json::Value::from(val.unwrap_or(0.0)));
+            p.insert("Memory_Usage".into(), serde_json::Value::from(val));
         }
         // A live DIMM clock sensor, if a LibreHardwareMonitor version ever
         // exposes one. The SPD tCKAVGmin timing is NOT used: it is the module's
@@ -190,9 +196,9 @@ fn collect(node: &Node, p: &mut serde_json::Map<String, serde_json::Value>) {
         }
         if sensor_id.starts_with("/nvme/") {
             match t.as_str() {
-                "free space" => p.insert("Storage_Free_Space".into(), serde_json::Value::from(val.unwrap_or(0.0))),
-                "total space" => p.insert("Storage_Total_Space".into(), serde_json::Value::from(val.unwrap_or(0.0))),
-                "composite temperature" => p.insert("Storage_Temperature".into(), serde_json::Value::from(val.unwrap_or(0.0))),
+                "free space" => p.insert("Storage_Free_Space".into(), serde_json::Value::from(val)),
+                "total space" => p.insert("Storage_Total_Space".into(), serde_json::Value::from(val)),
+                "composite temperature" => p.insert("Storage_Temperature".into(), serde_json::Value::from(val)),
                 _ => None,
             };
         } else if sensor_id.starts_with("/ssd/") {
@@ -213,26 +219,28 @@ fn collect(node: &Node, p: &mut serde_json::Map<String, serde_json::Value>) {
                     p.insert("GPU_VRAM_Total".into(), serde_json::Value::from(value_in_gigabytes(v, val)));
                 }
                 "gpu core" if sensor_id.contains("/load/") => {
-                    p.insert("GPU_Compute_Load".into(), serde_json::Value::from(val.unwrap_or(0.0)));
+                    p.insert("GPU_Compute_Load".into(), serde_json::Value::from(val));
                 }
                 "d3d compute 0" | "d3d compute 1" => {
                     insert_if_absent("GPU_Compute_Load", p);
                 }
                 "gpu core" if sensor_id.contains("/temperature/") => {
-                    p.insert("GPU_Temperature".into(), serde_json::Value::from(val.unwrap_or(0.0)));
+                    p.insert("GPU_Temperature".into(), serde_json::Value::from(val));
                 }
                 _ => {},
             }
         }
-        if sensor_id.starts_with("/nic/") {
-            let bytes_per_second = node.raw_value.as_deref().and_then(parse_bytes_per_second).unwrap_or(0.0);
+    }
+    // The network rate is in RawValue: Value is in units parse_num does not know.
+    if sensor_id.starts_with("/nic/") {
+        if let Some(bytes_per_second) = node.raw_value.as_deref().and_then(parse_bytes_per_second) {
             let key = match t.as_str() {
                 "upload speed" => Some("Network_Upload_Bps"),
                 "download speed" => Some("Network_Download_Bps"),
                 _ => None,
             };
             if let Some(key) = key {
-                let current = p.get(key).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let current = p.get(key).and_then(serde_json::Value::as_f64).unwrap_or(-1.0);
                 // Multiple adapters are normal. The active adapter has the
                 // highest rate, so avoid adding duplicated zero/idle adapters.
                 if bytes_per_second > current {
@@ -247,11 +255,10 @@ fn collect(node: &Node, p: &mut serde_json::Map<String, serde_json::Value>) {
 }
 
 fn parse_bytes_per_second(value: &str) -> Option<f64> {
-    value.trim().strip_suffix(" B/s")?.trim().parse::<f64>().ok()
+    number(value.trim().strip_suffix(" B/s")?)
 }
 
-fn value_in_gigabytes(raw_value: &str, value: Option<f64>) -> f64 {
-    let value = value.unwrap_or(0.0);
+fn value_in_gigabytes(raw_value: &str, value: f64) -> f64 {
     if raw_value.to_lowercase().contains("mb") {
         value / 1024.0
     } else {
@@ -309,6 +316,25 @@ mod tests {
         assert_eq!(payload["GPU_Compute_Load"], 55.0);
         assert_eq!(payload["GPU_Temperature"], 65.0);
         assert_eq!(payload["Network_Speed_Bps"], 3072.0);
+    }
+
+    #[test]
+    fn a_decimal_comma_is_read_and_an_unreadable_value_is_left_out() {
+        let root = Node {
+            text: "Sensor".into(), value: None, sensor_id: None, raw_value: None,
+            children: vec![
+                sensor("CPU Total", "45,3 %", "/amdcpu/0/load/0", None),
+                sensor("Core (Tctl/Tdie)", "-", "/amdcpu/0/temperature/2", None),
+                sensor("Memory Used", "12,0 GB", "/ram/data/0", None),
+                sensor("Download Speed", "2,0 KB/s", "/nic/example/throughput/8", Some("2048,5 B/s")),
+            ],
+        };
+
+        let payload = build_payload(&root);
+        assert_eq!(payload["CPU_Load"], 45.3);
+        assert!(payload.get("CPU_Temperature").is_none());
+        assert!(payload.get("Memory_Total").is_none());
+        assert_eq!(payload["Network_Speed_Bps"], 2048.5);
     }
 
     #[test]
