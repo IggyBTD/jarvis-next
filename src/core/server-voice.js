@@ -143,6 +143,8 @@ export function hush() {
   turn = 'idle';
   tell({ type: 'phase' });
 }
+// Stop, Ctrl+. and Esc (chat-ui.js, shortcuts.js), on whatever page: the sound stops too. Esc while a request waits is "no" to that only.
+document.addEventListener('jarvis:stop', (e) => { if (serverMode() && !(e.detail?.esc && state.pending.length)) hush(); });
 
 onLink((e) => {
   if (e.type === 'voice.audio' && e.frame[0] === 0x02) play(e.frame.subarray(1));

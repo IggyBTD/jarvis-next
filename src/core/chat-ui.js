@@ -409,7 +409,9 @@ function stopTurn() {
   if (!serverTurn) cancelCommands().catch(() => {}); // a command of this app runs on after the reply is gone
   approval?.cancel();
 }
-stopBtn?.addEventListener('click', stopTurn);
+// The button and /stop go by the same event as Ctrl+., so that speech stops with the reply (server-voice.js).
+const stopAll = () => document.dispatchEvent(new CustomEvent('jarvis:stop'));
+stopBtn?.addEventListener('click', stopAll);
 // Ctrl+. or Esc (shortcuts.js). Esc is also the key that says no: while an approval waits, here or in the dialog, it leaves the run alone.
 document.addEventListener('jarvis:stop', (e) => { 
   if (e.detail?.esc && approval && ['code', 'jarvis'].includes(currentPage())) { approval.cancel(); return; } // the floating request on the Code page: Esc is Deny, as in the server's dialog
@@ -666,7 +668,7 @@ async function send(given, { quiet = false } = {}) {
   const taken = () => { if (typed) { input.value = ''; input.dispatchEvent(new Event('input')); } }; // also shrinks the field back to one line
   if (busy && text.toLowerCase() === '/stop') {
     taken();
-    stopTurn();
+    stopAll();
     return;
   }
   const side = text.match(/^\/btw(?:\s+([\s\S]*))?$/i); // a side question works while JARVIS is busy

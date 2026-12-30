@@ -12,6 +12,7 @@ import { readAudit, verifyAudit } from './audit.js';
 import {
   voicePhase, getVoicePrefs, voices, setVoice, setSpeed, setSpeakTyped, setLanguage, stopSpeaking, setPing, getAllowedLanguages,
 } from './voice.js';
+import { hush } from './server-voice.js';
 import modelConfig from '../../config/models.json';
 import { listModes, getMode, getPreset, getThink, setThink } from './llm-client.js';
 import { getThinking, setThinking } from './effort-ui.js';
@@ -152,7 +153,7 @@ const handlers = {
 
   async speak(args) {
     const a = args.trim().toLowerCase();
-    if (a === 'stop') { stopSpeaking(); return 'Stopped.'; }
+    if (a === 'stop') { stopSpeaking(); hush(); return 'Stopped.'; } // the local voice and the server's
     if (a !== 'on' && a !== 'off') return 'Usage: /speak on|off|stop';
     setSpeakTyped(a === 'on');
     return `Typed messages will ${a === 'on' ? '' : 'not '}be spoken.`;

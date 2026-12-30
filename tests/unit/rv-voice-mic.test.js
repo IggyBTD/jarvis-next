@@ -21,8 +21,8 @@ const STUBS = {
       flush(id) { globalThis.rvFlushed = id; rvLog.push('flush'); }, setSending(on) { rvLog.push('sending ' + on); }, setLanguage() {} }; };`,
   './private-chat.js': 'export const opening = () => ({}); export const isPrivate = () => false;',
   './server-link.js': `export const onLink = () => {}; export const serverMode = () => globalThis.rvServer === true; export const isOnline = () => true;
-    export const state = { voice: { enabled: true }, machines: {}, target: 'pc' };
-    export const voiceStart = () => {}; export const voiceStop = () => {}; export const voiceBargeIn = () => {}; export const sendBinary = () => {};`,
+    export const state = { voice: { enabled: true }, machines: {}, target: 'pc', pending: globalThis.rvPending = [] };
+    export const voiceStart = () => {}; export const voiceStop = (cancel) => rvLog.push('voice.stop ' + !!cancel); export const voiceBargeIn = () => {}; export const sendBinary = () => {};`,
   // for jarvis-mode.js only (see the resolve hook)
   './wave-transition.js': 'export const waveTo = async (f) => f();',
   './whiteboard-mode.js': 'export const setPage = () => {}; export const currentPage = () => globalThis.rvPage ?? "chat";',
@@ -257,4 +257,20 @@ test('a late "ignored" leaves the new talk alone', async () => {
   assert.equal(voice.voicePhase(), 'hearing');
   key('keyup', 'F8');
   assert.ok(log.includes('flush'), 'the talk is still ended by the key');
+});
+
+test('Stop and Ctrl+. silence server speech outside Jarvis Mode; Esc leaves it while an approval waits', async () => {
+  await reset();
+  globalThis.rvServer = true; globalThis.rvPage = 'chat';
+  try {
+    await import('../../src/core/server-voice.js');
+    log.length = 0; doc.fire('jarvis:stop');
+    assert.ok(log.includes('voice.stop true'), log.join(', '));
+    globalThis.rvPending.push({});
+    log.length = 0; doc.fire('jarvis:stop', { detail: { esc: true } });
+    assert.ok(!log.includes('voice.stop true'), log.join(', '));
+    globalThis.rvPending.length = 0;
+    log.length = 0; doc.fire('jarvis:stop', { detail: { esc: true } });
+    assert.ok(log.includes('voice.stop true'), log.join(', '));
+  } finally { globalThis.rvServer = false; globalThis.rvPending.length = 0; }
 });
