@@ -94,7 +94,7 @@ const readBody = async (req, max = 20_000) => {
   return v;
 };
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, chatLock = null, chatLockChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, stopChat = () => {}, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, chatLock = null, chatLockChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -271,7 +271,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         if (shut() && who.own !== c.id) return locked();
         if (req.method === 'GET') return json(res, 200, { id: c.id, title: c.title, pinned: !!c.pinned, ...(c.private ? { private: true } : {}), messages: conversations.transcript(c) }, cors);
         if (req.method === 'PATCH') { conversations.patch(c.id, await readBody(req)); return json(res, 200, { ok: true }, cors); }
-        if (req.method === 'DELETE') { conversations.remove(c.id); return json(res, 200, { ok: true }, cors); }
+        if (req.method === 'DELETE') { stopChat(c.id); /* a turn still running in it ends, and runs no more tools */ conversations.remove(c.id); return json(res, 200, { ok: true }, cors); }
       }
       // the greeting's facts from the calendars (server/core/day-facts.js): facts only, never the events
       if (day && req.method === 'GET' && p === '/api/day') return json(res, 200, { facts: await day() }, cors);
