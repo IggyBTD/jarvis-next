@@ -70,10 +70,16 @@ export function isSubmitLike({ tag, type, text, role, insideForm = false, patter
   const ty = norm(type);
   if (ty === 'submit' || ty === 'image') return true;
   const label = norm(text);
-  const buttonish = t === 'button' || role === 'button' || (t === 'input' && ['button', 'reset'].includes(ty)) || t === 'a';
+  const buttonish = t === 'button' || t === 'summary' || /^(button|link|menuitem)$/.test(role ?? '') || (t === 'input' && ['button', 'reset'].includes(ty)) || t === 'a';
   if (!buttonish) return false;
   if (t === 'button' && !ty && insideForm) return true; // a bare <button> inside a form submits it
   return patterns.some((p) => wordRe(p).test(label));
+}
+
+// The same question for a click, on what it lands on (describe in server.js): the button or link the element sits in, or the element
+// itself, whatever it is, by every word on it. A link that only downloads is left to the question about keeping the file.
+export function clickCommits(press, patterns) {
+  return press.says.some((text) => isSubmitLike({ ...press, text, patterns }) || (!press.download && looksLikeDeed(text))) || isSubmitLike({ ...press, text: '', patterns });
 }
 
 const SENSITIVE = /(pass(word|wd|code)?|pwd|cc-?(number|num|csc|exp|name)|card[-_ ]?(number|num|no|cvc|cvv)|cvc|cvv|csc|iban|account[-_ ]?number|routing|ssn|social[-_ ]?security|one[- ]time[- ]code|otp|pin\b)/i;
