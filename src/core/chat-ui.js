@@ -418,7 +418,7 @@ function interrupt() {
 
 // /stop ends a running turn (a long agent job) without waiting for it.
 function stopTurn() {
-  if (serverTurn) abortChat();
+  if (serverTurn && !abortChat()) toast('Not stopped: the server is not reachable. It may still be writing.');
   turn?.controller.abort();
   if (!serverTurn) cancelCommands().catch(() => {}); // a command of this app runs on after the reply is gone
   approval?.cancel();
