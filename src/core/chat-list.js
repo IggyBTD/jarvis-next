@@ -669,8 +669,10 @@ registerContext('.folder-item', (el) => {
   return [
     ['New chat in this folder', () => { op({ op: 'new', project: p.id, mode: 'chat' }); setPage('chat'); }, true],
     ['Rename', () => { renamingFolder = p.id; paint(); }, true],
+    // the folder's page (projects-page.js): the only way there in the design whose sidebar has no Projects entry
+    ['Instructions', () => document.dispatchEvent(new CustomEvent('jarvis:open-project', { detail: p.id })), true],
     'sep',
-    ['Delete folder', async () => { if (await ask({ title: 'Delete this folder?', text: `The folder "${p.name}" is deleted and its chats are kept.`, action: 'Delete folder', danger: true })) deleteProject(p.id); }, true, 'danger'],
+    ['Delete folder', async () => { if (await ask({ title: 'Delete this folder?', text: `The folder "${p.name}"${p.instructions.trim() ? ' and its instructions are' : ' is'} deleted. Its chats are kept.`, action: 'Delete folder', danger: true })) deleteProject(p.id); }, true, 'danger'],
   ];
 });
 

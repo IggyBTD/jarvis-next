@@ -106,6 +106,7 @@ function paint() { if (currentPage() === 'projects') (openId ? paintProject() : 
 
 document.addEventListener('jarvis:page', () => { if (currentPage() === 'projects') paint(); });
 document.addEventListener('jarvis:sessions-changed', paint);
+document.addEventListener('jarvis:open-project', (e) => { openId = e.detail; setPage('projects'); paint(); });
 document.addEventListener('jarvis:new-project', () => { openId = createProject().id; paint(); });
 // typing in the name or the notes repaints through onProjects; keep the field being typed in
 onProjects(() => { if (currentPage() === 'projects' && !openId) paint(); });

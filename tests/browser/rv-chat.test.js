@@ -130,3 +130,13 @@ test('a repaint keeps what is being typed: a folder name, a project page, the pe
   assert.equal(await page.evaluate(() => document.getElementById('prompt-personal').value), 'not saved yet');
   await page.context().close();
 });
+
+test('a folder of the default design leads to its instructions', async () => {
+  const { page } = await open();
+  await page.evaluate(async () => { const p = await import('/src/core/projects.js'); p.updateProject(p.createProject('Boat').id, { instructions: 'Talk like a sailor.' }); });
+  await page.locator('.folder-item').click({ button: 'right' });
+  await page.locator('#app-menu button', { hasText: 'Instructions' }).click();
+  await page.waitForSelector('.proj-notes', { state: 'visible' });
+  assert.equal(await page.locator('.proj-notes').inputValue(), 'Talk like a sailor.');
+  await page.context().close();
+});
