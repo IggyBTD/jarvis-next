@@ -101,7 +101,7 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     // Graph cannot sort a $search, so a query is ranked by relevance; no query lists the inbox newest first.
     const path = query
       ? `/me/messages?$search=${q(`"${query.replace(/"/g, '')}"`)}&$top=${max}&${sel}`
-      : `/me/mailFolders/inbox/messages?$top=${max}&$orderby=receivedDateTime desc${unread ? `&$filter=${q('isRead eq false')}` : ''}&${sel}`;
+      : `/me/mailFolders/inbox/messages?$top=${max}&$orderby=receivedDateTime desc${unread ? `&$filter=${q('receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false')}` /* Graph wants what it sorts by first in the filter */ : ''}&${sel}`;
     const j = await g.api(path);
     return cut((j.value ?? []).map((m) => ({ account: label(a), id: m.id, from: who(m.from), subject: m.subject ?? '', date: m.receivedDateTime, unread: m.isRead === false, snippet: m.bodyPreview ?? '' })), j['@odata.nextLink']);
   }));

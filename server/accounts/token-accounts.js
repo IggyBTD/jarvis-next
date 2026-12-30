@@ -31,6 +31,9 @@ export function createTokenAccounts({ provider, dataDir, check, tidy, now = Date
           try { saved = loadToken(tokenFor(a.id)); } catch { /* unreadable: the same as none */ }
           if (!saved?.token) throw new AuthError('The saved token cannot be read. Connect again.');
           const r = await check(saved);
+          // what did not answer at connect (iCloud Mail) and does now is kept; a check never takes away what was there
+          const found = Object.fromEntries(Object.entries(r.keep ?? {}).filter(([k, v]) => v && saved[k] !== v));
+          if (Object.keys(found).length) saveToken(tokenFor(a.id), { ...saved, ...found });
           patch(a.id, { status: 'connected', error: undefined, note: r.note });
         } catch (e) { if (e instanceof AuthError) patch(a.id, { status: 'expired', error: e.message }); }
       }

@@ -12,7 +12,8 @@ import { sameAddress } from './same-address.js';
 const G = 'https://www.googleapis.com/auth/';
 const READ = `${G}gmail.readonly ${G}calendar.readonly ${G}drive.readonly`;
 // gmail.modify: read, send, label and trash, but never delete for good
-const WRITE = `${G}gmail.modify ${G}calendar.events ${G}drive`;
+// calendarlist: which calendars there are (day-facts.js); calendar.events alone may not list them
+const WRITE = `${G}gmail.modify ${G}calendar.events ${G}calendar.calendarlist.readonly ${G}drive`;
 // Google lets the person untick parts on its consent page, so what a login may change is what Google says it gave
 const PARTS = { [`${G}gmail.modify`]: 'mail', [`${G}calendar.events`]: 'calendar', [`${G}drive`]: 'files' };
 const canOf = (scope) => String(scope ?? '').split(' ').map((s) => PARTS[s]).filter(Boolean);
