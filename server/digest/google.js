@@ -95,12 +95,13 @@ export function createGoogle({ clientFile, tokenFile, fetchImpl = fetch, endpoin
     // ponytail: snippet only (Google's own short preview); fetch and decode full bodies if the digest needs more than that.
     async gmailUnread(max = 25) {
       const list = await api(endpoints.gmail, `/users/me/messages?q=${encodeURIComponent('is:unread newer_than:2d -category:promotions')}&maxResults=${max}`);
-      const out = [];
-      for (const m of list.messages ?? []) {
+      const out = [], ids = list.messages ?? [];
+      const one = async (m) => {
         const d = await api(endpoints.gmail, `/users/me/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
         const h = (n) => d.payload?.headers?.find((x) => x.name === n)?.value ?? '';
-        out.push({ id: m.id, threadId: d.threadId, from: h('From'), subject: h('Subject'), snippet: d.snippet ?? '' });
-      }
+        return { id: m.id, threadId: d.threadId, from: h('From'), subject: h('Subject'), snippet: d.snippet ?? '' };
+      };
+      for (let i = 0; i < ids.length; i += 6) out.push(...await Promise.all(ids.slice(i, i + 6).map(one))); // a few at a time, not so many that Google says wait
       return out;
     },
   };

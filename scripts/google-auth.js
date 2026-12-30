@@ -13,6 +13,8 @@ if (isMain(import.meta.url)) {
   const client = readJson(resolveData(cfg, cfg.digest.google.clientFile));
   const c = client?.installed;
   if (!c) { console.error(`Put the OAuth desktop client JSON at ${cfg.digest.google.clientFile} first.`); process.exit(1); }
+  // asked before the sign-in: found missing after it, the code is spent and nothing is saved
+  if ((process.env.JARVIS_TOKEN_KEY ?? '').length < 16) { console.error('Set JARVIS_TOKEN_KEY (at least 16 characters) first.'); process.exit(1); }
   const state = crypto.randomBytes(16).toString('hex');
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
