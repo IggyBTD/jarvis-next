@@ -111,9 +111,10 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
 
   reg('google_drive_search', ({ account, query, max = 10 }) => gather(account, async (g, a) => {
     const t = query.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const params = `q=${q(`trashed = false and (name contains '${t}' or fullText contains '${t}')`)}&pageSize=${max}&orderBy=${q('modifiedTime desc')}&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${q('files(id,name,mimeType,modifiedTime,owners(displayName))')}`;
+    // no orderBy: Drive refuses it together with fullText, so the newest of what it found are put first here
+    const params = `q=${q(`trashed = false and (name contains '${t}' or fullText contains '${t}')`)}&pageSize=${max}&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${q('files(id,name,mimeType,modifiedTime,owners(displayName))')}`;
     const j = await g.api(g.endpoints.drive, `/files?${params}`);
-    return (j.files ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.mimeType.startsWith(DOC) ? f.mimeType.slice(DOC.length) : f.mimeType, modified: f.modifiedTime, owner: f.owners?.[0]?.displayName ?? '' }));
+    return (j.files ?? []).sort((x, y) => String(y.modifiedTime).localeCompare(String(x.modifiedTime))).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.mimeType.startsWith(DOC) ? f.mimeType.slice(DOC.length) : f.mimeType, modified: f.modifiedTime, owner: f.owners?.[0]?.displayName ?? '' }));
   }));
 
   reg('google_drive_read', ({ account, id, full, part, from_page: fromPage }) => firstOf(account, async (g, a) => {
