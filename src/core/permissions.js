@@ -114,12 +114,14 @@ export function decide({ name, primary, tier = 'ask', rules = {}, kind = null, b
   if (anyMatch(rules.ask, name, parts)) return { decision: 'ask', reason: 'a permission rule asks first' };
 
   if (analysis) {
-    const covered = !analysis.unsafe && analysis.segments.length > 0
+    // what can run more than it shows is never covered by a rule or by the action's own tier
+    if (analysis.unsafe) return { decision: 'ask', reason: 'the command uses a subshell, redirection or background job' };
+    const covered = analysis.segments.length > 0
       && analysis.segments.every((seg) => (rules.allow ?? []).some((r) => ruleMatches(r, name, seg)));
     if (covered) return { decision: 'allow', reason: 'allowed by a permission rule' };
     return tier === 'auto'
       ? { decision: 'allow', reason: 'automatic action' }
-      : { decision: 'ask', reason: analysis.unsafe ? 'the command uses a subshell, redirection or background job' : 'needs approval' };
+      : { decision: 'ask', reason: 'needs approval' };
   }
 
   if (anyMatch(rules.allow, name, parts)) return { decision: 'allow', reason: 'allowed by a permission rule' };
