@@ -1,7 +1,7 @@
 // HTTP side of the server. Every route needs a bearer token (UI, machine or model token, per route); /v1 is the authenticated
 // OpenAI-compatible proxy for OpenCode. Browser pages may call the REST routes only from the configured origins.
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
+import { Readable, pipeline } from 'node:stream';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
@@ -65,7 +65,8 @@ async function serveStatic(req, res, root, pathname) {
     return res.end(body);
   }
   res.writeHead(200, headers);
-  return req.method === 'HEAD' ? res.end() : fs.createReadStream(file).pipe(res);
+  // pipeline closes the file when the reader leaves half way, and a file that goes away during a build ends the reply, not the server
+  return req.method === 'HEAD' ? res.end() : pipeline(fs.createReadStream(file), res, () => {});
 }
 
 const json = (res, status, obj, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
@@ -84,7 +85,14 @@ export function createHealth({ llm, queue, router, machines, contextLength = nul
 }
 
 const readBytes = (req, max) => new Promise((resolve, reject) => { const c = []; let n = 0; req.on('data', (d) => { n += d.length; if (n > max) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else c.push(d); }); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
-const readBody = async (req) => { const b = await readBytes(req, 20_000); try { return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { throw Object.assign(new Error('body must be JSON'), { status: 400 }); } };
+// every body is a JSON object; anything else is the caller's mistake and said as one
+const readBody = async (req, max = 20_000) => {
+  const b = await readBytes(req, max);
+  let v;
+  try { v = b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { /* below */ }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw Object.assign(new Error('body must be a JSON object'), { status: 400 });
+  return v;
+};
 
 export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, chatLock = null, chatLockChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
@@ -227,7 +235,7 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       if (browserView && p === '/api/browser/do' && req.method === 'POST') { try { return json(res, 200, await browserView.act(JSON.parse((await readBytes(req, 36_000_000)).toString('utf8') || '{}')), cors); } catch (e) { return json(res, e.status ?? 502, { error: e.message }, cors); } } // up to 25 MB of files for a page that asks for one
       if (projects && p === '/api/projects') {
         if (req.method === 'GET') return json(res, 200, { projects: projects.list() }, cors);
-        if (req.method === 'PUT') { try { return json(res, 200, { projects: projects.set((await readBody(req)).projects) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
+        if (req.method === 'PUT') { try { return json(res, 200, { projects: projects.set((await readBody(req, 1_000_000)).projects) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); } }
       }
       // A scanned PDF attached in the app: the browser cannot read it, so it comes here and its text goes back (shared/ocr.js). The bytes stay in
       // memory, nothing of them is written or logged, and closing the request stops the reading.
@@ -274,8 +282,9 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
       }
       return json(res, 404, { error: 'not found' }, cors);
     } catch (e) {
-      log(`http error: ${e.stack ?? e}`);
-      if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
+      const own = e.status >= 400 && e.status < 500; // a bad or too large body
+      if (!own) log(`http error: ${e.stack ?? e}`);
+      if (!res.headersSent) json(res, own ? e.status : 500, { error: own ? e.message : 'internal error' }); else res.destroy();
     }
   };
 }

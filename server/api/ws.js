@@ -188,7 +188,9 @@ export function attachWs({ server, cfg, auth, bus, gate, orchestrator, targetSta
 
   server.on('upgrade', (req, socket, head) => {
     const refuse = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); socket.destroy(); };
-    const url = new URL(req.url, 'http://server');
+    socket.on('error', () => {}); // a peer that resets is nothing to report
+    let url;
+    try { url = new URL(req.url, 'http://server'); } catch { return refuse(400, 'Bad Request'); } // "//" is no address
     if (url.pathname !== '/ws') return refuse(404, 'Not Found');
     // the app served by this very server is same-origin; anything else must be a listed origin
     if (!auth.originAllowed(req.headers.origin, [...origins, `http://${req.headers.host}`, `https://${req.headers.host}`])) return refuse(403, 'Forbidden');
