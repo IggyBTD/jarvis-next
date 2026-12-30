@@ -11,9 +11,28 @@ export class LlmError extends Error {
 }
 
 // Splits streamed text into content, reasoning (<think>) and inline tool calls (<tool_call>), holding back any
-// partial tag at the end of a chunk so it never flashes in the visible text.
+// partial tag at the end of a chunk so it never flashes in the visible text. A tag the reply only writes about is content:
+// one in backticks or a code block, a <think> set apart by a space in the middle of a line, a <tool_call> no call follows.
+const inCode = (before) => (before.match(/^[ \t]*(```|~~~)/gm)?.length ?? 0) % 2 === 1 || before.slice(before.lastIndexOf('\n') + 1).replace(/```|~~~/g, '').split('`').length % 2 === 0;
+const spoken = (before) => { const line = before.slice(before.lastIndexOf('\n') + 1); return line.trim() !== '' && /[\s"'“‘«([{/*_-]$/.test(line); };
 export class StreamSplitter {
-  constructor({ toolCalls = false } = {}) { this.buf = ''; this.mode = 'content'; this.tools = toolCalls; this.dropped = 0; }
+  constructor({ toolCalls = false } = {}) { this.buf = ''; this.mode = 'content'; this.tools = toolCalls; this.dropped = 0; this.said = ''; }
+  // The first tag in the buffer that opens a block. wait: a <tool_call> with nothing after it yet, so it cannot be told what it is.
+  #opening(opens) {
+    let best = null;
+    for (const [tag, mode] of opens) {
+      for (let i = this.buf.indexOf(tag); i !== -1; i = this.buf.indexOf(tag, i + 1)) {
+        if (best && i > best.i) break;
+        const before = this.said + this.buf.slice(0, i);
+        if (inCode(before) || (mode === 'reasoning' && spoken(before))) continue;
+        const next = mode === 'toolcall' ? this.buf.slice(i + tag.length).trimStart()[0] : '';
+        if (next !== undefined && next !== '' && next !== '{' && next !== '<') continue;
+        best = { i, tag, mode, wait: next === undefined };
+        break;
+      }
+    }
+    return best;
+  }
   static #hold(text, tags) {
     let n = 0;
     for (const tag of tags) for (let k = Math.min(tag.length - 1, text.length); k > n; k--) if (tag.startsWith(text.slice(-k))) { n = k; break; }
@@ -25,18 +44,16 @@ export class StreamSplitter {
     for (;;) {
       if (this.mode === 'content') {
         const opens = [['<think>', 'reasoning'], ...(this.tools ? [['<tool_call>', 'toolcall']] : [])];
-        let best = null;
-        for (const [tag, mode] of opens) { const i = this.buf.indexOf(tag); if (i !== -1 && (!best || i < best.i)) best = { i, tag, mode }; }
-        if (best) {
-          if (best.i) out.push({ kind: 'content', text: this.buf.slice(0, best.i) });
+        const best = this.#opening(opens);
+        const upTo = best ? best.i : this.buf.length - StreamSplitter.#hold(this.buf, opens.map(([t]) => t));
+        const emit = this.buf.slice(0, upTo);
+        if (emit) { out.push({ kind: 'content', text: emit }); this.said += emit; }
+        if (best && !best.wait) {
           this.buf = this.buf.slice(best.i + best.tag.length);
           this.mode = best.mode;
           continue;
         }
-        const keep = StreamSplitter.#hold(this.buf, opens.map(([t]) => t));
-        const emit = this.buf.slice(0, this.buf.length - keep);
-        if (emit) out.push({ kind: 'content', text: emit });
-        this.buf = this.buf.slice(this.buf.length - keep);
+        this.buf = this.buf.slice(upTo);
         return out;
       }
       const close = this.mode === 'reasoning' ? '</think>' : '</tool_call>';
@@ -60,7 +77,7 @@ export class StreamSplitter {
     const out = [];
     if (this.mode === 'content' && this.buf) out.push({ kind: 'content', text: this.buf });
     else if (this.mode === 'reasoning' && this.buf) out.push({ kind: 'reasoning', text: this.buf });
-    else if (this.mode === 'toolcall') this.dropped += 1;
+    else if (this.mode === 'toolcall') out.push({ kind: 'content', text: `<tool_call>${this.buf}` }); // never closed: shown as it was written
     this.buf = '';
     this.mode = 'content';
     return out;
@@ -87,7 +104,8 @@ export class SseParser {
 }
 
 const parseJson = (s) => { try { return JSON.parse(s); } catch { return undefined; } };
-const stripThink = (t) => String(t ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
+// the same reading as of a reply as it streams, so a tag it only wrote about stays in the history
+const stripThink = (t) => { const s = new StreamSplitter(); return [...s.push(String(t ?? '')), ...s.flush()].filter((p) => p.kind === 'content').map((p) => p.text).join(''); };
 const abortError = (signal) => (signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' }));
 // Stops waiting when the signal aborts; the work itself carries on (LM Studio finishes a load it has started).
 const abortable = (promise, signal) => (!signal ? promise : new Promise((ok, no) => {
