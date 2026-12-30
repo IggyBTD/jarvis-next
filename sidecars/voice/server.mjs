@@ -142,12 +142,16 @@ async function loadTts() {
 }
 
 // --- http ----------------------------------------------------------------
+// The address of a request, or null: "//[" is one that throws, and any web page can send it with an <img>.
+const address = (req) => { try { return new URL(req.url, 'http://localhost'); } catch { return null; } };
+
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
   if (!originAllowed(origin)) { res.writeHead(403).end(); return; }
   const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
   if (origin) headers['Access-Control-Allow-Origin'] = origin;
-  const url = new URL(req.url, 'http://localhost');
+  const url = address(req);
+  if (!url) { res.writeHead(400, headers).end(JSON.stringify({ error: 'bad address' })); return; }
   if (req.method === 'OPTIONS') { res.writeHead(204, { ...headers, 'Access-Control-Allow-Methods': 'GET, POST' }).end(); return; }
   if (req.method === 'POST' && (url.pathname === '/v1/audio/transcriptions' || url.pathname === '/v1/audio/speech')) {
     openAiRoute(req, res, url.pathname, headers).catch((e) => { log('openai route failed:', e); if (!res.headersSent) res.writeHead(500, headers); res.end(JSON.stringify({ error: String(e?.message ?? e) })); });
@@ -209,11 +213,16 @@ const wsAsr = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
 const wsTts = new WebSocketServer({ noServer: true, maxPayload: 1 << 16 });
 
 server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => {}); // the other side may be gone before an answer is written
   if (!originAllowed(req.headers.origin)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const pathname = address(req)?.pathname;
+  if (!pathname) { socket.write('HTTP/1.1 400 Bad Request\r\n\r\n'); socket.destroy(); return; }
   const target = pathname === '/asr' ? wsAsr : pathname === '/tts' ? wsTts : null;
   if (!target) { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); return; }
-  target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req));
+  target.handleUpgrade(req, socket, head, (ws) => {
+    ws.on('error', (e) => log(`${pathname} connection closed: ${e.message}`)); // a frame too large or broken: without this it ends the sidecar
+    target.emit('connection', ws, req);
+  });
 });
 
 const sendJson = (ws, obj) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj)); };
@@ -397,18 +406,19 @@ wsTts.on('connection', (ws) => {
   }
 
   ws.on('message', (data) => {
-    let msg;
-    try { msg = JSON.parse(data.toString()); } catch { return; }
-    if (msg.type === 'cancel') { epoch += 1; return; }
-    if (msg.type !== 'speak') return;
-    const id = Number(msg.id) >>> 0;
-    const text = String(msg.text ?? '').trim().slice(0, 2000);
-    if (!text) { sendJson(ws, { type: 'end', id }); return; }
-    const sid = voiceId(msg.voice ?? config.tts.voice);
-    if (sid < 0) { sendJson(ws, { type: 'error', id, message: `unknown voice ${msg.voice}` }); return; }
-    const speed = Math.min(2, Math.max(0.5, Number(msg.speed) || config.tts.speed));
-    const job = { id, text, speed, epoch, voice: msg.voice ?? config.tts.voice };
-    chain = chain.then(() => run(job));
+    try {
+      const msg = JSON.parse(data.toString());
+      if (msg.type === 'cancel') { epoch += 1; return; }
+      if (msg.type !== 'speak') return;
+      const id = Number(msg.id) >>> 0;
+      const text = String(msg.text ?? '').trim().slice(0, 2000);
+      if (!text) { sendJson(ws, { type: 'end', id }); return; }
+      const sid = voiceId(msg.voice ?? config.tts.voice);
+      if (sid < 0) { sendJson(ws, { type: 'error', id, message: `unknown voice ${msg.voice}` }); return; }
+      const speed = Math.min(2, Math.max(0.5, Number(msg.speed) || config.tts.speed));
+      const job = { id, text, speed, epoch, voice: msg.voice ?? config.tts.voice };
+      chain = chain.then(() => run(job));
+    } catch { /* not a request: passed over, whatever it was */ }
   });
 });
 
