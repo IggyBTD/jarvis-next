@@ -226,6 +226,7 @@ const SOURCE = { scheduled: 'a scheduled job', agent: 'the coding agent' }; // a
 const MAX_SHOWN = 20_000; // characters of a request the phone will show whole; longer ones are answered on the desktop
 const asText = (v) => { if (typeof v === 'string') return v; try { return JSON.stringify(v); } catch { return String(v); } };
 // A compact approval: one plain sentence, the exact request in a small box (the command, or every argument one per line), two buttons.
+// The sheet closes only when the server says the request is resolved (main.js): a refused PIN or a lost answer is said here and asked again.
 // Nothing about the request is hidden: all of it is in the box, hidden characters are shown as codes, and Approve stays off until the end of the
 // box has been on screen. Only the supporting notes (the server's summary, what a dry run would do, a page screenshot) sit behind "More details".
 export function openApproval(request, { index = 1, total = 1, onClose = null } = {}) {
@@ -273,15 +274,30 @@ export function openApproval(request, { index = 1, total = 1, onClose = null } =
   // T3 away from the desktop needs the owner's PIN (the server checks it; nothing is stored here)
   const pin = request.tier === 'T3' ? Object.assign(el('input', 'm-pin'), { type: 'password', inputMode: 'numeric', autocomplete: 'off', placeholder: 'PIN' }) : null;
   if (pin) { pin.setAttribute('aria-label', 'PIN for this approval'); content.append(pin); }
+  const note = el('p', 'm-appr-warn', ''); note.setAttribute('role', 'alert'); note.hidden = true;
+  content.append(note);
   const buttons = el('div', 'm-appr-buttons');
   const yes = el('button', 'm-primary', words?.yes ?? 'Approve');
   const no = el('button', 'm-secondary', words?.no ?? 'Deny');
   yes.type = no.type = 'button';
   buttons.append(no, yes);
-  yes.disabled = true;
-  if (!tooLong) new IntersectionObserver((seen, obs) => { if (seen.some((x) => x.isIntersecting)) { yes.disabled = false; obs.disconnect(); } }, { root: box }).observe(end);
-  const sheet = openSheet({ title: '', content, footer: buttons, dismissible: false, onClose, label: `Approve: ${doing}` });
-  const answer = (decision) => { replyGate(request.id, decision, decision === 'approve' ? pin?.value ?? '' : ''); sheet.close(); };
+  let seenEnd = false;
+  let waiting = 0; // the timer of an answer the server has not spoken about yet
+  const arm = () => { yes.disabled = !!waiting || !seenEnd; no.disabled = !!waiting; };
+  arm();
+  if (!tooLong) new IntersectionObserver((seen, obs) => { if (seen.some((x) => x.isIntersecting)) { seenEnd = true; arm(); obs.disconnect(); } }, { root: box }).observe(end);
+  const failed = (why) => { clearTimeout(waiting); waiting = 0; note.textContent = why; note.hidden = false; arm(); note.scrollIntoView({ block: 'nearest' }); };
+  const off = onLink((e) => {
+    if (e.type === 'server-error' && e.id === request.id) { if (pin) pin.value = ''; failed(`Not accepted: ${e.reason}`); }
+    else if (e.type === 'status' && waiting && !isOnline()) failed('The connection to the PC was lost. Try again when it is back.');
+  });
+  const sheet = openSheet({ title: '', content, footer: buttons, dismissible: false, onClose: () => { clearTimeout(waiting); off(); onClose?.(); }, label: `Approve: ${doing}` });
+  const answer = (decision) => {
+    note.hidden = true;
+    if (!replyGate(request.id, decision, decision === 'approve' ? pin?.value ?? '' : '')) { failed('Not connected to the PC. Nothing was sent.'); return; }
+    waiting = setTimeout(() => failed('The PC did not answer. Try again.'), 8000);
+    arm();
+  };
   yes.addEventListener('click', () => answer('approve'));
   no.addEventListener('click', () => answer('deny'));
   sheet.panel.focus({ preventScroll: true }); // nothing is focused by default: neither answer is the easy one

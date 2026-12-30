@@ -177,17 +177,14 @@ function renderStatus() {
 $('m-banner-act').addEventListener('click', retry);
 
 // ---- approvals ------------------------------------------------------------------------------------------------------------------------
-let approval = null;
-const answered = new Set();
+let approval = null; // the one on screen, until the server has resolved it
 function syncApprovals() {
-  const waiting = state.pending.filter((p) => !p.queued && !answered.has(p.id));
-  const first = waiting[0];
-  if (approval && (!first || first.id !== approval.id)) { approval.sheet.close(); approval = null; } // answered on another device or timed out
-  if (first && !approval) {
-    const request = first;
-    const sheet = openApproval(request, { index: 1, total: waiting.length, onClose: () => { answered.add(request.id); if (approval?.id === request.id) approval = null; setTimeout(syncApprovals, 60); } });
-    approval = { id: request.id, sheet };
-  }
+  const waiting = state.pending.filter((p) => !p.queued);
+  if (approval) { if (!waiting.some((p) => p.id === approval.id)) approval.sheet.close(); return; } // the next one opens once this one is gone
+  const request = waiting[0];
+  if (!request) return;
+  const sheet = openApproval(request, { index: 1, total: waiting.length, onClose: () => { approval = null; setTimeout(syncApprovals, 60); } });
+  approval = { id: request.id, sheet };
 }
 
 // ---- the server's events ----------------------------------------------------------------------------------------------------------------
@@ -219,7 +216,7 @@ onLink((e) => {
     case 'follow-up': if (!input.value) renderBar(); break;
     case 'gate': case 'gate.resolved': syncApprovals(); break;
     case 'agent.step': case 'agent.status': chat.agentEvent(e); break;
-    case 'server-error': toast(e.reason || 'The server reported an error.'); break;
+    case 'server-error': if (!approval || e.id !== approval.id) toast(e.reason || 'The server reported an error.'); break; // an approval says it in its own sheet
     default: break;
   }
 });

@@ -196,7 +196,10 @@ function handle(m) {
     case 'chat.delta': case 'chat.reasoning': case 'chat.phase': case 'chat.done': case 'tool.call': case 'tool.result': case 'chat.note':
       if (m.convId === convId) emit(m); else emit({ type: 'elsewhere', convId: m.convId, kind: m.type });
       return;
-    case 'error': emit({ type: 'server-error', reason: m.reason }); return;
+    case 'error':
+      // an approval the PC no longer has is resolved, whatever was tapped here
+      if (/^(unknown or already answered|expired)$/.test(m.reason) && state.pending.some((p) => p.id === m.id)) { state.pending = state.pending.filter((p) => p.id !== m.id); emit({ type: 'gate.resolved', id: m.id }); return; }
+      emit({ type: 'server-error', id: m.id, reason: m.reason }); return;
     case 'chat-lock.changed': chatLock.refresh(); return;
     case 'memory.changed': askThread(); checkThread(); emit(m); return;
     default: emit(m);
