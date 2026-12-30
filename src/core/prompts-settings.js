@@ -2,7 +2,7 @@
 // the personalisation text is the user's. With the JARVIS server on both live on the PC (GET /api/prompt, POST /api/prompt/personal; the
 // text is data/profile.md); in local mode the system prompt is config/system-prompt.md and the personalisation is kept in this browser.
 import localSystem from '../../config/system-prompt.md?raw';
-import { serverMode, serverFetch } from './server-link.js';
+import { serverMode, serverFetch, onLink } from './server-link.js';
 import { currentPage } from './whiteboard-mode.js';
 import { LOCAL_PERSONAL_KEY } from './personal.js';
 
@@ -24,6 +24,8 @@ if (sys && area) {
   async function paint() {
     if (currentPage() !== 'settings') return;
     lock();
+    // words typed here and not saved yet stay in the box; they belong to the place they were read from
+    const draft = () => from === (serverMode() ? 'server' : 'local') && area.value !== saved;
     if (serverMode()) {
       try {
         const r = await serverFetch('/prompt');
@@ -33,8 +35,9 @@ if (sys && area) {
         $('prompt-system-note').textContent = `Read only. Built from the app's text and live facts about the ${String(j.target).toUpperCase()}.${j.notes ? ` ${j.notes} remembered note${j.notes === 1 ? '' : 's'} are added after it.` : ''}`;
         sys.textContent = j.system;
         $('prompt-personal-note').textContent = 'Sent after the system prompt in every chat. Saved on the PC and used on every device.';
+        const keep = draft();
         saved = j.personal ?? '';
-        if (document.activeElement !== area) area.value = saved;
+        if (!keep) area.value = saved;
         area.maxLength = max;
         from = 'server';
         lock();
@@ -45,8 +48,9 @@ if (sys && area) {
     $('prompt-system-note').textContent = 'Read only. This is the text the app sends when the JARVIS server is off.';
     $('prompt-personal-note').textContent = 'Sent after the system prompt in every chat. Saved in this browser only; turn on the JARVIS server to keep it on the PC.';
     sys.textContent = localSystem.trim();
+    const keep = draft();
     try { saved = localStorage.getItem(LOCAL_PERSONAL_KEY) ?? ''; } catch { saved = ''; }
-    if (document.activeElement !== area) area.value = saved;
+    if (!keep) area.value = saved;
     area.maxLength = max;
     from = 'local';
     lock();
@@ -69,6 +73,6 @@ if (sys && area) {
   });
 
   document.addEventListener('jarvis:page', paint);
-  document.addEventListener('jarvis:link', paint);
+  onLink((e) => { if (e.type === 'state' || e.type === 'settings') paint(); });
   paint();
 }

@@ -11,6 +11,7 @@ import { emptyState } from './pages-extra.js';
 
 const root = document.getElementById('proj-root');
 let openId = null;
+let painted = 0; // of the paints under way, only the newest may draw
 const lockPane = chatLock.panel(icon); // in place of a project's chats while they are locked
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -23,9 +24,11 @@ async function chatsOf(id) {
 }
 
 async function paintGrid() {
+  const mine = ++painted;
   const all = listProjects();
   const counts = new Map();
   try { ((await listSessions()) ?? []).forEach((s) => { if (s.project) counts.set(s.project, (counts.get(s.project) ?? 0) + 1); }); } catch { /* no session store */ }
+  if (mine !== painted) return;
   const add = el('button', { type: 'button', className: 'av-btn', textContent: 'New project' });
   add.addEventListener('click', () => { openId = createProject().id; paint(); });
   const head = el('div', { className: 'proj-head' }, el('h1', { textContent: 'Projects' }), ...(all.length ? [add] : []));
@@ -48,6 +51,7 @@ async function paintGrid() {
 async function paintProject() {
   const p = getProjectById(openId);
   if (!p) { openId = null; paintGrid(); return; }
+  const turn = ++painted;
   if (chatLock.status === 'locked' && lockPane.isConnected && lockPane.dataset.project === openId) return; // the PIN being typed stays
   const back = el('button', { type: 'button', className: 'av-btn', textContent: 'All projects' });
   back.addEventListener('click', () => { openId = null; paint(); });
@@ -71,6 +75,7 @@ async function paintProject() {
 
   const rows = el('div', { className: 'proj-chats' });
   const mine = await chatsOf(p.id);
+  if (turn !== painted) return; // a newer paint, or the person went back to all projects
   if (chatLock.status === 'locked') { lockPane.reset(); lockPane.dataset.project = p.id; rows.append(lockPane); }
   else if (chatLock.status === 'open' && !mine.length) rows.append(el('div', { className: 'empty-note', textContent: 'No chats yet. Start one above, or right-click any chat in the sidebar and move it here.' }));
   mine.forEach((s) => {
@@ -80,6 +85,14 @@ async function paintProject() {
     b.addEventListener('click', () => openSession(s));
     rows.append(b);
   });
+  // the page is here already: only the chats are drawn again, so what is being typed keeps its focus and its caret
+  const there = root.querySelector('.proj-notes');
+  if (there?.dataset.id === p.id) {
+    for (const [field, value] of [[root.querySelector('.proj-name'), p.name], [there, p.instructions]]) if (document.activeElement !== field) field.value = value;
+    root.querySelector('.proj-chats').replaceWith(rows);
+    return;
+  }
+  notes.dataset.id = p.id;
   root.replaceChildren(
     el('div', { className: 'proj-head' }, back, del),
     name,

@@ -99,3 +99,34 @@ test('the approval card shows all of what is approved, and hidden characters as 
   assert.match(shown[1], /THE-TYPED-TEXT/);
   await page.context().close();
 });
+
+test('a repaint keeps what is being typed: a folder name, a project page, the personalisation', async () => {
+  const { page } = await open();
+  await page.evaluate(async () => { (await import('/src/core/projects.js')).createProject('Old name'); });
+  await page.locator('.folder-item').dblclick();
+  await page.locator('.folder-item .ci-edit').fill('Half ty');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')));
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.folder-item .ci-edit').count(), 1, 'the field is still there');
+  assert.equal(await page.locator('.folder-item .ci-edit').inputValue(), 'Half ty');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.folder-item .ci-name').textContent(), 'Old name', 'nothing was saved by the repaint');
+
+  await page.evaluate(async () => (await import('/src/core/whiteboard-mode.js')).setPage('projects'));
+  await page.locator('.proj-card').click();
+  await page.locator('.proj-notes').click();
+  await page.keyboard.type('first ');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:sessions-changed')));
+  await page.waitForTimeout(200);
+  await page.keyboard.type('second');
+  assert.equal(await page.locator('.proj-notes').inputValue(), 'first second');
+
+  const go = (name) => page.evaluate(async (n) => (await import('/src/core/whiteboard-mode.js')).setPage(n), name);
+  await go('settings');
+  await page.evaluate(() => { const a = document.getElementById('prompt-personal'); a.value = 'not saved yet'; a.dispatchEvent(new Event('input')); });
+  await go('chat');
+  await go('settings');
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.getElementById('prompt-personal').value), 'not saved yet');
+  await page.context().close();
+});

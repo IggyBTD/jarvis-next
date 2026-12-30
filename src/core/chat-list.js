@@ -183,7 +183,7 @@ function folderRow(p, chats) {
     b.append(field);
     queueMicrotask(() => { field.focus(); field.select(); });
     let done = false;
-    const finish = (save) => { if (done) return; done = true; renamingFolder = null; const name = field.value.trim(); if (save && name && name !== p.name) updateProject(p.id, { name }); else paint(); };
+    const finish = (save) => { if (done) return; done = field.dataset.done = true; renamingFolder = null; const name = field.value.trim(); if (save && name && name !== p.name) updateProject(p.id, { name }); else paint(); };
     field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
     field.addEventListener('blur', () => finish(true));
     field.addEventListener('click', (e) => e.stopPropagation());
@@ -286,6 +286,9 @@ function paintLocked() {
 }
 function paint() {
   if (chatLock.status !== 'open') { paintLocked(); return; }
+  // a name being typed stays: rebuilding the rows would take the field away, and leaving it saves what is in it. Painted when it is done.
+  const typing = list.querySelector('.ci-edit');
+  if (typing && !typing.dataset.done) return;
   const q = query.trim().toLowerCase();
   // the rows are rebuilt: the keyboard stays on the one it was on (a pinned chat in a folder has two)
   const key = list.contains(document.activeElement) && document.activeElement.dataset.key;
@@ -500,7 +503,7 @@ function rename(btn, s) {
   let done = false;
   const finish = (save) => {
     if (done) return;
-    done = true;
+    done = field.dataset.done = true;
     const name = field.value.trim();
     if (save && name && name !== s.name) { s.name = name; op({ op: 'patch', id: s.id, patch: { name, manual: true } }); }
     paint();
