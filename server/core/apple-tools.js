@@ -38,13 +38,16 @@ export async function withMailbox({ user, token, imap = IMAP }, fn, { readOnly =
 export const person = (l) => (l ?? []).map((p) => (p.name ? `${p.name} <${p.address ?? ''}>` : p.address ?? '')).join(', ');
 const parts = (n) => (n?.childNodes ? n.childNodes.flatMap(parts) : n ? [n] : []);
 
-const searchMail = (login, { query, unread, max }) => withMailbox(login, async (c) => {
-  const uids = await c.search({ ...(query ? { text: query } : {}), ...(unread ? { seen: false } : {}), ...(query || unread ? {} : { all: true }) }, { uid: true });
+const searchMail = (login, { query, unread, max, since }) => withMailbox(login, async (c) => {
+  const uids = await c.search({ ...(query ? { text: query } : {}), ...(unread ? { seen: false } : {}), ...(since ? { since } : {}), ...(query || unread ? {} : { all: true }) }, { uid: true });
   const newest = (uids || []).sort((a, b) => b - a).slice(0, max);
   if (!newest.length) return [];
   const got = await c.fetchAll(newest.join(','), { envelope: true, flags: true }, { uid: true });
   return got.sort((a, b) => b.uid - a.uid).map((m) => ({ id: String(m.uid), from: person(m.envelope?.from), subject: m.envelope?.subject ?? '', date: m.envelope?.date?.toISOString?.(), unread: !m.flags?.has('\\Seen') }));
 });
+
+// for the digest (server/digest/sources.js)
+export const unreadMail = (login, max, since) => searchMail(login, { unread: true, max, since });
 
 const readMails = (login, ids, limit) => withMailbox(login, async (c) => {
   const out = [];

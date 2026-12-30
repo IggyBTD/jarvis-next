@@ -45,6 +45,7 @@ import { createScheduler } from './core/scheduler.js';
 import { createTelemetry, createLhmProvider, createMacProvider, createPcProvider } from './telemetry/index.js';
 import { summarize } from './telemetry/summary.js';
 import { createGoogle } from './digest/google.js';
+import { createDigestSources } from './digest/sources.js';
 import { createGoogleAccounts } from './accounts/google-accounts.js';
 import { createMicrosoftAccounts } from './accounts/microsoft-accounts.js';
 import { createTokenAccounts } from './accounts/token-accounts.js';
@@ -155,7 +156,13 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const macInvoke = async (name) => { if (!router.has(name, 'mac')) throw new Error(`${name} is off`); const r = await router.invoke({ name, args: {} }, { target: 'mac', source: 'scheduled', job: 'telemetry-rollup' }); if (!r.ok) throw new Error(r.error ?? 'failed'); return r.data; };
   const telemetry = createTelemetry({ bus, dataDir: cfg.dataDir, providers: { pc: createPcProvider({ lhm: createLhmProvider({ url: env.LHM_URL }) }), mac: createMacProvider({ invoke: macInvoke }) }, log });
   const google = createGoogle({ clientFile: resolveData(cfg, cfg.digest.google.clientFile), tokenFile: resolveData(cfg, cfg.digest.google.tokenFile) });
-  const digest = createDigest({ llm, queue, google, cfg: cfg.digest, dataDir: cfg.dataDir, bus, timezone: cfg.schedules.timezone, log, summarizeTelemetry: (fromMs, toMs) => summarize({ dir: telemetry.dir, machine: 'pc', fromMs, toMs, thresholds: cfg.digest.thresholds }) });
+  const accounts = createGoogleAccounts({ dataDir: cfg.dataDir, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
+  const msClientFile = path.join(cfg.dataDir, 'tokens', 'microsoft-client.json');
+  const msAccounts = createMicrosoftAccounts({ dataDir: cfg.dataDir, clientFile: msClientFile });
+  const tokenAccounts = Object.fromEntries([['github', checkGithub, tidyGithub], ['notion', checkNotion, tidyNotion], ['apple', checkApple, tidyApple]].map(([provider, check, tidy]) => [provider, createTokenAccounts({ provider, dataDir: cfg.dataDir, check, tidy })]));
+  // the digest reads every connected account; the single token of scripts/google-auth.js only while there is none
+  const digestReads = createDigestSources({ legacy: google, legacyReady: () => fs.existsSync(resolveData(cfg, cfg.digest.google.tokenFile)), googleAccounts: accounts, googleClientFile: resolveData(cfg, cfg.digest.google.clientFile), msAccounts, msClientFile, appleAccounts: tokenAccounts.apple });
+  const digest = createDigest({ llm, queue, google: digestReads, cfg: cfg.digest, dataDir: cfg.dataDir, bus, timezone: cfg.schedules.timezone, log, summarizeTelemetry: (fromMs, toMs) => summarize({ dir: telemetry.dir, machine: 'pc', fromMs, toMs, thresholds: cfg.digest.thresholds }) });
 
   let voice = null;
   if (cfg.voice.enabled) {
@@ -199,12 +206,8 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     if (!r.ok) throw Object.assign(new Error(/unknown action|unsupported/.test(r.error ?? '') ? 'The helper on this computer is older than this app. Restart it.' : r.error ?? 'no answer'), { status: 409 });
     return {};
   };
-  const accounts = createGoogleAccounts({ dataDir: cfg.dataDir, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
   const googleFiles = registerGoogleTools(router, { accounts, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
-  const msClientFile = path.join(cfg.dataDir, 'tokens', 'microsoft-client.json');
-  const msAccounts = createMicrosoftAccounts({ dataDir: cfg.dataDir, clientFile: msClientFile });
   const msFiles = registerMicrosoftTools(router, { accounts: msAccounts, clientFile: msClientFile, timeZone: cfg.schedules.timezone });
-  const tokenAccounts = Object.fromEntries([['github', checkGithub, tidyGithub], ['notion', checkNotion, tidyNotion], ['apple', checkApple, tidyApple]].map(([provider, check, tidy]) => [provider, createTokenAccounts({ provider, dataDir: cfg.dataDir, check, tidy })]));
   registerGithubTools(router, { accounts: tokenAccounts.github });
   registerNotionTools(router, { accounts: tokenAccounts.notion });
   const appleFiles = registerAppleTools(router, { accounts: tokenAccounts.apple, timeZone: cfg.schedules.timezone });

@@ -303,7 +303,7 @@ function tabContent() {
 
   const dg = digestData;
   const digestBody = [];
-  if (state.digest?.authError || dg?.authError) digestBody.push(el('div', { className: 'srv-banner', textContent: 'Google sign-in has expired, so the digest is missing mail and calendar. On the PC run: node scripts/google-auth.js' }));
+  if (state.digest?.authError || dg?.authError) digestBody.push(el('div', { className: 'srv-banner', textContent: dg?.authNote ?? state.digest?.authNote ?? 'Google sign-in has expired, so the digest is missing mail and calendar. On the PC run: node scripts/google-auth.js' }));
   if (dg?.markdown) digestBody.push(el('div', { className: 'srv-md md', innerHTML: renderMarkdown(dg.markdown) }));
   else digestBody.push(el('div', { className: 'srv-empty', textContent: state.digest?.date ? `Latest digest: ${state.digest.date}.` : 'No digest yet. It runs every morning, or now.' }));
   digestBody.push(button('Run now', () => { requestDigest(); toast('Digest requested.'); }));

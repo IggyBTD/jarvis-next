@@ -22,15 +22,27 @@ export function createDigest({ llm, queue, google, summarizeTelemetry, cfg, data
   };
   const fmtTime = (iso, allDay) => (allDay ? 'all day' : new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.parse(iso)));
 
+  // google: anything with calendar() and gmailUnread(); in the server that is sources.js, which covers every connected account.
   async function run({ manual = false, date = localParts(now(), timezone).date } = {}) {
     if (!manual && fs.existsSync(fileFor(date))) return readJson(fileFor(date));
     const sections = {};
     let authError = false;
+    const signIn = []; // the connected accounts whose sign-in has ended
     const t = now();
     const fail = (name, e) => {
       if (e instanceof AuthError) { authError = true; bus.publish('auth.banner', { reason: e.message }); }
       sections[name] = { ok: false, note: e instanceof AuthError ? `Google sign-in problem: ${e.message}` : `unavailable: ${clip(e.message, 120)}` };
       log(`digest ${name}: ${e.message}`);
+    };
+    // Accounts that did not answer, beside what the others gave. A sign-in that ended needs the person.
+    const section = (name, list, data) => {
+      const failed = list.failed ?? [];
+      for (const f of failed) {
+        if (f.auth) { authError = true; if (!signIn.includes(f.label)) signIn.push(f.label); }
+        log(`digest ${name}: ${f.label}: ${f.message ?? 'sign-in ended'}`);
+      }
+      const note = failed.length ? `Not read: ${failed.map((f) => `${f.label} (${f.auth ? 'sign-in ended' : f.message})`).join('; ')}.` : '';
+      sections[name] = note && !list.read ? { ok: false, note } : { ok: true, ...data, markdown: note ? `${data.markdown}\n\n${note}` : data.markdown };
     };
 
     if (cfg.calendar) {
@@ -39,20 +51,22 @@ export function createDigest({ llm, queue, google, summarizeTelemetry, cfg, data
         const today = localParts(t, timezone).date;
         const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
         const dayOf = (e) => (e.allDay ? String(e.start).slice(0, 10) : localParts(Date.parse(e.start) || t, timezone).date);
-        const events = (await google.calendar(new Date(t).toISOString(), new Date(t + 2 * 86_400_000).toISOString())).filter((e) => dayOf(e) <= tomorrow);
+        const found = await google.calendar(new Date(t).toISOString(), new Date(t + 2 * 86_400_000).toISOString());
+        const events = (found ?? []).filter((e) => dayOf(e) <= tomorrow);
         const rows = events.map((e) => `| ${dayOf(e) <= today ? 'Today' : 'Tomorrow'} | ${fmtTime(e.start, e.allDay)} | ${e.summary.replace(/\|/g, '/')} |`);
-        sections.calendar = { ok: true, events, markdown: rows.length ? `| Day | Time | Event |\n|---|---|---|\n${rows.join('\n')}` : 'Nothing scheduled today or tomorrow.' };
+        if (found) section('calendar', found, { events, markdown: rows.length ? `| Day | Time | Event |\n|---|---|---|\n${rows.join('\n')}` : 'Nothing scheduled today or tomorrow.' });
       } catch (e) { fail('calendar', e); }
     }
     if (cfg.gmail) {
       try {
-        const mails = (await google.gmailUnread(cfg.maxThreads)).map((m) => ({ ...m, snippet: clip(m.snippet, cfg.maxBodyChars) }));
+        const found = await google.gmailUnread(cfg.maxThreads);
+        const mails = (found ?? []).map((m) => ({ ...m, snippet: clip(m.snippet, cfg.maxBodyChars) }));
         const raw = mails.map((m) => `- ${m.from}: ${m.subject}`).join('\n') || 'No unread mail.';
         let markdown = raw;
         if (mails.length) {
           try { markdown = await ask(MAIL_PROMPT, wrapUntrusted('unread email', mails.map((m) => `From: ${m.from}\nSubject: ${m.subject}\n${m.snippet}`).join('\n---\n'), { max: 12_000 })); } catch (e) { markdown = `${raw}\n\n(The model was not available, so these are not sorted.)`; log(`digest model: ${e.message}`); }
         }
-        sections.gmail = { ok: true, count: mails.length, markdown };
+        if (found) section('gmail', found, { count: mails.length, markdown });
       } catch (e) { fail('gmail', e); }
     }
     if (cfg.telemetry) {
@@ -67,17 +81,19 @@ export function createDigest({ llm, queue, google, summarizeTelemetry, cfg, data
     }
 
     const md = [`# Digest ${date}`, ...Object.entries({ calendar: 'Calendar', gmail: 'Mail', telemetry: 'Overnight' }).filter(([k]) => sections[k]).map(([k, title]) => `## ${title}\n\n${sections[k].ok ? sections[k].markdown : sections[k].note}`)].join('\n\n');
-    const digest = { date, createdAt: new Date(t).toISOString(), authError, sections, markdown: md };
+    const authNote = signIn.length ? `A sign-in has ended, so the digest is incomplete. Connect ${signIn.join(', ')} again under Settings, Accounts.` : undefined;
+    if (authNote) bus.publish('auth.banner', { reason: authNote });
+    const digest = { date, createdAt: new Date(t).toISOString(), authError, ...(authNote ? { authNote } : {}), sections, markdown: md };
     writeFileAtomic(fileFor(date), JSON.stringify(digest, null, 2));
     writeFileAtomic(path.join(dir, `${date}.md`), md);
     bus.publish('digest.ready', { date });
-    if (authError) bus.publish('digest.error', { reason: 'Google sign-in needs to be redone: run node scripts/google-auth.js on the PC' });
+    if (authError) bus.publish('digest.error', { reason: authNote ?? 'Google sign-in needs to be redone: run node scripts/google-auth.js on the PC' });
     return digest;
   }
 
   const latestDate = () => fs.readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().at(-1)?.slice(0, 10);
   return {
     run, get: (date) => { const d = date ?? latestDate(); return d ? readJson(fileFor(d)) : null; },
-    latestMeta: () => { const d = latestDate(); const j = d && readJson(fileFor(d)); return j ? { date: j.date, authError: j.authError } : null; },
+    latestMeta: () => { const d = latestDate(); const j = d && readJson(fileFor(d)); return j ? { date: j.date, authError: j.authError, ...(j.authNote ? { authNote: j.authNote } : {}) } : null; },
   };
 }
