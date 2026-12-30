@@ -32,6 +32,8 @@ const MAX_WRITE_BYTES: usize = 1024 * 1024;
 const MAX_SEARCH_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 400;
 const MAX_MATCHES: usize = 80;
+const MAX_SEARCH_FILES: usize = 20_000;
+const SEARCH_TIME: Duration = Duration::from_secs(10);
 const MAX_CAPTURE: usize = 64 * 1024;
 const MAX_OUTPUT_CHARS: usize = 12_000;
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
@@ -266,20 +268,37 @@ fn holds_secrets(path: &str) -> bool {
         || [".pem", ".key", ".git-credentials", ".netrc", "_netrc", ".npmrc"].iter().any(|end| p.ends_with(end))
 }
 
-/// `*` and `?` only. A pattern without a slash is matched against the file name.
-pub fn glob_match(pattern: &str, text: &str) -> bool {
-    fn go(p: &[char], t: &[char]) -> bool {
-        match (p.first(), t.first()) {
-            (None, None) => true,
-            (Some('*'), _) => go(&p[1..], t) || (!t.is_empty() && go(p, &t[1..])),
-            (Some('?'), Some(_)) => go(&p[1..], &t[1..]),
-            (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => go(&p[1..], &t[1..]),
-            _ => false,
+/// Two pointers: each star is retried from one place only, so a pattern from the model cannot take exponential time.
+fn wild<P, T>(p: &[P], t: &[T], star: impl Fn(&P) -> bool, fits: impl Fn(&P, &T) -> bool) -> bool {
+    let (mut i, mut j, mut back) = (0, 0, None);
+    while j < t.len() {
+        if i < p.len() && star(&p[i]) {
+            back = Some((i, j));
+            i += 1;
+        } else if i < p.len() && fits(&p[i], &t[j]) {
+            i += 1;
+            j += 1;
+        } else if let Some((bi, bj)) = back {
+            back = Some((bi, bj + 1));
+            i = bi + 1;
+            j = bj + 1;
+        } else {
+            return false;
         }
     }
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    go(&p, &t)
+    p[i..].iter().all(star)
+}
+
+/// `*` and `?` within one name, `**/` for any number of folders, none included. A pattern without a slash is matched
+/// against the file name.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<&str> = pattern.strip_prefix("./").unwrap_or(pattern).split('/').collect();
+    let t: Vec<&str> = text.split('/').collect();
+    wild(&p, &t, |seg| *seg == "**", |seg, name| {
+        let p: Vec<char> = seg.chars().collect();
+        let t: Vec<char> = name.chars().collect();
+        wild(&p, &t, |c| *c == '*', |a, b| *a == '?' || a.eq_ignore_ascii_case(b))
+    })
 }
 
 pub fn search(root: &Path, pattern: &str, rel: &str, glob: Option<&str>) -> Result<SearchResult, String> {
@@ -300,17 +319,23 @@ pub fn search(root: &Path, pattern: &str, rel: &str, glob: Option<&str>) -> Resu
         }
         search_file(root, &start, &re, &mut out);
     } else {
-        search_dir(root, &start, &re, glob, &mut out);
+        let mut left = MAX_SEARCH_FILES;
+        search_dir(root, &start, &re, glob, &mut out, &mut left, Instant::now() + SEARCH_TIME);
     }
     Ok(out)
 }
 
-fn search_dir(root: &Path, dir: &Path, re: &Regex, glob: Option<&str>, out: &mut SearchResult) {
+fn search_dir(root: &Path, dir: &Path, re: &Regex, glob: Option<&str>, out: &mut SearchResult, left: &mut usize, deadline: Instant) {
     let Ok(read) = fs::read_dir(dir) else { return };
     let mut items: Vec<_> = read.flatten().collect();
     items.sort_by_key(|e| e.file_name());
     for item in items {
         if out.truncated {
+            return;
+        }
+        // a project set to the home folder would otherwise be walked to the end, with no way to stop it
+        if *left == 0 || Instant::now() >= deadline {
+            out.truncated = true;
             return;
         }
         let Ok(ft) = item.file_type() else { continue };
@@ -321,9 +346,10 @@ fn search_dir(root: &Path, dir: &Path, re: &Regex, glob: Option<&str>, out: &mut
         let name = item.file_name().to_string_lossy().to_string();
         if ft.is_dir() {
             if !SKIP_DIRS.contains(&name.as_str()) && !is_dot_git(&name) {
-                search_dir(root, &path, re, glob, out);
+                search_dir(root, &path, re, glob, out, left, deadline);
             }
         } else if ft.is_file() {
+            *left -= 1;
             if let Some(g) = glob {
                 let subject = if g.contains('/') { display(root, &path) } else { name };
                 if !glob_match(g, &subject) {
@@ -1111,5 +1137,36 @@ mod review_path_tests {
         let r = search(&root, "KEY", ".", None).unwrap();
         assert_eq!((r.matches.len(), r.secrets_skipped), (1, 7));
         assert!(search(&root, "KEY", ".env", None).unwrap_err().contains("read_file"));
+    }
+
+    #[test]
+    fn a_pattern_from_the_model_cannot_hang_the_search() {
+        let started = Instant::now();
+        assert!(!glob_match("*a*a*a*a*a*a*a*a*a*a*b", &"a".repeat(200)));
+        assert!(glob_match("*a*b", "xaxxb"));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_search_stops_after_so_many_files() {
+        let root = project("many");
+        for i in 0..MAX_SEARCH_FILES + 50 {
+            fs::write(root.join(format!("f{i}")), "").unwrap();
+        }
+        let r = search(&root, "x", ".", None).unwrap();
+        assert!(r.truncated && r.files_scanned <= MAX_SEARCH_FILES);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn double_star_includes_the_root_and_one_star_stays_in_its_folder() {
+        assert!(glob_match("**/*.js", "main.js"));
+        assert!(glob_match("**/*.js", "a/b/main.js"));
+        assert!(glob_match("src/**/*.js", "src/main.js"));
+        assert!(glob_match("src/**", "src/a/b.rs"));
+        assert!(glob_match("./src/*.js", "src/main.js"));
+        assert!(!glob_match("src/*.js", "src/deep/main.js"));
+        assert!(!glob_match("src?main.js", "src/main.js"));
+        assert!(!glob_match("**/*.js", "main.ts"));
     }
 }
