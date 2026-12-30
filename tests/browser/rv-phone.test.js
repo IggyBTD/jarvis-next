@@ -179,3 +179,47 @@ test('a mode the server refuses, or that never reached it, is not shown as chose
   await page.click('.m-mode[data-mode="auto"]');
   await page.waitForFunction(() => document.querySelector('.m-mode[data-mode="auto"]').getAttribute('aria-checked') === 'true');
 });
+
+// ---- a late snapshot of another chat --------------------------------------------------------------------------------------------
+async function late(load) {
+  rig.conversations.save(load);
+  await reload();
+  let holding = true;
+  hold = (m) => holding && m.includes('"type":"state"') && m.includes(`"id":"${load.id}"`);
+  await link('(m, id) => { m.openChat(id); }', load.id);
+  await waitFor(() => held.length === 1);
+  holding = false;
+  await link('(m) => { m.newChat(); }');
+  held.shift()(); // the first chat's answer arrives only now
+  await page.waitForTimeout(500);
+  return link('(m) => ({ shown: m.state.conv.id, sends: m.getConvId() })');
+}
+
+test('a snapshot that arrives late does not bring back the chat that was left', async () => {
+  const old = rig.conversations.ensure('p-old-chat-1');
+  rig.conversations.addUser(old, { text: 'WORDS OF THE OLD CHAT', target: 'pc' });
+  const now = await late(old);
+  assert.equal(now.shown, now.sends, 'what is shown is where messages go');
+  assert.doesNotMatch(await page.textContent('#m-log'), /WORDS OF THE OLD CHAT/);
+  hold = () => false;
+});
+
+test('the desktop link keeps to the open chat too', async () => {
+  const old = rig.conversations.ensure('c-old-chat-2');
+  rig.conversations.addUser(old, { text: 'WORDS OF ANOTHER OLD CHAT', target: 'pc' });
+  const { ctx, desk } = await openDesktop();
+  const call = (fn) => desk.evaluate(`import('/src/core/server-link.js').then(${fn})`);
+  let holding = true;
+  hold = (m) => holding && m.includes('"type":"state"') && m.includes('"id":"c-old-chat-2"');
+  await call("(m) => { m.setConvId('c-old-chat-2'); m.askConversation(); }");
+  await waitFor(() => held.length === 1);
+  holding = false;
+  await call('(m) => { m.newConversation(); }');
+  held.shift()();
+  await desk.waitForTimeout(700);
+  const now = await call('(m) => ({ shown: m.state.conversation.id, sends: m.getConvId() })');
+  assert.equal(now.shown, now.sends);
+  assert.doesNotMatch(await desk.textContent('#chat-output'), /WORDS OF ANOTHER OLD CHAT/);
+  hold = () => false;
+  await ctx.close();
+});

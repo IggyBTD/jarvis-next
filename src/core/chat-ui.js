@@ -577,7 +577,7 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
           }
           break;
         case 'state': { // back online: the snapshot says whether the reply is still being written, finished, or is gone
-          if (link.running.has(link.conversation.id)) break; // drawn anew from the snapshot (rejoin)
+          if (e.left || link.running.has(link.conversation.id)) break; // of a chat left meanwhile, or drawn anew from the snapshot (rejoin)
           const last = link.conversation.messages.at(-1);
           const asked = link.conversation.messages.findLast((m) => m.role === 'user')?.content; // missing after a very long turn: the snapshot holds the newest 30
           if (last?.role === 'assistant' && last.content && (live || asked === undefined || asked === body)) { end(); redraw(); }
@@ -1266,6 +1266,7 @@ onLink((e) => {
 onLink((e) => {
   if (!serverMode()) return;
   if (e.type === 'status' && link.status === 'online') document.dispatchEvent(new CustomEvent('jarvis:sessions-changed'));
+  if (e.type === 'state' && e.left) return; // the snapshot of a chat left meanwhile
   if (e.type === 'state' && link.conversation.id === getConvId() && link.running.has(link.conversation.id) && link.conversation.messages.length && !(busy && !serverTurn)) {
     if (!history.length && !serverTurn) { openDraft(link.conversation.id); session.name = link.conversation.title || session.name; announceName(false); }
     rejoin();

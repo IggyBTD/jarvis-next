@@ -199,13 +199,15 @@ function handle(m) {
   switch (m.type) {
     case 'state':
       Object.assign(state, { target: m.target, machines: m.machines, health: m.health, pending: m.pendingApprovals ?? [], telemetry: m.telemetry ?? {}, digest: m.digest, agentTasks: m.agentTasks ?? [], reminders: m.reminders ?? [], voice: m.voice ?? { enabled: false }, permissionMode: m.permissionMode ?? state.permissionMode, codeBackend: m.codeBackend ?? state.codeBackend });
-      state.conversation = { ...m.conversation, id: m.conversation?.id ?? convId };
+      // one asked for before another chat was opened arrives late: what it says of that chat is not for the one on screen
+      const left = (m.conversation?.id ?? convId) !== convId;
+      if (!left) state.conversation = { ...m.conversation, id: convId };
       state.running = new Set(m.running ?? []);
       state.undo = m.undo ?? [];
       emit({ type: 'chat-states' });
       setStatus('online');
       ingestActive();
-      emit({ type: 'state' });
+      emit({ type: 'state', left });
       // the server's default conversation is "main"; this window talks in its own
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
       if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: (id) => emit({ type: 'chat.saved', id, late: true }), lost: (message, known) => emit({ type: 'chat.unsent', message, known, reason: 'Your message did not reach the server.' }) }); }

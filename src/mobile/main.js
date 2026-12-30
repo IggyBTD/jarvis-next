@@ -192,8 +192,10 @@ onLink((e) => {
   switch (e.type) {
     case 'status': renderStatus(); break;
     case 'state':
-      chat.renderConversation();
-      if (state.running.has(state.conv.id) && !state.conv.streaming) chat.beginTurn(); // answering right now: show that it is working
+      if (!e.left) {
+        chat.renderConversation();
+        if (state.running.has(state.conv.id) && !state.conv.streaming) chat.beginTurn(); // answering right now: show that it is working
+      }
       renderBar();
       renderStatus();
       syncApprovals();

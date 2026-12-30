@@ -173,12 +173,14 @@ function handle(m) {
   switch (m.type) {
     case 'state':
       Object.assign(state, { target: m.target, machines: m.machines, health: m.health, pending: m.pendingApprovals ?? [], agentTasks: m.agentTasks ?? [], permissionMode: m.permissionMode ?? state.permissionMode });
-      state.conv = { ...m.conversation, id: m.conversation?.id ?? convId };
+      // one asked for before another chat was opened arrives late: what it says of that chat is not for the one on screen
+      const left = (m.conversation?.id ?? convId) !== convId;
+      if (!left) state.conv = { ...m.conversation, id: convId };
       state.running = new Set(m.running ?? []);
       state.undo = m.undo ?? [];
       setStatus('online');
       if (fresh) askThread();
-      emit({ type: 'state' });
+      emit({ type: 'state', left });
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
       if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: () => {}, lost: (message, known) => giveBack(message, known, 'It did not reach the PC.') }); }
       return;
