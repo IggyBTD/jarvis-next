@@ -2,7 +2,9 @@
 // Pure functions over bytes, no DOM. PDF needs pdf.js and lives with each of the two.
 //
 // Office files (docx, pptx, xlsx) are zip archives of XML: a small zip reader pulls out the
-// parts that hold the text and regular expressions lift the text out of the markup.
+// parts that hold the text and the text is lifted out of the markup in one pass (markup.js): the file may come from anyone
+// (a mail, a shared drive), and this runs on the thread that serves everything else. What is too large is left out and said.
+import { dropBlocks, replaceTags } from './markup.js';
 
 const decoder = new TextDecoder();
 
@@ -66,18 +68,43 @@ export async function unzip(buffer, want = () => true) {
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unescapeXml = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
   if (e[0] !== '#') return ENTITIES[e] ?? m;
-  return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
+  const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return n <= 0x10ffff ? String.fromCodePoint(n) : m; // there is no such character: it stays as written
 });
-const stripTags = (xml) => unescapeXml(xml.replace(/<[^>]+>/g, ''));
-const tidy = (text) => text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-const xmlOf = (files, name) => (files.has(name) ? decoder.decode(files.get(name)) : '');
+const stripTags = (xml) => unescapeXml(replaceTags(xml, ''));
+// the lookbehind makes a long run of spaces be tried once, from its start, not once from every space in it
+const tidy = (text) => text.replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
+// The most that is taken from one file. MAX_XML: characters of one part that is gone through as a whole; MAX_SMALL: of the parts
+// that only say how a workbook is put together.
+const MAX_CHARS = 8 * 1024 * 1024, MAX_ROWS = 200_000, MAX_COLUMNS = 500, MAX_XML = 64 * 1024 * 1024, MAX_SMALL = 4 * 1024 * 1024;
+const xmlOf = (files, name, max = MAX_XML, cut) => {
+  const xml = files.has(name) ? decoder.decode(files.get(name)) : '';
+  if (xml.length <= max) return xml;
+  cut?.add('text');
+  return xml.slice(0, max);
+};
+// The note stands first, so that it is read also when only the start of the text is.
+const said = (text, cut) => (cut.size ? `[Not all of this file is here: it is too large to read whole, so some of its ${[...cut].join(', ')} ${cut.size > 1 || !cut.has('text') ? 'are' : 'is'} left out.]\n\n${text}` : text);
+const capped = (text, cut) => { if (text.length > MAX_CHARS) cut.add('text'); return said(text.slice(0, MAX_CHARS), cut); };
 const numbered = (files, re) => [...files.keys()].filter((k) => re.test(k)).sort((a, b) => Number(a.match(re)[1]) - Number(b.match(re)[1]));
 
+// Every <name ...>inner</name> or <name .../> in turn. An opener without a closer ends the search.
+function* elements(xml, name) {
+  const open = new RegExp(`<${name}(?![\\w:.-])([^<>]*)>`, 'g'), close = `</${name}>`;
+  for (let m; (m = open.exec(xml));) {
+    if (m[1].endsWith('/')) { yield { attrs: m[1].slice(0, -1), inner: '' }; continue; }
+    const end = xml.indexOf(close, open.lastIndex);
+    if (end === -1) return;
+    yield { attrs: m[1], inner: xml.slice(open.lastIndex, end) };
+    open.lastIndex = end + close.length;
+  }
+}
+
 function docxText(xml) {
-  return tidy(stripTags(xml
-    .replace(/<w:instrText[\s\S]*?<\/w:instrText>/g, '') // field codes, not visible text
+  return tidy(stripTags(dropBlocks(xml, /<w:instrText/g, () => /<\/w:instrText>/g) // field codes, not visible text
     .replace(/<w:tab\/>/g, '\t')
-    .replace(/<w:(br|cr)[^>]*\/>/g, '\n')
+    .replace(/<w:(br|cr)[^<>]*\/>/g, '\n')
     .replace(/<\/w:p>\s*<\/w:tc>/g, '\t') // table cells sit on one line, tab separated
     .replace(/\t?<\/w:tr>/g, '\n')
     .replace(/<\/w:p>/g, '\n')));
@@ -86,23 +113,29 @@ function docxText(xml) {
 export async function extractDocx(buffer) {
   const files = await unzip(buffer, (n) => n === 'word/document.xml');
   if (!files.size) throw new Error('no document text found');
-  return docxText(xmlOf(files, 'word/document.xml'));
+  const cut = new Set();
+  return capped(docxText(xmlOf(files, 'word/document.xml', MAX_XML, cut)), cut);
 }
 
 export async function extractPptx(buffer) {
   const re = /^ppt\/slides\/slide(\d+)\.xml$/;
   const files = await unzip(buffer, (n) => re.test(n));
   if (!files.size) throw new Error('no slides found');
-  return numbered(files, re).map((name, i) => {
-    const text = tidy(stripTags(xmlOf(files, name).replace(/<a:br[^>]*\/>/g, '\n').replace(/<\/a:p>/g, '\n')));
-    return `--- Slide ${i + 1} ---\n${text}`;
-  }).join('\n\n');
+  const cut = new Set(), slides = [];
+  let size = 0;
+  for (const name of numbered(files, re)) {
+    if (size > MAX_CHARS) { cut.add('text'); break; }
+    const text = tidy(stripTags(xmlOf(files, name, MAX_XML, cut).replace(/<a:br[^<>]*\/>/g, '\n').replace(/<\/a:p>/g, '\n')));
+    slides.push(`--- Slide ${slides.length + 1} ---\n${text}`);
+    size += slides.at(-1).length;
+  }
+  return capped(slides.join('\n\n'), cut);
 }
 
 // Whether a number format shows a date, a time or both (Excel keeps those as a count of days, so without this 46385 is all one sees).
 const BUILT_IN = { 14: 'd', 15: 'd', 16: 'd', 17: 'd', 18: 't', 19: 't', 20: 't', 21: 't', 22: 'dt', 45: 't', 46: 't', 47: 't' };
 function dateKind(code) {
-  const s = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!h+\]|m+\]|s+\])[^\]]*\]|_.|\*./gi, '').toLowerCase();
+  const s = code.slice(0, 300).split(';')[0].replace(/"[^"]*"|\\.|\[(?!h+\]|m+\]|s+\])[^\]]*\]|_.|\*./gi, '').toLowerCase();
   if (/general|[0#?]/.test(s.replace(/s\.0+/g, 's'))) return '';
   return `${/[yd]|^m+$/.test(s) ? 'd' : ''}${/[hs]/.test(s) ? 't' : ''}`;
 }
@@ -115,33 +148,60 @@ function showDate(serial, kind, from1904) {
 }
 const columnOf = (ref) => [...ref].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
+// The rows of one sheet, as far as `room` (what is still left for the whole workbook) reaches; what did not fit goes into `cut`.
+function rowsOf(xml, { shared, kinds, from1904 }, room, cut) {
+  const rows = [];
+  for (const row of elements(xml, 'row')) {
+    if (room.rows <= 0) { cut.add('rows'); break; }
+    if (room.chars <= 0) { cut.add('text'); break; }
+    const cells = [];
+    for (const { attrs, inner } of elements(row.inner, 'c')) {
+      const type = attrs.match(/\bt="(\w+)"/)?.[1], ref = attrs.match(/\br="([A-Z]{1,3})\d+"/)?.[1], at = ref ? columnOf(ref) : cells.length;
+      if (at >= MAX_COLUMNS) { cut.add('columns'); continue; }
+      const v = elements(inner, 'v').next().value?.inner ?? '', kind = type && type !== 'n' ? '' : kinds[Number(attrs.match(/\bs="(\d+)"/)?.[1])];
+      let text = type === 'inlineStr' ? stripTags(inner) : type === 's' ? shared[Number(v)] ?? '' : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v && kind ? showDate(Number(v), kind, from1904) : (!type || type === 'n') && v.length > 15 && Number.isFinite(Number(v)) ? String(Number(Number(v).toPrecision(15))) : unescapeXml(v); // Excel itself shows 6.6 where the file says 6.600000000000001
+      const pad = Math.max(0, at - cells.length);
+      if (pad + 1 + text.length > room.chars) { cut.add('text'); text = text.slice(0, Math.max(0, room.chars - pad - 1)); }
+      room.chars -= pad + 1 + text.length;
+      while (cells.length < at) cells.push('');
+      cells[at] = text;
+      if (room.chars <= 0) break;
+    }
+    rows.push(cells);
+    room.rows -= 1;
+    room.chars -= 1;
+  }
+  return rows;
+}
+
 // The sheets in the order of the tabs: [{ name, rows }], each row an array of texts with every cell in its own column (a file leaves empty ones out).
+// A sheet that had to be cut also has `cut`, which says what is missing.
 export async function xlsxSheets(buffer) {
   const re = /^xl\/worksheets\/sheet(\d+)\.xml$/;
   const files = await unzip(buffer, (n) => re.test(n) || ['xl/sharedStrings.xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml'].includes(n));
-  const shared = [...xmlOf(files, 'xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>/g)]
-    .map((m) => unescapeXml([...m[1].replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
-  const styles = xmlOf(files, 'xl/styles.xml'), own = new Map([...styles.matchAll(/<numFmt\b[^>]*>/g)].map(([t]) => [t.match(/numFmtId="(\d+)"/)?.[1], unescapeXml(t.match(/formatCode="([^"]*)"/)?.[1] ?? '')]));
-  const kinds = [...(styles.match(/<cellXfs[\s\S]*?<\/cellXfs>/)?.[0] ?? '').matchAll(/<xf\b[^>]*>/g)].map(([t]) => { const id = t.match(/numFmtId="(\d+)"/)?.[1]; return own.has(id) ? dateKind(own.get(id)) : BUILT_IN[id] ?? ''; });
-  const book = xmlOf(files, 'xl/workbook.xml'), from1904 = /date1904="(?:1|true)"/.test(book), rels = new Map([...xmlOf(files, 'xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^>]*>/g)].map(([t]) => [t.match(/\bId="([^"]*)"/)?.[1], t.match(/Target="([^"]*)"/)?.[1]?.replace(/^\/?(?:xl\/)?/, 'xl/')]));
-  const tabs = [...book.matchAll(/<sheet\b[^>]*>/g)].map(([t]) => ({ name: unescapeXml(t.match(/\bname="([^"]*)"/)?.[1] ?? ''), file: rels.get(t.match(/r:id="([^"]*)"/)?.[1]) }));
+  const cut = new Set();
+  const shared = [...elements(xmlOf(files, 'xl/sharedStrings.xml', MAX_XML, cut), 'si')]
+    .map((si) => unescapeXml([...elements(dropBlocks(si.inner, /<rPh/g, () => /<\/rPh>/g), 't')].map((t) => t.inner).join('')));
+  const small = (name) => xmlOf(files, name, MAX_SMALL);
+  const styles = small('xl/styles.xml'), own = new Map([...styles.matchAll(/<numFmt\b[^<>]*>/g)].map(([t]) => [t.match(/numFmtId="(\d+)"/)?.[1], unescapeXml(t.match(/formatCode="([^"]*)"/)?.[1] ?? '')]));
+  const kinds = [...(elements(styles, 'cellXfs').next().value?.inner ?? '').matchAll(/<xf\b[^<>]*>/g)].map(([t]) => { const id = t.match(/numFmtId="(\d+)"/)?.[1]; return own.has(id) ? dateKind(own.get(id)) : BUILT_IN[id] ?? ''; });
+  const book = small('xl/workbook.xml'), from1904 = /date1904="(?:1|true)"/.test(book), rels = new Map([...small('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^<>]*>/g)].map(([t]) => [t.match(/\bId="([^"]*)"/)?.[1], t.match(/Target="([^"]*)"/)?.[1]?.replace(/^\/?(?:xl\/)?/, 'xl/')]));
+  const tabs = [...book.matchAll(/<sheet\b[^<>]*>/g)].map(([t]) => ({ name: unescapeXml(t.match(/\bname="([^"]*)"/)?.[1] ?? ''), file: rels.get(t.match(/r:id="([^"]*)"/)?.[1]) }));
   const present = numbered(files, re);
   if (!present.length) throw new Error('no worksheets found');
-  const list = tabs.some((t) => files.has(t.file)) ? tabs.filter((t) => files.has(t.file)) : present.map((file, i) => ({ name: tabs[i]?.name ?? String(i + 1), file }));
-  return list.map(({ name, file }) => ({ name, rows: [...xmlOf(files, file).matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)].map((row) => {
-    const cells = [];
-    for (const [, attrs, inner = ''] of (row[1] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const type = attrs.match(/\bt="(\w+)"/)?.[1], ref = attrs.match(/\br="([A-Z]{1,3})\d+"/)?.[1], at = ref ? columnOf(ref) : cells.length;
-      while (cells.length < at) cells.push('');
-      const v = inner.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)?.[1] ?? '', kind = type && type !== 'n' ? '' : kinds[Number(attrs.match(/\bs="(\d+)"/)?.[1])];
-      cells[at] = type === 'inlineStr' ? stripTags(inner) : type === 's' ? shared[Number(v)] ?? '' : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v && kind ? showDate(Number(v), kind, from1904) : (!type || type === 'n') && v.length > 15 && Number.isFinite(Number(v)) ? String(Number(Number(v).toPrecision(15))) : unescapeXml(v); // Excel itself shows 6.6 where the file says 6.600000000000001
-    }
-    return cells;
-  }) }));
+  const named = new Map(); // one tab for each sheet: a file that names one many times would have it read as often
+  for (const t of tabs) if (files.has(t.file) && !named.has(t.file)) named.set(t.file, t);
+  const list = named.size ? [...named.values()] : present.map((file, i) => ({ name: tabs[i]?.name ?? String(i + 1), file }));
+  const room = { rows: MAX_ROWS, chars: MAX_CHARS };
+  return list.map(({ name, file }) => {
+    const missing = new Set(cut), rows = rowsOf(xmlOf(files, file, Infinity), { shared, kinds, from1904 }, room, missing);
+    return { name, rows, ...(missing.size ? { cut: [...missing].join(', ') } : {}) };
+  });
 }
 
 export async function extractXlsx(buffer) {
-  return (await xlsxSheets(buffer)).map(({ name, rows }) => `--- Sheet: ${name} ---\n${rows.map((r) => r.join('\t')).join('\n')}`).join('\n\n');
+  const sheets = await xlsxSheets(buffer);
+  return said(sheets.map(({ name, rows }) => `--- Sheet: ${name} ---\n${rows.map((r) => r.join('\t')).join('\n')}`).join('\n\n'), new Set(sheets.flatMap((s) => s.cut?.split(', ') ?? [])));
 }
 
 // Plain text: UTF-8 (BOM stripped) or UTF-16 with a BOM. Anything else is read as Windows text

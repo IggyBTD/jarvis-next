@@ -80,7 +80,7 @@ async function remembered(file, fromPage = 1) {
 
 async function tablesOf(file) {
   const kind = kindOf(path.basename(file));
-  if (kind === 'xlsx') { if (fs.statSync(file).size > MAX_FILE) throw new Error('the file is too large'); return (await xlsxSheets(fs.readFileSync(file))).map((s) => ({ name: s.name, rows: s.rows, typed: true })); }
+  if (kind === 'xlsx') { if (fs.statSync(file).size > MAX_FILE) throw new Error('the file is too large'); return (await xlsxSheets(fs.readFileSync(file))).map((s) => ({ name: s.name, rows: s.rows, typed: true, cut: s.cut })); }
   if (kind !== 'text') throw new Error('that is not a table: it works on .csv, .tsv, .xlsx and .json');
   const { text } = await textOf(file);
   if (/\.json$/i.test(file)) {
@@ -140,6 +140,6 @@ export const documents = {
     const t = sheet ? tables.find((x) => plain(x.name) === plain(sheet)) : tables.find((x) => x.rows.some((r) => r.some((c) => c))) ?? tables[0];
     if (!t) throw new Error(`there is no sheet "${sheet}". Sheets: ${names.join(', ')}`);
     const table = makeTable(t.rows, t), asked = ['where', 'group_by', 'calc', 'sort', 'columns'].some((k) => ask[k]);
-    return { path: file, ...(names.length > 1 ? { sheet: t.name, other_sheets: names.filter((n) => n !== t.name) } : {}), ...(asked ? queryTable(table, ask) : overview(table)), ...(table.notes.length ? { notes: table.notes.slice(0, 6) } : {}), ...(table.headerRow === null ? { no_names: 'the table has no row of names, so the columns are numbered' } : {}) };
+    return { path: file, ...(names.length > 1 ? { sheet: t.name, other_sheets: names.filter((n) => n !== t.name) } : {}), ...(asked ? queryTable(table, ask) : overview(table)), ...(t.cut || table.notes.length ? { notes: [...(t.cut ? [`this sheet is too large to read whole: some of its ${t.cut} are left out, so a total over it is not complete`] : []), ...table.notes].slice(0, 6) } : {}), ...(table.headerRow === null ? { no_names: 'the table has no row of names, so the columns are numbered' } : {}) };
   } }),
 };
