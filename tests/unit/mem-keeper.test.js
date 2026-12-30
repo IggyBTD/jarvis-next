@@ -211,8 +211,13 @@ test('the answer to a follow-up is read with what was asked, and closes the thre
 test('the name of an entry never comes from a pasted text', async (t) => {
   const { chat, keeper, store, c } = setup(t);
   chat('c-1', 'I want this in one line:\n"I am a nurse from Leeds. I have three cats, I am allergic to penicillin and I have lived there since 1998."', 'J: A nurse from Leeds.');
-  c.answers.check = (data) => verdicts(data, () => 'not supported');
+  // the model's title is refused, so the code has to find a name itself; the rest of the entry stands
+  c.answers.check = (data) => verdicts(data, (l) => (/^This chat is about/.test(l) ? 'not supported' : null));
   await keeper.settle('c-1');
+  // both of the last two lines hold for an empty list, so: the model was asked and an entry was written
+  assert.ok(c.asked.length > 0, 'the model was asked');
+  assert.equal(store.episodes().length, 1);
+  assert.equal(store.episodes()[0].title, 'Work on a text');
   assert.ok(store.episodes().every((e) => !/nurse|Leeds/.test(JSON.stringify(e))));
   assert.ok(c.asked.every((a) => !/nurse|Leeds/.test(a.data)));
 });

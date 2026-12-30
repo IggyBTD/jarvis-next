@@ -43,8 +43,11 @@ function show() {
   input.classList.add('latex-off');
   // text already typed becomes the start of the formula
   const typed = input.value.trim();
-  const r = typed && !typed.startsWith('/') && !typed.startsWith('$') ? toLatex(typed) : null;
-  field.value = r?.latex ?? '';
+  // "$...$" is what this mode wrote itself, before it was switched off: it goes back into the editor
+  const own = /^\$([^$]+)\$$/.exec(typed)?.[1];
+  const latex = own ?? (typed && !typed.startsWith('/') && !typed.startsWith('$') ? toLatex(typed)?.latex : null);
+  if (typed && !latex) { toggleLatexMode(); return; } // what the editor cannot hold stays in the ordinary field, untouched
+  field.value = latex ?? '';
   sync();
   field.focus();
 }

@@ -111,7 +111,8 @@ export async function readScan(bytes, kind, wanted, limits = {}) {
       }
     }
     signal?.removeEventListener('abort', stop);
-    if (out.read.length) { cache.set(key, out); if (cache.size > 4) cache.delete(cache.keys().next().value); }
+    // a part that was read is not kept: "try again" has to try the pages that are missing
+    if (out.read.length && !out.slow.length && !out.left.length) { cache.set(key, out); if (cache.size > 4) cache.delete(cache.keys().next().value); }
     return out;
   }, lim.idleMs);
 }

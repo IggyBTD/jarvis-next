@@ -129,7 +129,7 @@ function paintProse(m, text, done = false) {
   const next = [];
   for (const p of parseReply(text)) {
     if (p.kind === 'text') next.push(...renderBlocks(p.text, { done }));
-    else if (p.kind === 'artifact') { register(p, state.conv.title, done); next.push(cardHtml(p, done)); }
+    else if (p.kind === 'artifact') { register(p, state.conv, done); next.push(cardHtml(p, done)); }
   }
   let i = 0;
   while (i < next.length && i < m.blocks.length && next[i] === m.blocks[i]) i++;

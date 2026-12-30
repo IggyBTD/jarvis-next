@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { loadConfig, tokenPath, ROOT } from '../server/core/config.js';
 import { reachable, wake } from './wake.js';
 import { isMain, sleep, readJson, writeFileAtomic } from '../shared/util.js';
-import { applyBundle } from './update.js';
+import { applyBundle, afterUpdate } from './update.js';
 
 // Pulls the current Mac helper (this launcher, the agent, config except machines.json) from the PC. Never blocks opening: any failure is ignored.
 export async function selfUpdate({ base, token, root = ROOT, fetchImpl = fetch, apply = applyBundle }) {
@@ -70,8 +70,9 @@ if (isMain(import.meta.url)) {
   // the update comes with the Mac's machine token (the agent's own), which may fetch the bundle and nothing a person can do
   const machineToken = read('mac.token');
   const up = machineToken ? await selfUpdate({ base: url.origin, token: machineToken }) : null;
-  if (up?.written.length) fs.appendFileSync(logFile, `${new Date().toISOString()} updated: ${up.written.join(', ')}
-`); // ponytail: the new code runs from the next launch; a changed package.json needs node scripts/update.js once
+  if (up?.written.length) fs.appendFileSync(logFile, `${new Date().toISOString()} updated: ${up.written.join(', ')}\n`);
+  // the launcher's own new code runs from the next launch; the agent is restarted onto its new code now
+  if (up) await afterUpdate(up, { log: (m) => fs.appendFileSync(logFile, `${new Date().toISOString()} ${m}\n`) }).catch(() => {});
   // the plain address: Safari keeps the token the page got when it was paired (Settings, pairing code); nothing secret in the address
   const target = `${url.origin}/`;
   if (process.env.JARVIS_NO_WINDOW) { console.log(`Would open ${target} (JARVIS_NO_WINDOW is set)`); process.exit(0); } // for testing on another OS

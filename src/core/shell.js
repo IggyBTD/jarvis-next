@@ -4,7 +4,7 @@ import { icon, hydrateIcons } from '../icons/index.js';
 import { setMathText } from './inline-math.js';
 import { PAGES, setPage, currentPage, toggleSettings } from './whiteboard-mode.js';
 import { openWidget, openArtifact } from './whiteboard.js';
-import { listArtifacts, onArtifactsChange } from './artifacts.js';
+import { visibleArtifacts, onArtifactsChange } from './artifacts.js';
 import { getTelemetry, onTelemetry } from './telemetry-view.js';
 import { getModelHealth, onModelHealth } from './model-panel.js';
 import { getServices, servicesLine } from './service-status.js';
@@ -185,7 +185,7 @@ function renderArtifacts() {
   const box = $('art-list');
   // artifacts hold what was said in chats opened earlier
   if (chatLock.status !== 'open') { if (chatLock.status === 'locked') box.replaceChildren(artLock); else box.replaceChildren(); return; }
-  const all = listArtifacts();
+  const all = visibleArtifacts();
   if (!all.length) { box.replaceChildren(emptyState('No artifacts yet', 'Ask for a chart, a page, a diagram or a document and it will appear here.', 'Start a chat', () => setPage('chat'))); return; }
   const grid = Object.assign(document.createElement('div'), { className: 'art-grid' });
   all.slice().reverse().forEach((a) => {

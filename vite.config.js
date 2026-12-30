@@ -32,6 +32,7 @@ const PAGES = ['/', '/index.html', '/classic.html', '/mobile.html', '/mobile-cla
 const offlineShell = () => ({
   name: 'offline-shell',
   apply: 'build',
+  enforce: 'post', // after Vite has dropped the empty scripts of style-only chunks: a listed file that is not there fails the whole install
   generateBundle(_, bundle) {
     const need = new Set();
     const add = (name) => {

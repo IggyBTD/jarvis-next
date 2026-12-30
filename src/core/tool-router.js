@@ -35,6 +35,32 @@ function parseAttrs(source) {
   return attrs;
 }
 
+// The next artifact or board tag from `from`, or -1. A tag written as code is there to be read, not run: one inside a fence (also one not
+// closed yet) or inside backticks is passed over.
+const MARKS = new RegExp(`^ {0,3}(\`{3,}(?=[^\`\\n]*$)|~{3,})|\`+|${OPEN}|${BOARD}`, 'gm');
+function nextTag(text, from) {
+  MARKS.lastIndex = from;
+  for (let m = MARKS.exec(text); m; m = MARKS.exec(text)) {
+    if (m[1]) { // a fence: on to its closing line
+      const close = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}[ \\t]*$`, 'gm');
+      close.lastIndex = text.indexOf('\n', m.index) + 1 || text.length;
+      MARKS.lastIndex = close.exec(text) ? close.lastIndex : text.length;
+    } else if (m[0][0] === '`') { // inline code ends at as many backticks, in the same paragraph; without them these are plain marks
+      const rest = text.slice(MARKS.lastIndex);
+      const end = new RegExp(`(?<!\`)${m[0]}(?!\`)`).exec(rest.slice(0, /\n[ \t]*\n/.exec(rest)?.index ?? rest.length));
+      if (end) MARKS.lastIndex += end.index + end[0].length;
+      else if (text.startsWith('<jarvis-', MARKS.lastIndex)) MARKS.lastIndex += 1; // its closing backtick may still be on the way
+    } else return m.index;
+  }
+  return -1;
+}
+// where an opening tag ends: a ">" inside a quoted value is part of the value
+const TAG_END = /(?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["'])|[^>=])*>/y;
+function tagEndAt(text, start) {
+  TAG_END.lastIndex = start;
+  return TAG_END.test(text) ? TAG_END.lastIndex - 1 : -1;
+}
+
 // Models often fence the content inside the tag; drop the fence.
 function unfence(content) {
   let c = content.replace(/^\s*\n/, '');
@@ -46,7 +72,8 @@ function unfence(content) {
   return c.replace(/\s+$/, '');
 }
 
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// letters and digits of any language: a title in another script is a name too
+const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 // A saved reply can carry the reason it ended in its own words: they are for the model. Shown, they are a note under the reply, as when it
 // happened: { text, ended }. The first is the server's (orchestrator.js), the others are local mode's (chat-ui.js).
@@ -65,12 +92,12 @@ export function parseReply(text) {
   const pushText = (t) => { if (t.trim()) parts.push({ kind: 'text', text: t }); };
   let pos = 0;
   let count = 0;
+  const named = new Set(); // ids this reply made up so far, for those the model gave none
+  const ownId = (id) => { let out = id; for (let n = 2; named.has(out); n++) out = `${id}-${n}`; named.add(out); return out; };
 
   while (pos < text.length) {
-    const a = text.indexOf(OPEN, pos);
-    const b = text.indexOf(BOARD, pos);
-    const isBoard = b !== -1 && (a === -1 || b < a);
-    const start = isBoard ? b : a;
+    const start = nextTag(text, pos);
+    const isBoard = start !== -1 && text.startsWith(BOARD, start);
     if (start === -1) {
       const rest = text.slice(pos);
       pushText(rest.slice(0, rest.length - Math.max(partialSuffix(rest, OPEN), partialSuffix(rest, BOARD))));
@@ -79,7 +106,7 @@ export function parseReply(text) {
     pushText(text.slice(pos, start));
 
     if (isBoard) {
-      const end = text.indexOf('>', start);
+      const end = tagEndAt(text, start);
       if (end === -1) break; // tag still streaming: show nothing yet
       const attrs = parseAttrs(text.slice(start + BOARD.length, end));
       parts.push({
@@ -94,7 +121,7 @@ export function parseReply(text) {
       continue;
     }
 
-    const tagEnd = text.indexOf('>', start);
+    const tagEnd = tagEndAt(text, start);
     if (tagEnd === -1) {
       // Opening tag still streaming: show a placeholder card, nothing else.
       parts.push({ kind: 'artifact', id: '', type: 'code', title: '', lang: '', content: '', complete: false, opening: true });
@@ -112,7 +139,7 @@ export function parseReply(text) {
     const title = attrs.title || 'Untitled';
     parts.push({
       kind: 'artifact',
-      id: attrs.id || slug(title) || `artifact-${count}`,
+      id: attrs.id || ownId(slug(attrs.title ?? '') || `artifact-${count}`),
       type: ARTIFACT_TYPES.includes(attrs.type) ? attrs.type : 'code',
       title,
       lang: attrs.lang || '',

@@ -146,7 +146,7 @@ button { -webkit-appearance: none; appearance: none; touch-action: manipulation;
 .m-send[aria-disabled="true"]::before { background: var(--surface-3); }
 .m-send[aria-disabled="true"] .icon { color: var(--text-3); }
 
-.m-toast { position: absolute; left: 50%; bottom: calc(var(--s-8) + var(--s-5) + env(safe-area-inset-bottom)); max-width: calc(100% - var(--s-6)); padding: var(--s-2) var(--s-4); background: var(--surface-4); border-radius: var(--r-lg); box-shadow: var(--shadow); color: var(--text); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); text-align: center; opacity: 0; transform: translate(-50%, var(--s-2)); pointer-events: none; transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out); }
+.m-toast { position: absolute; z-index: 5; left: 50%; bottom: calc(var(--s-8) + var(--s-5) + env(safe-area-inset-bottom)); max-width: calc(100% - var(--s-6)); padding: var(--s-2) var(--s-4); background: var(--surface-4); border-radius: var(--r-lg); box-shadow: var(--shadow); color: var(--text); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); text-align: center; opacity: 0; transform: translate(-50%, var(--s-2)); pointer-events: none; transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out); }
 .m-toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---- sheets ---- */

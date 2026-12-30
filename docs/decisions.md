@@ -438,7 +438,9 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - RV-48 A chat over its budget is cut to 70 % and the cut is kept until it overflows again, so the model server does not read the whole chat anew at every step. The time note is made once per turn for the same reason.
 - RV-49 Harm by others and danger from himself are told apart: the crisis line is left out only when the words are about others and nothing in them may be about himself. More ways of saying both are heard ("they hit me", "me corto cuando", "je veux disparaitre").
 - RV-50 A backup holds everything he would miss (memory, profile, projects, accounts). Restore refuses while the server runs, and never brings back an older list of devices or an older PIN.
-
+- RV-51 An artifact belongs to its chat: two chats that both have a "chart" do not write over each other's. What was made in a private chat is shown only there, and with the saved chats locked only that of the open chat is shown. A tag inside a code block or backticks is text.
+- RV-52 The offline copy of the app is saved whole or not at all, so a build cannot leave a phone with half an app.
+- RV-53 After an update the Mac installs new packages and restarts its agent itself; a failed install is tried again. The Mac bundle now has the package of the Terminal tab.
 
 ## The server is the only brain (branch claude/server-only, 2026-12-30)
 

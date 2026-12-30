@@ -6,6 +6,8 @@ import { logoUrl } from './brands.js';
 import { currentPage } from './whiteboard-mode.js';
 import { currentSection } from './settings-page.js';
 import { serverFetch, serverMode, onLink } from './server-link.js';
+import { ask } from './ask.js';
+const toast = (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } }));
 
 const KEY = 'jarvis.accounts';
 const KINDS = ['Personal', 'School', 'Work'];
@@ -165,7 +167,12 @@ const mayChange = (a) => (!a.can?.length ? 'Connected, read only' : a.can.length
 
 function account(a, p) {
   const rm = el('button', { type: 'button', className: 'av-btn danger', textContent: 'Remove', ariaLabel: `Remove ${a.name}` });
-  rm.addEventListener('click', async () => { await serverFetch(`/accounts/${p.id}/${a.id}`, { method: 'DELETE' }).catch(() => {}); loadRemote(); });
+  rm.addEventListener('click', async () => {
+    if (!(await ask({ title: 'Remove this account?', text: `JARVIS forgets "${a.name}" and can no longer read it until you connect it again.`, action: 'Remove', danger: true }))) return;
+    const r = await serverFetch(`/accounts/${p.id}/${a.id}`, { method: 'DELETE' }).catch(() => null);
+    if (!r?.ok) toast(`${a.name} was not removed: the server did not do it.`);
+    loadRemote();
+  });
   const again = a.status !== 'connected' ? el('button', { type: 'button', className: a.status === 'pending' ? 'av-btn' : 'av-btn primary', textContent: { expired: 'Connect again', pending: 'Start again' }[a.status] ?? 'Try again', ariaLabel: `Connect ${a.name} again` }) : null;
   again?.addEventListener('click', () => { if (p.token) { adding = `${p.id}:${a.id}`; paint(); focusForm(); } else connectRemote(p.id, { again: a.id }, signinTab()); });
   const paste = a.status === 'pending' ? (() => {

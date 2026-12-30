@@ -1,4 +1,5 @@
 mod agent;
+mod approve;
 mod instincts;
 mod memory;
 mod os_actions;
@@ -75,6 +76,7 @@ pub fn run() {
       wol::wake_on_lan,
       open::open_signin,
       agent::agent_set_root,
+      agent::agent_pick_folder,
       agent::agent_get_root,
       agent::agent_list_dir,
       agent::agent_read_file,

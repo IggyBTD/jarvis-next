@@ -1,7 +1,8 @@
 // The Outputs tab: every file JARVIS gave you in this session, sorted by type. Each type is a folder you can fold; a click on a file
 // shows its raw code (with a Copy button, and for an artifact a button that opens it as a tab). Artifacts and files the agent
 // created or wrote are listed; a file the agent only edited is in Changes.
-import { listArtifacts, onArtifactsChange } from './artifacts.js';
+import { visibleArtifacts, onArtifactsChange } from './artifacts.js';
+import { chatLock } from './server-link.js';
 import { fileNameFor, openArtifact } from './whiteboard.js';
 import { highlightCode } from './markdown.js';
 import { changedFiles } from './cli-page.js';
@@ -13,7 +14,7 @@ const HLJS = { html: 'xml', svg: 'xml', md: 'markdown', mmd: '', json: 'json', t
 const extOf = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : 'txt');
 
 function files() {
-  const out = listArtifacts().map((a) => {
+  const out = visibleArtifacts().map((a) => {
     const name = fileNameFor(a);
     const v = a.versions.at(-1);
     return { key: `a:${a.id}`, name, ext: extOf(name), content: v.content, at: v.time, note: a.versions.length > 1 ? `${a.versions.length} versions` : null, artifactId: a.id };
@@ -83,6 +84,11 @@ function show(f) {
 function back() { viewing = null; $('out-viewer').hidden = true; $('out-list-view').hidden = false; listView(); }
 $('out-back').addEventListener('click', back);
 
-const tab = onTabPaint('outputs', () => { if (!viewing) listView(); });
+const tab = onTabPaint('outputs', () => {
+  if (viewing && !files().some((f) => f.key === viewing)) back(); // another chat or the lock: what was open may not be shown here
+  else if (!viewing) listView();
+});
+document.addEventListener('jarvis:session-name', tab.poke);
+chatLock.onChange(tab.poke);
 onArtifactsChange(tab.poke);
 document.addEventListener('jarvis:changes', tab.poke);

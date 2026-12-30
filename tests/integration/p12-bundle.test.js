@@ -24,7 +24,7 @@ test('the Mac bundle is small, leaves out the app, models, tests and tokens, and
     for (const f of b.files) assert.ok(!/^(src|src-tauri|models|node_modules|tests|data|dist|docs\/ui-shots)\//.test(f) && !/\.token$/.test(f), `must not ship ${f}`);
     assert.ok(!b.files.some((f) => /^server\/(api|voice|digest|telemetry|osint)\//.test(f) && f !== 'server/digest/google.js'), 'the server proper stays on the PC');
     const pkg = JSON.parse(fs.readFileSync(path.join(b.stage, 'package.json'), 'utf8'));
-    assert.deepEqual(Object.keys(pkg.dependencies), ['playwright', 'pdfjs-dist', '@napi-rs/canvas', 'tesseract.js', '@tesseract.js-data/eng', '@tesseract.js-data/spa', '@tesseract.js-data/fra']);
+    assert.deepEqual(Object.keys(pkg.dependencies), ['playwright', 'pdfjs-dist', '@napi-rs/canvas', 'tesseract.js', '@tesseract.js-data/eng', '@tesseract.js-data/spa', '@tesseract.js-data/fra', 'node-pty']);
     assert.ok(b.files.includes('shared/ocr.js'), 'the reader of scans goes along');
 
     const un = process.platform === 'win32' ? { file: 'powershell.exe', args: ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:Z -DestinationPath $env:D -Force'], env: { Z: b.zip, D: dest } } : { file: 'unzip', args: ['-q', b.zip, '-d', dest] };

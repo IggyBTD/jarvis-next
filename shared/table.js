@@ -22,7 +22,7 @@ export function parseCsv(text) {
 }
 
 const BARE = /^[+-]?(?:\d[\d.,'\s\u00a0\u202f]*|\.\d+)(?:e[+-]?\d+)?$/i;
-const strip = (t) => { let s = t.trim().replace(/[−–]/g, '-'), sign = 1; if (/^\(.*\)$/.test(s)) { sign = -1; s = s.slice(1, -1); } const percent = /%\s*$/.test(s); s = s.replace(/%\s*$/, '').replace(/^([+-]?)\s*(?:[€$£¥]|EUR|USD|GBP|CHF)\s*([+-]?)/i, '$1$2').replace(/\s*(?:[€$£¥]|EUR|USD|GBP|CHF)$/i, '').trim(); if (/^[^-].*-$/.test(s)) { sign = -1; s = s.slice(0, -1); } return { s, sign, percent }; };
+const strip = (t) => { let s = t.trim().replace(/[−–]/g, '-'), sign = 1; if (/^\(.*\)$/.test(s)) { sign = -1; s = s.slice(1, -1); } const percent = /%\s*$/.test(s); s = s.replace(/%\s*$/, '').replace(/^([+-]?)\s*(?:[€$£¥]|EUR|USD|GBP|CHF)\s*([+-]?)/i, '$1$2').replace(/(?:[€$£¥]|EUR|USD|GBP|CHF)$/i, '').trim(); if (/^[^-].*-$/.test(s)) { sign = -1; s = s.slice(0, -1); } return { s, sign, percent }; };
 // Whether a column writes the decimals with a comma: true, false, or null when nothing in it tells.
 function decimalComma(texts) {
   let sure = null, only = null;
@@ -81,7 +81,8 @@ export function makeTable(rows, { comma = false, typed = false } = {}) {
 
 // ---- questions -------------------------------------------------------------------------------------------------------------------
 const exact = (list) => { // sums of money must not end in 0.30000000000000004
-  const most = Math.min(12, Math.max(0, ...list.map((v) => { const t = String(v); const e = /e-(\d+)$/.exec(t); return e ? 13 : (t.split('.')[1] ?? '').length; }))); let sum = 0, lost = 0;
+  // no Math.max(...list): a column can have more rows than a call takes arguments
+  const most = Math.min(12, list.reduce((n, v) => { const t = String(v); return Math.max(n, /e-(\d+)$/.test(t) ? 13 : (t.split('.')[1] ?? '').length); }, 0)); let sum = 0, lost = 0;
   for (const v of list) { const t = sum + v; lost += Math.abs(sum) >= Math.abs(v) ? sum - t + v : v - t + sum; sum = t; } return Number((sum + lost).toFixed(most > 12 ? 12 : most));
 };
 const tidy = (v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(12)) : v);

@@ -208,13 +208,12 @@ function showApproval(card) {
   kind.className = 'cli-ask-title';
   kind.textContent = `${text('.tc-type')}  ${text('.tc-title')}`;
   info.append(kind);
-  const detail = card.querySelector('.tc-output');
-  if (detail) {
-    const pre = document.createElement('pre');
-    pre.textContent = detail.textContent;
-    info.append(pre);
+  for (const part of card.querySelectorAll('.tc-label, .tc-output')) {
+    const copy = document.createElement(part.tagName === 'PRE' ? 'pre' : 'div');
+    copy.textContent = part.textContent;
+    info.append(copy);
   }
-  const why = text('.tc-note');
+  const why = text('.tc-note:not(.tc-label)');
   if (why) {
     const w = document.createElement('div');
     w.textContent = why;

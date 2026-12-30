@@ -3,7 +3,7 @@
 import { pageZoom } from './zoom.js';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { chat, setMode, getMode, getPreset, onEvent } from './llm-client.js';
-import { hasImages, readingScan, takeAsContent, fileCard, splitAttached, sentParts, TEXT_BUDGET } from './attachments.js';
+import { hasImages, readingScan, takeAsContent, putBackSent, fileCard, splitAttached, sentParts, TEXT_BUDGET } from './attachments.js';
 import { textBudget } from '../../shared/file-extract.js';
 import { pulse, setThinking } from './mesh-state.js';
 import { phaseText } from '../../shared/steps.js';
@@ -12,7 +12,7 @@ import { meshIcon, feedMesh, feedMeshTotal, resetMeshFeed, restMesh } from './no
 import { renderBlocks, highlightCode, codeHead } from './markdown.js';
 import { setMathText } from './inline-math.js';
 import { parseReply, splitEnding, quietEnding } from './tool-router.js';
-import { upsertArtifact } from './artifacts.js';
+import { upsertArtifact, reserveKey, setArtifactContext } from './artifacts.js';
 import { runCommand, registerCommandHost, hasCommand } from './commands.js';
 import { getModelHealth } from './model-panel.js';
 import { estimateTokens, shouldCompact, trimToolResults, findCut, summaryRequest, applySummary } from './context-manager.js';
@@ -41,7 +41,7 @@ import { statsLine } from './reply-stats.js';
 import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, undoStep, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
 import { getSwitches } from './switches.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
-import { opening, keepPrivate } from './private-chat.js';
+import { opening, keepPrivate, isPrivateChat } from './private-chat.js';
 import { skeletonHtml } from './skeleton.js';
 
 const input = document.getElementById('hud-chat-input');
@@ -64,6 +64,7 @@ function setWorking(on) {
 let swapTimer = null;
 let approval = null; // the approval card waiting for an answer, if any
 let lastSent = ''; // the last message that went to the model, for /retry
+let lastMsg = null; // and, without the server, that message itself: a retry sends it as it was, files and all
 
 function selectMode(name) {
   setMode(name);
@@ -265,10 +266,21 @@ function artifactCard(p, done) {
 // panel shows it (CSS), so the conversation there reads like a coding tool: you watch the code
 // being written. Highlighting waits for the finished artifact; while it streams it is plain text.
 const SOURCE_LANG = { html: 'xml', svg: 'xml' };
+const sources = new Map(); // finished sources highlighted so far: each paint of a reply asks for its cards again
+function highlighted(code, lang) {
+  const key = `${lang}\u0000${code}`;
+  let html = sources.get(key);
+  if (html === undefined) {
+    html = highlightCode(code, lang);
+    if (sources.size >= 20) sources.delete(sources.keys().next().value);
+    sources.set(key, html);
+  }
+  return html;
+}
 function artifactSource(p) {
   if (p.opening || !p.content || !(p.type === 'code' || p.type in SOURCE_LANG)) return '';
   const lang = p.type === 'code' ? p.lang : SOURCE_LANG[p.type];
-  const body = p.complete ? highlightCode(p.content, lang) : escapeHtml(p.content);
+  const body = p.complete ? highlighted(p.content, lang) : escapeHtml(p.content);
   return `<div class="code-box ac-source">${codeHead(escapeHtml(lang || ''))}<pre><code class="hljs">${body}</code></pre></div>`;
 }
 
@@ -337,10 +349,12 @@ function renderAssistant(el, content, { done, quiet = false }) {
       if (blocks.length) parts.push({ kind: 'md', blocks });
       continue;
     }
+    if (p.id) p.id = reserveKey(p.id); // the card, its tab and the store go by the key of this chat
     parts.push({ kind: 'html', html: artifactCard(p, done) });
     // a part of its own: the card counts characters and is made again on every paint, the skeleton must not be
     if (!p.complete && !done) { parts.push({ kind: 'html', html: skeletonHtml(p.opening ? '' : p.type) }); if (!quiet) openSkeleton(p); }
     if (p.id && p.content && (p.complete || done)) {
+      // p.id is the key already, and the store knows a key of this chat as its own
       const { changed } = upsertArtifact({ ...p, partial: !p.complete, saved: quiet });
       // A source file has nothing to preview: it is already written out in the session, so it
       // gets no panel of its own unless the user clicks its card. Everything else opens beside it.
@@ -406,7 +420,7 @@ function interrupt() {
 
 // /stop ends a running turn (a long agent job) without waiting for it.
 function stopTurn() {
-  if (serverTurn) abortChat();
+  if (serverTurn && !abortChat()) toast('Not stopped: the server is not reachable. It may still be writing.');
   turn?.controller.abort();
   if (!serverTurn) cancelCommands().catch(() => {}); // a command of this app runs on after the reply is gone
   approval?.cancel();
@@ -509,6 +523,20 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
       follow(following);
       end();
     };
+    // as in local mode (paintStreaming): a long reply costs more to draw than a frame holds, so a paint waits four times its last cost
+    let paintCost = 0;
+    let lastPaint = 0;
+    function drawStreaming() {
+      frame = 0;
+      if (over) return;
+      if (performance.now() - lastPaint < paintCost * 4) { frame = requestAnimationFrame(drawStreaming); return; }
+      const started = performance.now();
+      const stick = nearBottom();
+      paint(false);
+      follow(stick);
+      lastPaint = performance.now();
+      paintCost = lastPaint - started;
+    }
     const off = onLink((e) => {
       if (over) return;
       switch (e.type) {
@@ -539,7 +567,7 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
           latest += e.text;
           pulse();
           feedMesh(e.text);
-          if (!frame) frame = requestAnimationFrame(() => { frame = 0; const stick = nearBottom(); paint(false); follow(stick); });
+          if (!frame) frame = requestAnimationFrame(drawStreaming);
           break;
         case 'resume': // reconnected while the reply was being written: the server sends what it has so far
           if (!e.text) break;
@@ -664,9 +692,10 @@ export const runAppCommand = (text) => (appCommands = appCommands.then(async () 
 
 export const sendText = (text) => send(text); // from outside the message field, which keeps what is typed there
 // Sends what is in the message field, or `given` without touching the field. quiet: a command of the app, not shown as the user's message.
-async function send(given, { quiet = false } = {}) {
-  const typed = given === undefined;
-  const text = (typed ? input.value : given).trim();
+// again: a message of the history to send once more (/retry), as it was
+async function send(given, { quiet = false, again = null } = {}) {
+  const typed = given === undefined && !again;
+  const text = again ? sentText(again) : (typed ? input.value : given).trim();
   const taken = () => { if (typed) { input.value = ''; input.dispatchEvent(new Event('input')); } }; // also shrinks the field back to one line
   if (busy && text.toLowerCase() === '/stop') {
     taken();
@@ -680,20 +709,20 @@ async function send(given, { quiet = false } = {}) {
     return;
   }
   if (busy && serverTurn && /^\/(clear|new|resume)(\s|$)/i.test(text)) detachRunning();
-  if (!text || busy) return;
+  if ((!text && !again) || busy) return;
 
   // /<skill> task sends the skill's instructions as the message; every other slash command runs locally.
-  const named = text.match(/^\/([\w-]+)\s*([\s\S]*)$/);
+  const named = !again && text.match(/^\/([\w-]+)\s*([\s\S]*)$/);
   const skill = named && !hasCommand(named[1]) ? findSkill(named[1]) : null;
   const skillText = skill && !serverMode() ? skillPrompt(skill, named[2].trim()) : null; // the server fills it in itself
-  const command = text.startsWith('/') && !skill;
+  const command = !again && text.startsWith('/') && !skill;
 
   if (!command && serverMode() && !isOnline()) { // nothing goes out, nothing runs here instead, and the text stays where it is
     if (!typed) giveBack(text);
     sayNotSent();
     return;
   }
-  const scan = !command && readingScan();
+  const scan = !command && !again && readingScan();
   if (scan) { // it would go out without the file: it waits, and the text stays
     if (!typed) giveBack(text);
     addLine('system', `Still reading the scan in ${scan}. Send when it is done, or remove the file.`, { meta: '' });
@@ -722,7 +751,7 @@ async function send(given, { quiet = false } = {}) {
 
   // A routine phrase typed on its own ("lock screen") runs at once, without the model; it still goes
   // through the action gate and the audit log. Local mode only: with the server on, its agent owns the computer.
-  const routine = !skill && matchRoutine(text, getRoutines());
+  const routine = !skill && !again && matchRoutine(text, getRoutines());
   if (routine) {
     try {
       addLine('user', text, { meta: '' });
@@ -736,19 +765,27 @@ async function send(given, { quiet = false } = {}) {
   }
 
   // Images only work on a model with vision: Bonsai 2.5.
-  if (hasImages() && getMode() !== 'coding') selectMode('coding');
-  const { content, files } = takeAsContent(skillText ?? text);
+  const pictured = Array.isArray(again?.content) && again.content.some((p) => p.type === 'image_url');
+  if ((pictured || (!again && hasImages())) && getMode() !== 'coding') selectMode('coding');
+  // a message sent again brings its own files; what waits in the message field stays there
+  const { content, files } = again ? { content: again.content, files: sentParts(again).files } : takeAsContent(skillText ?? text);
   renameDraft(session.id);
   lastSent = text;
   document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
 
   setWorking(true);
-  saveNow([...history, { role: 'user', content, ...(skillText ? { shown: text } : {}) }]); // on disk before the model is asked anything
-  try { await maybeCompact(); } catch (e) { console.warn('[jarvis] compaction failed:', e); } // between turns, so no index shifts mid-turn
+  // what stands in the history in place of the typed words (a skill's task)
+  const shown = again ? again.shown : skillText ? text : undefined;
+  saveNow([...history, { role: 'user', content, ...(shown ? { shown } : {}) }]); // on disk before the model is asked anything
+  // Stop works from here on, also while the chat is compacted. No voice take-back before the message is on screen (files: true).
+  const controller = new AbortController();
+  turn = { controller, files: true, taken: false };
+  try { await maybeCompact(controller.signal); } catch (e) { console.warn('[jarvis] compaction failed:', e); } // between turns, so no index shifts mid-turn
   const base = history.length;
   history.push({ role: 'user', content });
   const userMsg = history[base];
-  if (skillText) userMsg.shown = text;
+  if (shown) userMsg.shown = shown;
+  lastMsg = userMsg;
   let consistent = history.length; // the history up to here is complete, with no tool call left unanswered
   const userLine = addLine('user', text, { files });
   markUser(userLine, userMsg);
@@ -800,7 +837,6 @@ async function send(given, { quiet = false } = {}) {
   };
 
   const speech = beginTurn(); // null unless the reply is to be spoken (voice.js)
-  const controller = new AbortController();
   const mine = { controller, text, userLine, speech, base, lines: [pending], files: files.length > 0, taken: false };
   turn = mine;
   const work = turnWork({ lines: mine.lines });
@@ -808,6 +844,7 @@ async function send(given, { quiet = false } = {}) {
     // Stable context goes in the system message; what changes per turn rides on the newest user message (llm-client.js
     // withReminder), so the prompt prefix stays identical and LM Studio reuses its cache. The effort note is the same one
     // the server adds (shared/effort.js); Medium adds nothing.
+    controller.signal.throwIfAborted(); // Stop was pressed while the chat was compacted
     const context = [projectInstructionsContext(), projectContext(session.project), skillsContext()].filter(Boolean).join('\n\n');
     const turnContext = [await buildContext(text), speech ? '<voice-mode>This reply will be spoken aloud.</voice-mode>' : '', titleNote(), effortNote(getEffort())].filter(Boolean).join('\n\n');
     let spoken = ''; // text of the rounds already finished, so speech sees one growing text
@@ -933,21 +970,21 @@ const contextMax = () => getModelHealth().ctxMax || DEFAULT_CTX;
 const countToolResults = () => history.filter((m) => m.role === 'tool').length;
 
 // Before a new message: shorten old tool output; if that is not enough, summarise the old part.
-async function maybeCompact() {
+async function maybeCompact(signal) {
   const max = contextMax();
   if (!shouldCompact(Math.max(lastUsed, estimateTokens(history, 3000)), max)) return;
   trimToolResults(history, 8);
   lastUsed = 0; // the server's number no longer describes this history
-  if (shouldCompact(estimateTokens(history, 3000), max)) await compactNow('');
+  if (shouldCompact(estimateTokens(history, 3000), max)) await compactNow('', signal);
 }
 
 // Replaces everything but the last few messages by a summary the model writes. Returns '' (it writes its own line).
-async function compactNow(focus) {
+async function compactNow(focus, signal) {
   const cut = findCut(history, 6);
   if (cut < 2) { addLine('system', 'Nothing to compact yet: the conversation is still short.', { meta: '' }); return ''; }
   const note = addLine('system', 'Compacting the conversation...', { meta: '' });
   try {
-    const { reply } = await chat(summaryRequest(history.slice(0, cut), focus), { tools: null, think: false });
+    const { reply } = await chat(summaryRequest(history.slice(0, cut), focus), { tools: null, think: false, signal });
     if (!reply.trim()) throw new Error('the model wrote no summary');
     const removed = applySummary(history, cut, reply);
     for (const m of removed) {
@@ -959,7 +996,7 @@ async function compactNow(focus) {
     setText(note, `Compacted: ${removed.length} messages became a summary. About ${estimateTokens(history).toLocaleString()} tokens now. Messages above this line can no longer be rewound to.`);
     saveSoon();
   } catch (e) {
-    setText(note, `Compact failed: ${e.message ?? e}`);
+    setText(note, e?.name === 'AbortError' ? 'Compacting stopped. The chat is as it was.' : `Compact failed: ${e.message ?? e}`);
   }
   return '';
 }
@@ -1030,10 +1067,13 @@ function retryLast() {
   if (serverMode()) return needsLocal('Retry');
   if (working) return 'JARVIS is busy. Use /stop first.';
   if (!lastSent) return 'Nothing to retry yet.';
-  const at = history.map((m) => m.role).lastIndexOf('user');
-  if (at >= 0) history.length = at; // the old question and everything it led to, so the model sees it once
-  const again = lastSent;
-  setTimeout(() => send(again), 0); // after this command has ended
+  const at = history.findLastIndex((m) => m.role === 'user' && !m.summary);
+  let again = history[at];
+  // the old question and everything it led to, so the model sees it once. A turn that never got an answer is not in the history: then
+  // the newest one there is another question, and it stays.
+  if (again && sentText(again) === lastSent) history.length = at;
+  else again = lastMsg && sentText(lastMsg) === lastSent ? lastMsg : { role: 'user', content: lastSent };
+  setTimeout(() => send(undefined, { again }), 0); // after this command has ended
   return 'Asking again.';
 }
 
@@ -1041,6 +1081,7 @@ function retryLast() {
 // Every user line remembers its history message. EDIT puts the conversation back to just before
 // that message and the message back in the field; the files the agent changed since then are put
 // back too (Shift+click leaves them). A file you changed yourself afterwards is not overwritten.
+const sentText = (m) => m.shown ?? splitAttached(messageText(m.content)).text;
 const turnEdits = new Map(); // user message -> the undo records of the edits made in its turn
 const userLines = new Map(); // user message -> its line in the transcript
 const lineMsgs = new WeakMap(); // line -> message
@@ -1071,7 +1112,8 @@ async function rewindTo(msg, { code = true } = {}) {
       try { await undoEdit(u); u.undone = true; restored++; } catch (e) { failed.push(`${u.path} (${e?.message ?? e})`); }
     }
   }
-  const text = msg.shown ?? splitAttached(messageText(msg.content)).text;
+  const text = sentText(msg);
+  putBackSent(msg.content); // what was attached to it waits with the text again
   history.slice(at).forEach((m) => { turnEdits.delete(m); userLines.delete(m); });
   history.length = at;
   const line = [...output.children].find((l) => lineMsgs.get(l) === msg);
@@ -1124,6 +1166,8 @@ function saveNow(messages = history) {
   saving = saving.then(() => saveSession(meta, copy)).then(changed, (e) => { if (window.__TAURI_INTERNALS__) toast(`This chat could not be saved: ${e.message ?? e}`); }); // a plain browser cannot save
 }
 const flushSave = () => { if (saveTimer) saveNow(); }; // before the open chat is left
+// which chat an artifact belongs to, and which may be shown from outside it (artifacts.js)
+setArtifactContext({ chat: () => (serverMode() ? getConvId() : session.id), locked: () => chatLock.status !== 'open', isPrivate: isPrivateChat });
 const announceName = (animate) => document.dispatchEvent(new CustomEvent('jarvis:session-name', { detail: { id: session.id, name: session.name, animate } }));
 const startSession = (keep = {}) => { session = { id: newSessionId(), name: '', created: Date.now(), ...keep }; openDraft(null); announceName(false); };
 

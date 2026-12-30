@@ -266,7 +266,7 @@ function create() {
     (p.querySelector('[aria-current]') ?? p.querySelector('button:not(:disabled)'))?.focus();
   }
   const choices = (m) => { const a = at(m.x, m.y), s = scale() / pageZoom(); pop(m.options, a.x, a.y + m.h * s, { width: m.w * s, chosen: m.index, done: (i) => act({ type: 'pick', index: i }) }); };
-  const menu = (m) => { const a = at(m.x, m.y); pop([...(m.link ? [{ text: 'Open link in a new tab', run: async () => { await act({ type: 'tab', do: 'new' }); go(m.link); } }, { text: 'Copy link', run: () => navigator.clipboard.writeText(m.link).catch(() => {}) }] : []), { text: 'Copy', run: () => copy(false) }, { text: 'Paste', run: async () => { const t = await navigator.clipboard.readText().catch(() => ''); if (t) send({ t: 'text', text: t }); } }, { text: 'Back', off: back.disabled, run: () => back.click() }, { text: 'Reload', run: () => reload.click() }], a.x, a.y); };
+  const menu = (m) => { const a = at(m.x, m.y); pop([...(/^https?:/i.test(m.link ?? '') ? [{ text: 'Open link in a new tab', run: async () => { await act({ type: 'tab', do: 'new' }); go(m.link); } }, { text: 'Copy link', run: () => navigator.clipboard.writeText(m.link).catch(() => {}) }] : []), { text: 'Copy', run: () => copy(false) }, { text: 'Paste', run: async () => { const t = await navigator.clipboard.readText().catch(() => ''); if (t) send({ t: 'text', text: t }); } }, { text: 'Back', off: back.disabled, run: () => back.click() }, { text: 'Reload', run: () => reload.click() }], a.x, a.y); };
 
   // ---- the address bar ----------------------------------------------------------------------------------------------------------------------
   async function go(typed) {

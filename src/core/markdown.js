@@ -121,10 +121,12 @@ const marked = new Marked(
   },
 );
 
-// Models often write math as \( ... \) and \[ ... \]; convert to $ / $$ outside code.
+// Models often write math as \( ... \) and \[ ... \]; convert to $ / $$ outside code. Code is fenced with ``` or ~~~, in backticks, or
+// indented by four after a blank line (not under a list item, where four spaces are the item's own text and may be maths).
+const CODE_SPANS = /(```[\s\S]*?(?:```|$)|(?<=^|\n)[ \t]{0,3}~~~[\s\S]*?(?:\n[ \t]{0,3}~~~|$)|(?<=^\n*|(?:^|\n)(?![ \t]|[-*+] |\d+[.)] )[^\n]+\n[ \t]*\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n)))*|`[^`\n]*`)/g;
 function normaliseMath(text) {
   return text
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)
+    .split(CODE_SPANS)
     .map((part, i) => (i % 2 ? part : part
       .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `\n$$${m}$$\n`)
       .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m}$`)))
@@ -202,13 +204,18 @@ export function renderBlocks(text, { done = false } = {}) {
     if (t.type === 'space' || (t.type === 'code' && !t.text.trim())) continue; // a fence with nothing in it is no box
     if (isSvgFence(t) && i !== lastSvg) continue;
     if (isSvgFence(t) && !fenceClosed(t.raw) && !done) { list.push(PENDING_DIAGRAM); continue; } // still being written: not cached, not drawn
-    const key = `${t.type}\u0000${t.raw}`;
+    // Guessing the language of a fence with none costs several times a highlight, on every paint: not until the fence is closed.
+    const guessing = !done && t.type === 'code' && !t.lang && /^ {0,3}(`{3}|~{3})/.test(t.raw) && !fenceClosed(t.raw);
+    const key = `${t.type}\u0000${guessing ? 'open\u0000' : ''}${t.raw}`;
     let part = blocks.get(key);
     if (part === undefined) {
-      part = isSvgFence(t) ? (diagramHtml(t.text) ?? `${plainBlock(t)}${DIAGRAM_FAILED}`) : plainBlock(t);
-      if (blocks.size >= BLOCK_CACHE) blocks.delete(blocks.keys().next().value);
-      blocks.set(key, part);
-    }
+      part = isSvgFence(t) ? (diagramHtml(t.text) ?? `${plainBlock(t)}${DIAGRAM_FAILED}`)
+        : guessing ? purify.sanitize(own(`<div class="code-box">${codeHead('')}<pre><code class="hljs language-">${escapeHtml(t.text)}</code></pre></div>`), PURIFY)
+          : plainBlock(t);
+      // never less room than the reply in hand needs, or a long one would be worked out again from the top on every paint
+      while (blocks.size >= Math.max(BLOCK_CACHE, tokens.length * 2)) blocks.delete(blocks.keys().next().value);
+    } else blocks.delete(key); // last used goes last: what is let go first is what was not asked for the longest
+    blocks.set(key, part);
     list.push(part);
   }
   return list;

@@ -25,6 +25,7 @@ function choose(key, on) {
   paint();
 }
 export const keepPrivate = (code) => choose(code ? 'new-code' : 'new-chat', true); // its first message came back
+export const isPrivateChat = (id) => known.has(id);
 export function knownPrivate(ids) { for (const id of ids) known.add(id); paint(); }
 
 let seen = '';

@@ -86,11 +86,13 @@ export function hydrateIcons(root = document) {
 }
 `);
 
-// 2. remove the other sets, the dev switcher and its import
+// 2. remove the other sets, the dev switcher and its import in both entry files (the rest of src/dev is used still)
 for (const f of drop) rmSync(join(dir, f));
-rmSync(join(root, 'src/dev'), { recursive: true, force: true });
-const main = readFileSync(join(root, 'src/main.js'), 'utf8').replace(/\n\/\/ Dev only[\s\S]*?icon-switcher\.js'\);\n?/, '\n');
-writeFileSync(join(root, 'src/main.js'), main);
+rmSync(join(root, 'src/dev/icon-switcher.js'), { force: true });
+for (const entry of ['src/main.js', 'src/nodes/main.js']) {
+  const code = readFileSync(join(root, entry), 'utf8').replace(/^.*import\(['"][./]*\/dev\/icon-switcher\.js['"]\).*\n/m, '');
+  writeFileSync(join(root, entry), code);
+}
 rmSync(join(root, 'src/icons/manifest.json'), { force: true });
 
 // 3. uninstall the packages that are no longer needed

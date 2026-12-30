@@ -5,7 +5,7 @@ import { isShown, shownOrder } from './models-shown.js';
 import { askWords } from '../../shared/steps.js';
 
 import { isPrivate } from './private-chat.js';
-import { onServerPc, setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
+import { onServerPc, setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, serverFetch, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
 import './point-at.js'; // "Ask about this": what was pointed at on the PC's screen, into the message box
 import { reportService } from './service-status.js';
 import { renderMarkdown } from './markdown.js';
@@ -239,8 +239,11 @@ function paintGate() {
   if ($('gate-pin').dataset.for !== r.id) { $('gate-pin').value = ''; $('gate-pin').dataset.for = r.id; }
   if (!dlg.open) { dlg.showModal(); $('gate-deny').focus(); }
 }
+// An answer or a dismissal that could not be sent changes nothing on screen: the server still waits for it.
+const unsendable = () => toast('Not sent: the server is not reachable.');
 function answer(decision) {
   if (!shownId) return;
+  if (!isOnline()) { unsendable(); return; }
   const id = shownId;
   const r = state.pending.find((p) => p.id === id);
   if (decision !== 'approve') trying = null; // a PIN typed and then denied is never remembered
@@ -293,7 +296,7 @@ function tabContent() {
 
   const waiting = state.pending;
   out.push(card('Waiting for approval', waiting.length ? String(waiting.length) : '', ...(waiting.length
-    ? waiting.map((p) => el('div', { className: 'srv-item' }, el('span', { textContent: revealHidden(p.summary || p.action) }), el('span', { className: 'meta', textContent: `${label(p.target)} | ${p.tier} | ${SOURCE[p.source] ?? p.source}${p.queued ? ' | queued' : ''}` }), el('div', { className: 'row' }, button('Deny', () => { replyGate(p.id, 'deny'); state.pending = state.pending.filter((x) => x.id !== p.id); paint(); }), button('Review', () => { openedHere.add(p.id); shownId = p.id; paintGate(); }, 'av-btn primary'))))
+    ? waiting.map((p) => el('div', { className: 'srv-item' }, el('span', { textContent: revealHidden(p.summary || p.action) }), el('span', { className: 'meta', textContent: `${label(p.target)} | ${p.tier} | ${SOURCE[p.source] ?? p.source}${p.queued ? ' | queued' : ''}` }), el('div', { className: 'row' }, button('Deny', () => { if (!replyGate(p.id, 'deny')) { unsendable(); return; } state.pending = state.pending.filter((x) => x.id !== p.id); paint(); }), button('Review', () => { openedHere.add(p.id); shownId = p.id; paintGate(); }, 'av-btn primary'))))
     : [el('div', { className: 'srv-empty', textContent: 'Nothing is waiting.' })])));
 
   const tasks = state.agentTasks;
@@ -309,7 +312,7 @@ function tabContent() {
   digestBody.push(button('Run now', () => { requestDigest(); toast('Digest requested.'); }));
   out.push(card('Digest', dg?.date ?? state.digest?.date ?? '', ...digestBody));
 
-  if (state.reminders.length) out.push(card('Reminders you missed', String(state.reminders.length), ...state.reminders.map((r) => el('div', { className: 'srv-item' }, el('span', { textContent: r.text }), el('span', { className: 'meta', textContent: r.when }), el('div', { className: 'row' }, button('Dismiss', () => { dismissReminder(r.id); state.reminders = state.reminders.filter((x) => x.id !== r.id); paint(); }))))));
+  if (state.reminders.length) out.push(card('Reminders you missed', String(state.reminders.length), ...state.reminders.map((r) => el('div', { className: 'srv-item' }, el('span', { textContent: r.text }), el('span', { className: 'meta', textContent: r.when }), el('div', { className: 'row' }, button('Dismiss', () => { if (!dismissReminder(r.id)) { unsendable(); return; } state.reminders = state.reminders.filter((x) => x.id !== r.id); paint(); }))))));
 
   out.push(card('Recent activity', '', ...(state.audit.length
     ? state.audit.slice(-12).reverse().map((a) => el('div', { className: 'srv-item' }, el('span', { textContent: `${a.action ?? a.component}${a.target ? ` on ${label(a.target)}` : ''}: ${a.decision ?? ''}${a.outcome ? `, ${String(a.outcome).slice(0, 80)}` : ''}` }), el('span', { className: 'meta', textContent: `${ago(a.ts)} | ${a.tier ?? ''} | ${a.source ?? ''}` })))
@@ -335,9 +338,7 @@ async function refreshTab() {
   if (pane.hidden || !serverMode() || !isOnline()) return;
   fetchAudit(15);
   try {
-    const s = getSettings();
-    const base = s.url.trim().replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/digest`, { headers: { authorization: `Bearer ${s.token}` } });
+    const res = await serverFetch('/digest'); // the address the link is on, also when that is this computer's own
     if (res.ok) { const j = await res.json(); digestData = j.error ? null : j; paint(); }
   } catch { /* the tab keeps what it has */ }
 }
@@ -421,7 +422,8 @@ onLink((e) => {
     default: break;
   }
   if (e.type === 'state' || e.type === 'agent.status') showCodingTasks();
-  paint();
+  // nothing drawn here changes with the letters of a reply, and repainting the open tab for each one took its focus and swallowed clicks
+  if (e.type !== 'chat.delta' && e.type !== 'chat.reasoning') paint();
 });
 document.addEventListener('jarvis:cleared', () => { if (serverMode()) newConversation(); });
 paint();

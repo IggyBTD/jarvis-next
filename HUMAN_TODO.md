@@ -163,3 +163,5 @@ Restart the server and the agents first. Update the Mac too.
 13. Mac: play and pause, next, previous, and brightness.
 14. Browse for ten minutes with him. He now asks before Save, Share, Follow and Log out, not for cookie notices. If he asks too often, write down which button.
 15. Backup: `node scripts/backup-data.js`, stop JARVIS, then `node scripts/backup-data.js <name of the folder it made>`. Reminders, memory and accounts must be there afterwards, and your phone must still be paired.
+16. Mac: open the app once after this update (it installs packages by itself, which takes a minute), then the Terminal tab must open a shell.
+17. Phone, if it is on the home screen: open it twice while the PC is on, then once with the PC off. It must open and say that it is not connected.

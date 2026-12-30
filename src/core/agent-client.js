@@ -33,12 +33,11 @@ export async function restoreProject() {
   } catch { return null; } // the folder may be gone
 }
 
-// Native folder picker (desktop app only). Resolves the chosen path, or null if cancelled.
+// Native folder picker (desktop app only). Resolves the chosen path, or null if cancelled. Rust opens it,
+// so that picking a folder there is the yes that a folder typed by path is asked for (approve.rs).
 export async function pickFolder() {
   if (!window.__TAURI_INTERNALS__) throw new Error('The folder picker needs the JARVIS desktop app. Type the path instead: /project <path>.');
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const chosen = await open({ directory: true, multiple: false, title: 'Choose the project folder' });
-  return typeof chosen === 'string' ? chosen : null;
+  return call('agent_pick_folder');
 }
 
 export const listDir = (path, depth) => call('agent_list_dir', { path, depth });

@@ -54,9 +54,12 @@ export function typeInto(el, text) {
 }
 
 // --- the list ---------------------------------------------------------------------
+let asked = 0; // of the lists under way only the newest is shown: an older one can arrive after it
 export async function refreshChats() {
+  const mine = ++asked;
   let all = sessions; // the server is away: the list stays as it was
   try { if (chatLock.status === 'open') all = (await listSessions()) ?? []; } catch { /* or a plain browser, which has no session store */ }
+  if (mine !== asked) return;
   if (chatLock.status !== 'open') all = []; // locked, or not known yet: no title is kept here
   sessions = Array.isArray(all) ? all.sort((a, b) => b.updated - a.updated) : [];
   knownPrivate(sessions.filter((s) => s.private).map((s) => s.id));
@@ -183,7 +186,7 @@ function folderRow(p, chats) {
     b.append(field);
     queueMicrotask(() => { field.focus(); field.select(); });
     let done = false;
-    const finish = (save) => { if (done) return; done = true; renamingFolder = null; const name = field.value.trim(); if (save && name && name !== p.name) updateProject(p.id, { name }); else paint(); };
+    const finish = (save) => { if (done) return; done = field.dataset.done = true; renamingFolder = null; const name = field.value.trim(); if (save && name && name !== p.name) updateProject(p.id, { name }); else paint(); };
     field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
     field.addEventListener('blur', () => finish(true));
     field.addEventListener('click', (e) => e.stopPropagation());
@@ -286,6 +289,9 @@ function paintLocked() {
 }
 function paint() {
   if (chatLock.status !== 'open') { paintLocked(); return; }
+  // a name being typed stays: rebuilding the rows would take the field away, and leaving it saves what is in it. Painted when it is done.
+  const typing = list.querySelector('.ci-edit');
+  if (typing && !typing.dataset.done) return;
   const q = query.trim().toLowerCase();
   // the rows are rebuilt: the keyboard stays on the one it was on (a pinned chat in a folder has two)
   const key = list.contains(document.activeElement) && document.activeElement.dataset.key;
@@ -500,7 +506,7 @@ function rename(btn, s) {
   let done = false;
   const finish = (save) => {
     if (done) return;
-    done = true;
+    done = field.dataset.done = true;
     const name = field.value.trim();
     if (save && name && name !== s.name) { s.name = name; op({ op: 'patch', id: s.id, patch: { name, manual: true } }); }
     paint();
@@ -666,8 +672,10 @@ registerContext('.folder-item', (el) => {
   return [
     ['New chat in this folder', () => { op({ op: 'new', project: p.id, mode: 'chat' }); setPage('chat'); }, true],
     ['Rename', () => { renamingFolder = p.id; paint(); }, true],
+    // the folder's page (projects-page.js): the only way there in the design whose sidebar has no Projects entry
+    ['Instructions', () => document.dispatchEvent(new CustomEvent('jarvis:open-project', { detail: p.id })), true],
     'sep',
-    ['Delete folder', async () => { if (await ask({ title: 'Delete this folder?', text: `The folder "${p.name}" is deleted and its chats are kept.`, action: 'Delete folder', danger: true })) deleteProject(p.id); }, true, 'danger'],
+    ['Delete folder', async () => { if (await ask({ title: 'Delete this folder?', text: `The folder "${p.name}"${p.instructions.trim() ? ' and its instructions are' : ' is'} deleted. Its chats are kept.`, action: 'Delete folder', danger: true })) deleteProject(p.id); }, true, 'danger'],
   ];
 });
 

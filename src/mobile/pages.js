@@ -1,5 +1,5 @@
 // The three pages behind the tab bar besides Chat. Projects: the server's project list and the chats in each. Code: the computers JARVIS
-// can work on (tap one to make it the target) and the coding agent's sessions. Artifacts: opened on the PC for now, the page says so.
+// can work on (tap one to make it the target) and the coding agent's sessions. Artifacts: what was made in your chats, opened here (artifacts.js).
 import { hydrateIcons, icon } from '../icons/index.js';
 import { state, onLink, isOnline, request, listChats, listProjects, saveProjects, patchChat, setTarget, chatLock } from './link.js';
 import { openSheet } from './sheets.js';

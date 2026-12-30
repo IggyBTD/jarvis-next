@@ -51,10 +51,10 @@ test('server boots, serves a chat turn with a tool call through the router, and 
   } finally { await app.stop(); await pc.close(); await mac.close(); await model.close(); t.cleanup(); }
 });
 
-test('server bound to a network address also answers on loopback', async () => {
+test('server bound to a network address also answers on loopback', async (tc) => {
   const { networkInterfaces } = await import('node:os');
   const lan = Object.values(networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal)?.address;
-  if (!lan) return;
+  if (!lan) return tc.skip('no network interface');
   const model = await startFakeModel();
   const t = testConfig((f) => { f['models.json'].baseUrl = model.url; f['schedules.json'].jobs.digest.enabled = false; });
   const app = await createServerApp({ cfg: t.cfg, log: () => {} });

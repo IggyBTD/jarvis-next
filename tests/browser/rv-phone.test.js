@@ -275,3 +275,33 @@ test('desktop: personalisation cannot be saved while it loads or after it failed
   assert.deepEqual(prompts.saved, []);
   await ctx.close();
 });
+
+test('desktop: an answer that cannot be sent keeps the approval on screen and says so', async () => {
+  const { ctx, desk } = await openDesktop();
+  const answered = rig.gate.requestApproval({ action: 'run_command', args: { command: 'format e:' }, tier: 'T2', target: 'pc', source: 'agent', summary: 'format a drive' });
+  await desk.waitForSelector('#gate-deny', { state: 'visible' });
+  sockets.at(-1).client.close({ code: 1001 });
+  await desk.waitForFunction(() => import('/src/core/server-link.js').then((m) => !m.isOnline()), null, { polling: 20 });
+  await desk.click('#gate-deny');
+  assert.ok(await desk.isVisible('#gate-deny'), 'still on screen');
+  assert.match(await desk.textContent('body'), /Not sent: the server is not reachable/);
+  // the link comes back by itself, and then the answer goes out
+  await desk.waitForFunction(() => import('/src/core/server-link.js').then((m) => m.isOnline()), null, { timeout: 30000 });
+  await desk.click('#gate-deny');
+  assert.equal((await answered).approved, false);
+  await ctx.close();
+});
+
+// last: the phone has no key afterwards
+test('a phone that was unpaired on the PC is told so and offered to pair again, and its words stay', async () => {
+  await reload();
+  await page.fill('#m-input', 'not sent yet');
+  const phone = api.devices.authenticate(phoneToken, { ip: '192.168.1.20' });
+  assert.ok(api.devices.revoke(phone.deviceId, { by: LOCAL }).ok);
+  api.wsApi.sweep();
+  await page.waitForFunction(() => /no longer paired/.test(document.getElementById('m-banner-text').textContent));
+  assert.equal(await page.textContent('#m-banner-act'), 'Pair again');
+  await page.click('#m-banner-act');
+  await page.waitForFunction(() => document.getElementById('m-greet')?.textContent === 'Pair this phone', null, { timeout: 8000 });
+  assert.match(await page.evaluate(() => localStorage.getItem('jarvis.phone.drafts') ?? ''), /not sent yet/);
+});

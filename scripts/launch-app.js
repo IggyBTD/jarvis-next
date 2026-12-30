@@ -51,7 +51,7 @@ export function isServer(command, root) {
 // server that started before the last change to server/, shared/ or config/ (the launcher then starts a fresh one).
 // ponytail: the agent (agent/) is not restarted; add it here if agent changes need to show up on launch too.
 export async function freshen({ probe = reachable, port = 7410, root = ROOT } = {}) {
-  if (newest(['src', 'index.html', 'vite.config.js', 'package.json'], root) > mtime(path.join(root, 'dist', 'index.html'))) {
+  if (newest(['src', 'shared', 'public', 'index.html', 'classic.html', 'mobile.html', 'mobile-classic.html', 'vite.config.js', 'package.json'], root) > mtime(path.join(root, 'dist', 'index.html'))) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: ROOT, stdio: 'ignore', windowsHide: true });
     if (r.status !== 0) fs.appendFileSync(path.join(ROOT, 'data', 'logs', 'launch.log'), `${new Date().toISOString()} build failed, opening the previous build
 `);

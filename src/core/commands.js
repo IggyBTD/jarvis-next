@@ -18,7 +18,7 @@ import { listModes, getMode, getPreset, getThink, setThink } from './llm-client.
 import { getThinking, setThinking } from './effort-ui.js';
 import { isWhiteboardMode, enterWhiteboardMode, exitWhiteboardMode } from './whiteboard-mode.js';
 import { openArtifact, openPanelIds } from './whiteboard.js';
-import { listArtifacts, getArtifact } from './artifacts.js';
+import { visibleArtifacts, getArtifact, keyOf, isVisible } from './artifacts.js';
 import { attachmentNames, removeAttachment } from './attachments.js';
 import { SHORTCUTS } from './shortcuts.js';
 
@@ -355,15 +355,17 @@ const handlers = {
   },
 
   async artifacts() {
-    const list = listArtifacts();
+    const list = visibleArtifacts();
     return list.length ? list.map((a) => `${a.id}  ${a.type}  ${a.title}`).join('\n') : 'No artifacts in this session yet.';
   },
 
   async open(args) {
     const id = args.trim();
     if (!id) return 'Usage: /open <artifact id> (see /artifacts)';
-    if (!getArtifact(id)) return `No artifact "${id}". See /artifacts.`;
-    openArtifact(id);
+    const key = keyOf(id) ?? id;
+    const found = getArtifact(key);
+    if (!found || !isVisible(found)) return `No artifact "${id}". See /artifacts.`;
+    openArtifact(key);
     return `Opened ${id}.`;
   },
 

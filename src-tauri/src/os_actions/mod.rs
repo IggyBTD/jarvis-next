@@ -93,8 +93,14 @@ fn run(_step: &Step) -> Result<String, String> {
 }
 
 #[tauri::command(async)]
-pub fn os_run_step(step: Step) -> Result<String, String> {
+pub fn os_run_step(app: tauri::AppHandle, step: Step) -> Result<String, String> {
     check(&step)?;
+    // the app only sends steps of his own routines; anything else came from somewhere else in the page
+    if let Step::Open { target } = &step {
+        if !crate::approve::routine_opens(target) && !crate::approve::ask(&app, "Open", format!("No routine of yours opens this. Open it anyway?\n\n{}", target.trim())) {
+            return Err("not opened: no routine names it and it was not allowed".into());
+        }
+    }
     run(&step)
 }
 

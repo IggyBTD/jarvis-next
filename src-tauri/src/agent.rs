@@ -712,8 +712,10 @@ fn root_of(state: &tauri::State<'_, AgentState>) -> Result<PathBuf, String> {
         .ok_or_else(|| "No project folder is set. The user sets one with /project <path>.".to_string())
 }
 
-#[tauri::command]
-pub fn agent_set_root(state: tauri::State<'_, AgentState>, path: String) -> Result<String, String> {
+// A folder he has not allowed before is asked about outside the page (approve.rs). Async, because the
+// question blocks until he answers.
+#[tauri::command(async)]
+pub fn agent_set_root(app: tauri::AppHandle, state: tauri::State<'_, AgentState>, path: String) -> Result<String, String> {
     let canon = PathBuf::from(path.trim()).canonicalize().map_err(|e| format!("cannot open that folder: {e}"))?;
     if !canon.is_dir() {
         return Err("that is not a folder".into());
@@ -722,8 +724,27 @@ pub fn agent_set_root(state: tauri::State<'_, AgentState>, path: String) -> Resu
         return Err("a drive or filesystem root is too broad for a project folder".into());
     }
     let shown = simplify(&canon).to_string_lossy().to_string();
+    let dir = data_dir();
+    if !crate::approve::folder_allowed(&dir, &canon) {
+        let question = format!("Let JARVIS work in this folder?\n\n{shown}\n\nIts file tools can read and change what is in it, and commands run there.");
+        if !crate::approve::ask(&app, "Project folder", question) {
+            return Err("the folder was not allowed".into());
+        }
+        crate::approve::allow_folder(&dir, &canon)?;
+    }
     *state.0.lock().map_err(|_| "agent state is poisoned".to_string())? = Some(canon);
     Ok(shown)
+}
+
+// The folder picker is opened from here, so that what he picks in it counts as his yes and is not
+// asked a second time.
+#[tauri::command(async)]
+pub fn agent_pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(picked) = app.dialog().file().set_title("Choose the project folder").blocking_pick_folder() else { return Ok(None) };
+    let canon = picked.into_path().map_err(|e| e.to_string())?.canonicalize().map_err(|e| format!("cannot open that folder: {e}"))?;
+    crate::approve::allow_folder(&data_dir(), &canon)?;
+    Ok(Some(simplify(&canon).to_string_lossy().to_string()))
 }
 
 #[tauri::command]

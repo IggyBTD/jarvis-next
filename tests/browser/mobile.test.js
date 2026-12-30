@@ -176,7 +176,7 @@ test('an approval is a sheet that has to be answered: no close button, tapping o
 
 test('the chat list: a sheet with search, the open chat marked, edit mode to delete, new chat', async () => {
   await page.click('#m-menu'); // the drawer: recent chats, the open one marked; "View all" opens the full list sheet
-  await page.waitForSelector('.m-drawer.open .m-drow');
+  await page.waitForSelector('.m-drawer.open #m-d-list .m-drow'); // the Memory button has the class too, and is there before the chats
   assert.equal(await page.locator('.m-drow[aria-current="true"]').count(), 1, 'the drawer marks the chat you are in');
   await sheetSettled();
   await shot('drawer-dark');

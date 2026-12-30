@@ -223,7 +223,7 @@ export function openSettings() {
     group('Effort', eff),
     group('Approvals', modeBox, el('p', 'm-hint', 'Anything that asks shows up here as a sheet, on every computer, with the exact request. Destructive actions always ask and need your PIN.')),
     group('Prompts', (() => { const w = el('div', 'm-pad'); w.append(personal); return w; })(), saveRow, sysBox),
-    group('Model', staticRow('Running', modelId ? prettyModelName(modelId) : 'No model loaded'), el('p', 'm-hint', 'Choose a different model on the desktop.')),
+    group('Model', staticRow('Running', modelId ? prettyModelName(modelId) : 'No model loaded'), el('p', 'm-hint', 'Change it with the model button beside the message field.')),
     group('Connection', staticRow('Server', location.host), staticRow('Status', isOnline() ? 'Connected' : 'Not connected'), forgetBtn),
   );
   return openSheet({ title: 'This chat', content, label: 'Chat settings' });
@@ -378,12 +378,15 @@ export function openAttach({ onText, onSettings, toast }) {
   const sheet = openSheet({ title: 'Add to message', content, label: 'Add to message' });
   input.addEventListener('change', async () => {
     const out = [];
+    let total = 0; // the limit is for the message: several files go into one
     for (const f of input.files) {
+      if (f.size <= TEXT_LIMIT && total + f.size > TEXT_LIMIT) { toast(`${f.name} was left out: together the files are over 200 KB.`); continue; }
       if (f.size > TEXT_LIMIT) { toast(`${f.name} is over 200 KB: too long to put in a message.`); continue; }
       let t = '';
       try { t = await f.text(); } catch { toast(`${f.name} could not be read.`); continue; }
       if (t.includes(String.fromCharCode(0))) { toast(`${f.name} is not a text file.`); continue; }
       const fence = String.fromCharCode(96).repeat(3);
+      total += f.size;
       out.push('File: ' + f.name + '\n' + fence + '\n' + t.replace(/\s+$/, '') + '\n' + fence);
     }
     if (out.length) { sheet.close(); onText(out.join('\n\n')); }
