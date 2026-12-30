@@ -156,7 +156,8 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
       if (i.by !== 'user' && !state.settings.learn) return { error: 'learning is turned off' };
       if (i.by !== 'user' && forgottenHas({ text: i.text, sources: p.sources })) return gone;
       if (isDelicate(i.text)) i.sensitive = true; // whatever the model said
-      const twin = items.find((x) => x.kind === i.kind && (x.kind !== 'thread' || !x.at || !i.at || x.at === i.at) && sameThing(x.text, i.text, new Set([...x.people, ...i.people]).size));
+      // what he writes himself is only there already in the same words: "has the job" must not count as said by "left the job"
+      const twin = items.find((x) => x.kind === i.kind && (x.kind !== 'thread' || !x.at || !i.at || x.at === i.at) && (i.by === 'user' ? bare(x.text) === bare(i.text) : sameThing(x.text, i.text, new Set([...x.people, ...i.people]).size)));
       if (twin) {
         const n = { ...used(twin), state: 'live', cues: lines([...twin.cues, ...i.cues], MOST.cues, MOST.cue), people: lines([...twin.people, ...i.people], MOST.people, 60), sources: joinSources(twin.sources, i.sources), at: twin.at ?? i.at, until: i.until ?? twin.until,
           strength: Math.max(i.strength, used(twin).strength), sure: i.sure === 'told' ? 'told' : twin.sure, sensitive: twin.sensitive || i.sensitive, pinned: twin.pinned || i.pinned, by: i.by === 'user' ? 'user' : twin.by };
