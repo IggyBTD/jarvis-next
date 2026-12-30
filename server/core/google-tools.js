@@ -6,13 +6,15 @@ import { createGoogle, AuthError } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
 import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
 import { span } from './calendar-span.js';
+import { dropBlocks, replaceTags } from '../../shared/markup.js';
 
 const q = encodeURIComponent;
 const b64 = (s) => Buffer.from(s ?? '', 'base64url').toString('utf8');
 const HINT = ' If it keeps happening, remove the account on the Accounts page and connect it again.';
 const DOC = 'application/vnd.google-apps.';
 
-export const stripHtml = (h) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, ' ')
+const BLOCK = /<(style|script)/gi, BREAK = /<br\s*\/?>|<\/p>|<\/div>/gi;
+export const stripHtml = (h) => replaceTags(dropBlocks(h, BLOCK, (m) => new RegExp(`</${m[1].toLowerCase()}>`, 'gi'), ' ').replace(BREAK, '\n'), ' ')
   .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
   .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
 
