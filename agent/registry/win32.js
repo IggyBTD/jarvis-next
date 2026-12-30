@@ -12,8 +12,17 @@ import { gitRun, projectRoot } from './git.js';
 const envA = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`JARVIS_A_${k}`, String(v)]));
 const PS_HEAD = "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; ";
 const ps = (script, env = {}, extra = {}) => ({ file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PS_HEAD + script], env: envA(env), ...extra });
-const json = (r) => tryJson(r.at(-1).stdout.trim(), r.at(-1).stdout.trim());
+// nothing printed is nothing: ConvertTo-Json of no rows writes no text, and '' would count as one row
+const json = (r) => { const t = r.at(-1).stdout.trim(); return t ? tryJson(t, t) : null; };
 const text = (r) => clipText(r.at(-1).stdout.trim());
+// Start-Process joins its arguments with spaces and quotes none, so the script quotes the path itself. `code` is a .cmd and wt.exe
+// splits at ";" even inside quotes: a folder whose name cmd.exe or wt would read as more than a name is not opened.
+const quotedDir = (p, ctx) => {
+  const d = dirPath(p, ctx);
+  if (/[&;^%]/.test(d)) throw new Error('that folder has & ; ^ or % in its name, which Windows would read as a command: rename it first');
+  return d.replace(/\\$/, '\\\\'); // "C:\" would end in an escaped quote
+};
+const QUOTED = `('"' + $env:JARVIS_A_path + '"')`;
 const procName = (target) => {
   const n = path.win32.basename(target).replace(/\.exe$/i, '');
   if (!/^[\w .+-]{1,60}$/.test(n)) throw new Error('unsafe process name');
@@ -98,7 +107,7 @@ export const win32 = {
   open_folder: action({ plan: ({ path: p }, ctx) => ({ file: 'explorer.exe', args: [dirPath(p, ctx)] }), parse: (_r, { path: p }) => ({ opened: p }), okCodes: [0, 1] }),
   // the folder under the message box (system action): no path comes in, this computer reads its own project folder (git.js projectRoot)
   project_reveal: action({ plan: (_a, ctx) => ({ file: 'explorer.exe', args: [projectRoot(ctx)] }), parse: () => ({ opened: true }), okCodes: [0, 1] }),
-  reveal_in_file_manager: action({ plan: ({ path: p }, ctx) => ({ file: 'explorer.exe', args: [`/select,${safePath(p, ctx)}`] }), parse: (_r, { path: p }) => ({ revealed: p }), okCodes: [0, 1] }),
+  reveal_in_file_manager: action({ plan: ({ path: p }, ctx) => ps(`Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $env:JARVIS_A_path + '"'); 'ok'`, { path: safePath(p, ctx) }), parse: (_r, { path: p }) => ({ revealed: p }) }),
   show_desktop: simple(ps("(New-Object -ComObject Shell.Application).ToggleDesktop(); 'ok'")),
   tile_windows: simple(ps("(New-Object -ComObject Shell.Application).TileVertically(); 'ok'")),
 
@@ -121,7 +130,8 @@ export const win32 = {
   get_power_plan: simple(ps('powercfg /getactivescheme'), (r) => { const m = text(r).match(/GUID: ([0-9a-f-]+)\s+\((.+)\)/i); return m ? { guid: m[1], name: m[2] } : { raw: text(r) }; }),
   set_power_plan: action({ plan: ({ plan }) => ({ file: 'powercfg.exe', args: ['/setactive', POWER[plan]] }), parse: (_r, { plan }) => ({ plan }) }),
   lock_screen: simple({ file: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] }, () => ({ locked: true })),
-  sleep: simple({ file: 'rundll32.exe', args: ['powrprof.dll,SetSuspendState', '0,1,0'] }, () => ({ sleeping: true })),
+  // not rundll32 SetSuspendState: it cannot pass the arguments on, and hibernates where hibernation is on
+  sleep: simple(ps("Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false); 'ok'"), () => ({ sleeping: true })),
   hibernate: simple({ file: 'shutdown.exe', args: ['/h'] }, () => ({ hibernating: true })),
   keep_awake: action({
     async run({ minutes }, ctx) {
@@ -184,14 +194,14 @@ export const win32 = {
   screenshot: action({ plan: (_a, ctx) => { const dir = path.join(ctx.workspaceDir, 'screenshots'); fs.mkdirSync(dir, { recursive: true }); const file = path.join(dir, `shot-${Date.now()}.png`); return ps("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $bmp.Save($env:JARVIS_A_file); $g.Dispose(); $bmp.Dispose(); 'ok'", { file }); }, parse: (_r, _a, ctx) => ({ saved: 'screenshots folder in the workspace', note: 'the image stays on this computer' }) }),
   show_notification: action({ plan: ({ title, text: t }) => ps("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent('ToastText02'); $n = $x.GetElementsByTagName('text'); [void]$n.Item(0).AppendChild($x.CreateTextNode($env:JARVIS_A_title)); [void]$n.Item(1).AppendChild($x.CreateTextNode($env:JARVIS_A_text)); [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('JARVIS').Show([Windows.UI.Notifications.ToastNotification]::new($x)); 'shown'", { title, text: t }), parse: () => ({ shown: true }) }),
 
-  open_terminal_at: action({ plan: ({ path: p }, ctx) => ps("Start-Process -FilePath 'wt.exe' -ArgumentList @('-d', $env:JARVIS_A_path); 'ok'", { path: dirPath(p, ctx) }), parse: (_r, { path: p }) => ({ opened: p }) }),
-  open_editor_at: action({ plan: ({ path: p }, ctx) => ps("Start-Process -FilePath 'code' -ArgumentList @($env:JARVIS_A_path); 'ok'", { path: dirPath(p, ctx) }), parse: (_r, { path: p }) => ({ opened: p }) }),
+  open_terminal_at: action({ plan: ({ path: p }, ctx) => ps(`Start-Process -FilePath 'wt.exe' -ArgumentList @('-d', ${QUOTED}); 'ok'`, { path: quotedDir(p, ctx) }), parse: (_r, { path: p }) => ({ opened: p }) }),
+  open_editor_at: action({ plan: ({ path: p }, ctx) => ps(`Start-Process -FilePath 'code' -ArgumentList ${QUOTED}; 'ok'`, { path: quotedDir(p, ctx) }), parse: (_r, { path: p }) => ({ opened: p }) }),
   git_status: action({ run: ({ path: p }, ctx) => gitRun('status', p, ctx) }),
   git_diff: action({ run: ({ path: p }, ctx) => gitRun('diff', p, ctx) }),
   docker_ps: simple({ file: 'docker.exe', args: ['ps', '-a', '--format', '{{.Names}}\t{{.Status}}\t{{.Image}}'] }),
   docker_start: action({ plan: ({ name }) => { if (!/^[\w][\w.-]{0,63}$/.test(name)) throw new Error('bad container name'); return { file: 'docker.exe', args: ['start', name] }; } }),
   docker_stop: action({ plan: ({ name }) => { if (!/^[\w][\w.-]{0,63}$/.test(name)) throw new Error('bad container name'); return { file: 'docker.exe', args: ['stop', name] }; } }),
-  port_in_use: action({ plan: ({ port }) => ps('Get-NetTCPConnection -LocalPort ([int]$env:JARVIS_A_port) -ErrorAction SilentlyContinue | Select-Object LocalAddress, State, OwningProcess | ConvertTo-Json -Compress', { port }), parse: (r) => ({ inUse: asList(json(r)).length > 0, connections: asList(json(r)) }) }),
+  port_in_use: action({ plan: ({ port }) => ps('Get-NetTCPConnection -LocalPort ([int]$env:JARVIS_A_port) -ErrorAction SilentlyContinue | Select-Object LocalAddress, State, OwningProcess | ConvertTo-Json -Compress; exit 0', { port }), parse: (r) => ({ inUse: asList(json(r)).length > 0, connections: asList(json(r)) }) }),
 
   create_restore_point: simple(ps("Checkpoint-Computer -Description 'JARVIS' -RestorePointType MODIFY_SETTINGS; 'created'", {}, { timeoutMs: 120_000 }), () => ({ created: true })),
   defender_status: simple(ps('Get-MpComputerStatus | Select-Object AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureLastUpdated | ConvertTo-Json -Compress'), json),
