@@ -85,6 +85,9 @@ export function registerGithubWrites(router, { accounts, create = createGithub }
   const reg = (name, dryRun, handler) => router.register({ name, tierOf: githubTiers[name], dryRun, handler, available: () => accounts.connected().length > 0 });
   const need = (args, ...keys) => { for (const k of keys) if (args[k] === undefined || args[k] === '') throw new Error(`Give ${k} to ${args.do}.`); };
   const some = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
+  // What the card showed, by the call it is about (the router gives the same arguments to the preview and to the change): the yes is for
+  // that file and that head of a pull request, not for what is there by the time of the click.
+  const shown = new WeakMap();
 
   reg('github_issue_write', async (args) => {
     const { g, account } = one(args.account);
@@ -131,9 +134,11 @@ export function registerGithubWrites(router, { accounts, create = createGithub }
   }
   reg('github_file_write', async (args) => {
     const { account, path, branch, main, known, f, text } = await plan(args);
+    shown.set(args, f?.sha ?? null);
     return { account, repo: args.repo, branch: branch === main ? `${branch} (the main branch)` : known ? branch : `${branch} (a new branch from ${main})`, file: path, then: args.do === 'delete' ? 'the file is deleted' : !f ? 'a new file' : args.find !== undefined ? 'one place in the file changes' : `the whole file is replaced (${f.size} bytes now, ${Buffer.byteLength(text)} after)` };
   }, async (args) => {
     const { g, account, at, path, branch, main, known, f, text } = await plan(args);
+    if (shown.has(args) && shown.get(args) !== (f?.sha ?? null)) throw new Error('the file changed while the question was open, so nothing was changed. Read it again and ask again.');
     if (!known) await g.api(`${at}/git/refs`, { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: (await g.api(`${at}/git/ref/heads/${enc(main)}`)).object.sha } });
     const body = { message: args.message, branch, ...(f ? { sha: f.sha } : {}), ...(args.do === 'delete' ? {} : { content: Buffer.from(text).toString('base64') }) };
     const r = await g.api(`${at}/contents/${enc(path)}`, { method: args.do === 'delete' ? 'DELETE' : 'PUT', body });
@@ -145,6 +150,7 @@ export function registerGithubWrites(router, { accounts, create = createGithub }
     if (args.do === 'create') { need(args, 'title', 'head'); return { account, then: `a new pull request in ${args.repo}: ${args.head} into ${args.base ?? (await g.api(`/repos/${enc(args.repo)}`)).default_branch}` }; }
     need(args, 'number');
     const p = await g.api(`/repos/${enc(args.repo)}/pulls/${args.number}`);
+    shown.set(args, p.head?.sha);
     return { account, pullRequest: `${p.title} (by ${p.user?.login}, ${p.state})`, from: p.head?.ref, into: p.base?.ref, changes: `${p.changed_files} files, +${p.additions} -${p.deletions}`, ...(args.do === 'merge' ? { mergeable: p.mergeable ?? 'not known yet', then: `merged into ${p.base?.ref}` } : {}) };
   }, async (args) => {
     const { g, account } = one(args.account);
@@ -156,7 +162,7 @@ export function registerGithubWrites(router, { accounts, create = createGithub }
     }
     need(args, 'number');
     if (args.do === 'edit') { const body = some(args, ['title', 'body', 'base']); if (!Object.keys(body).length) throw new Error('Nothing to change was given.'); const p = await g.api(`${at}/${args.number}`, { method: 'PATCH', body }); return { status: 'Changed', account, link: p.html_url }; }
-    const r = await g.api(`${at}/${args.number}/merge`, { method: 'PUT', body: { merge_method: args.method ?? 'merge' } });
+    const r = await g.api(`${at}/${args.number}/merge`, { method: 'PUT', body: { merge_method: args.method ?? 'merge', ...(shown.get(args) ? { sha: shown.get(args) } : {}) } }); // GitHub refuses when the head moved
     return { status: 'Merged', account, commit: r.sha?.slice(0, 10) };
   });
 }
