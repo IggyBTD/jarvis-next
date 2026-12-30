@@ -2,10 +2,10 @@
 // the Accounts page, through Microsoft Graph. Same rules as google-tools.js (definitions in config/server/actions.json, category
 // `google`, one encrypted refresh token per account; changes are in account-writes.js). Without an `account` argument a call covers every
 // connected account.
-import { AuthError, saveToken, loadToken } from '../digest/google.js';
+import { AuthError, ask, saveToken, loadToken } from '../digest/google.js';
 import { cleanBody } from './google-tools.js';
 import { login, READ, WRITE } from '../accounts/microsoft-accounts.js';
-import { readJson, clip } from '../../shared/util.js';
+import { readJson, clip, sleep as pause } from '../../shared/util.js';
 import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
 import { span, nearest, localIso } from './calendar-span.js';
 
@@ -14,10 +14,12 @@ const HINT = ' If it keeps happening, remove the account on the Accounts page an
 const BODY = 1200;
 const BODY_FULL = 5000;
 const q = encodeURIComponent;
+// Graph says these of a right the login was not given; a file or folder the user may not open is "accessDenied"
+const scopeError = (e) => /^(ErrorAccessDenied|Authorization_RequestDenied)$/.test(e?.code ?? '') || /insufficient (privileges|scopes?)/i.test(e?.message ?? '');
 const who = (r) => (r?.emailAddress ? `${r.emailAddress.name ?? ''} <${r.emailAddress.address ?? ''}>`.trim() : '');
 
 // can: what this login may change; a login made for reading only must go on asking for the reading scopes
-export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = fetch, now = Date.now, loginBase = login }) {
+export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = fetch, now = Date.now, loginBase = login, sleep = pause }) {
   let access = null, asking = null;
   // several calls at once share one request for a new access token
   const accessToken = async () => (access && access.exp > now() + 60_000 ? access.token : (asking ??= newToken().finally(() => { asking = null; })));
@@ -38,14 +40,10 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
   }
   // send: { method, body, type, as }: an object goes as JSON, text as it is; as 'text' gives the answer as text
   async function api(path, headers = {}, { method = 'GET', body, type, as } = {}) {
-    const res = await fetchImpl(`${GRAPH}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, ...(body === undefined ? {} : { 'content-type': type ?? 'application/json' }), ...headers }, body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
-    if (res.status === 401 || res.status === 403) {
-      access = null;
-      let why = '';
-      try { why = (await res.json())?.error?.message ?? ''; } catch { /* no body */ }
-      throw new AuthError(`Microsoft refused the request (${res.status}${why ? `: ${why}` : ''})`);
-    }
-    if (!res.ok) throw Object.assign(new Error(`Microsoft answered ${res.status}`), { status: res.status });
+    const res = await ask('Microsoft', {
+      send: async () => fetchImpl(`${GRAPH}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, ...(body === undefined ? {} : { 'content-type': type ?? 'application/json' }), ...headers }, body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }),
+      renew: () => { access = null; }, scope: scopeError, limited: () => false, sleep,
+    });
     return [202, 204].includes(res.status) ? null : as === 'bytes' ? Buffer.from(await res.arrayBuffer()) : as === 'text' ? res.text() : res.json();
   }
   return { api };
