@@ -18,11 +18,13 @@ function main() {
   for (const raw of (arg('busy') ?? '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean)) {
     const s = raw.replace(/(\d{4}-\d\d-\d\d)T/g, '$1 ').replace(/(\d\d:\d\d):\d\d(?:\.\d+)?/g, '$1');
     if (/T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)/.test(raw)) throw new Error(`"${raw}": give local times without a zone`);
+    // 2:00-3:00 pm read as written would be the small hours, and the afternoon free
+    if (/(?<![\d:.])(?:0?\d|1[0-2])(?:[:.h]\d{2})?\s*[ap]\.?m(?![a-z])/i.test(s)) throw new Error(`"${raw}": write times with the 24 hour clock, like 14:00-15:00`);
     const m = /^(?:(\d{4}-\d\d-\d\d)\s*)?(?:(all day)|(\d{1,2}(?:[:.h]\d{2})?)\s*(?:-|–|to|until|\/)\s*(?:(\d{4}-\d\d-\d\d)\s+)?(\d{1,2}(?:[:.h]\d{2})?))(?:\s.*)?$/i.exec(s);
     if (!m) throw new Error(`"${raw}": write 2026-12-29 09:00-10:30, or 2026-12-29 all day`);
     if (m[1]) day = dayNo(m[1]); // a line without a day belongs to the day before it
     if (day === null) throw new Error('the first appointment needs its day, like 2026-12-29 09:00-10:30');
-    const a = m[2] ? 0 : clock(m[3], 'busy'), b = m[2] ? DAY : clock(m[5], 'busy'), last = m[4] ? dayNo(m[4]) : !m[2] && b <= a ? day + 1 : day;
+    const a = m[2] ? 0 : clock(m[3], 'busy'), b = m[2] ? DAY : clock(m[5], 'busy'), last = m[4] ? dayNo(m[4]) : !m[2] && b < a ? day + 1 : day;
     if (last < day || last - day > 60) throw new Error(`"${raw}": the end is before the start`);
     busy.push([day * DAY + a, last * DAY + b]);
   }
@@ -34,7 +36,7 @@ function main() {
   let total = 0;
   for (let d = first; d <= end; d++) {
     let at = d * DAY + open; const stop = d * DAY + close, free = [], take = (a, b) => { if (b - a >= least) { free.push(`${show(a - d * DAY)}-${show(b - d * DAY)}`); total += b - a; } };
-    for (const [a, b] of busy) { if (b <= at || a >= stop) continue; if (a > at) take(at, a); at = Math.max(at, b); }
+    for (const [a, b] of busy) { if (b <= at || a >= stop || a === b) continue; if (a > at) take(at, a); at = Math.max(at, b); }
     if (at < stop) take(at, stop);
     days.push({ day: `${week(d)} ${nameOf(d)}`, free: free.length ? free : 'nothing' });
   }
