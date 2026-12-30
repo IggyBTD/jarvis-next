@@ -2,6 +2,7 @@
 // approval card for anything that needs the user's say. All text goes in through textContent, never
 // innerHTML, because file contents and command output are untrusted. Styles: index.html (.tool-card).
 import { lineDiff } from './diff.js';
+import { revealHidden, previewLines } from '../../shared/reveal.js';
 
 const MAX_ROWS = 400;     // diff rows drawn per card; the rest is summarised
 const MAX_BODY_CHARS = 20000;
@@ -106,26 +107,41 @@ function describe(request) {
   }
 }
 
+// What is approved is shown whole, each piece in a box of its own that scrolls, and with characters that cannot be seen or that turn the
+// text around written as codes: nothing that will run or be written may be out of reach of the person who says yes.
+function details(request) {
+  const a = request.args;
+  const sized = (label, text) => [`${label} (${text.length.toLocaleString('en-US')} characters)`, text];
+  if (request.name === 'edit_file') return [sized(a.replace_all ? 'Replace every' : 'Replace', String(a.old_text ?? '')), sized('With', String(a.new_text ?? ''))];
+  if (request.name === 'write_file') return [sized('Content', String(a.content ?? ''))];
+  // an action with more to it than the line in the head says
+  const more = Object.values(a).some((v) => v !== request.primary);
+  return more && !['run_command', 'read_file'].includes(request.name) ? [['', previewLines(a)]] : [];
+}
+
 // Asks the user. Returns { el, answer: Promise<'once'|'always'|'deny'>, cancel() }.
 export function approvalCard(request) {
   const line = el('div', 'chat-line tool');
   const card = el('div', 'tool-card approval');
   line.append(card);
   const { type, title } = describe(request);
-  card.append(head('div', type, title, 'Needs approval'));
-  const detail = request.name === 'edit_file' ? `Replace:\n${request.args.old_text}\n\nWith:\n${request.args.new_text}`
-    : request.name === 'write_file' ? clip(request.args.content ?? '') : null;
-  if (detail) card.append(el('pre', 'tc-output', detail.slice(0, 4000)));
+  card.append(head('div', type, revealHidden(title), 'Needs approval'));
+  const parts = details(request);
+  for (const [label, text] of parts) {
+    if (label) card.append(el('div', 'tc-note tc-label', label));
+    card.append(el('pre', parts.length > 1 ? 'tc-output half' : 'tc-output', revealHidden(text)));
+  }
   card.append(el('div', 'tc-note', request.reason ? `${request.reason}.` : ''));
 
   const bar = el('div', 'tc-bar');
   const once = button('Allow once', '');
-  const always = button('Always allow', '', `Adds the rule ${request.suggestedRule} to your permission list`);
+  const rule = revealHidden(request.suggestedRule);
+  const always = button('Always allow', '', `Adds the rule ${rule} to your permission list`);
   const deny = button('Deny', 'deny');
-  bar.append(choices(once, always, deny), el('span', 'tc-rule', request.suggestedRule));
+  bar.append(choices(once, always, deny), el('span', 'tc-rule', rule));
   card.append(bar);
 
-  return answerable(line, card, bar, [[once, 'once', 'Allowed this time.'], [always, 'always', `Always allowed: ${request.suggestedRule}`], [deny, 'deny', 'Denied.']], 'deny');
+  return answerable(line, card, bar, [[once, 'once', 'Allowed this time.'], [always, 'always', `Always allowed: ${rule}`], [deny, 'deny', 'Denied.']], 'deny');
 }
 
 // The answer buttons of an approval, in one group of equal-width buttons.

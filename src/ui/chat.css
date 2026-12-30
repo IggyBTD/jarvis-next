@@ -175,6 +175,7 @@ body[data-page="code"] .code-box.ac-source { display: grid; }
 .tool-card.approval > .tc-head { align-items: baseline; padding-top: var(--s-1); padding-bottom: var(--s-1); }
 .tool-card.approval .tc-title { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; max-height: calc(5 * var(--lh-sm)); overflow: auto; }
 .tool-card.approval .tc-output { max-height: min(260px, 30dvh); } /* the whole card, buttons included, fits a 600 px window */
+.tool-card.approval .tc-output.half { max-height: min(128px, 15dvh); }
 .tc-choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-2); }
 .tool-card.approval.approved { border-color: var(--ok); background: var(--surface-1); }
 .tool-card.approval.denied { border-color: var(--danger); background: var(--surface-1); }

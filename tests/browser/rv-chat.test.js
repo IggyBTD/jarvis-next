@@ -84,3 +84,18 @@ test('Stop while the chat is being compacted starts no reply', async () => {
   assert.equal(asked.length, before + 1, 'no reply is asked for after Stop');
   await page.context().close();
 });
+
+test('the approval card shows all of what is approved, and hidden characters as codes', async () => {
+  const { page } = await open();
+  const shown = await page.evaluate(async () => {
+    const { approvalCard } = await import('/src/core/tool-cards.js');
+    const card = approvalCard({ name: 'edit_file', args: { path: 'a\u202eb.js', old_text: `${'x'.repeat(9000)}END-OF-OLD`, new_text: `${'y'.repeat(9000)}\u200bEND-OF-NEW` }, primary: 'a.js', reason: 'r', suggestedRule: 'edit_file(a.js)' });
+    const other = approvalCard({ name: 'browser_type', args: { selector: '#q', text: 'THE-TYPED-TEXT' }, primary: '#q', reason: 'r', suggestedRule: 'browser_type' });
+    return [card.el.textContent, other.el.textContent];
+  });
+  assert.match(shown[0], /END-OF-OLD/);
+  assert.match(shown[0], /\[U\+200B\]END-OF-NEW/);
+  assert.match(shown[0], /a\[U\+202E\]b\.js/);
+  assert.match(shown[1], /THE-TYPED-TEXT/);
+  await page.context().close();
+});
