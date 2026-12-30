@@ -2,15 +2,21 @@
 // instructions, and the router wraps it as such. remember asks first in a chat that has read outside content (core/taint.js), and every
 // note it keeps is announced to every client with its whole text and an undo (memory.added), so a planted one is seen at once.
 import { stateOf, isTainted } from '../core/taint.js';
-import { ownWords } from './text.js';
+import { ownWords, plain, words } from './text.js';
+import { MEMORY_MAX } from '../../shared/memory-limit.js';
 import { tellsOf } from './store.js';
-import { proven, keepPhrase } from './phrases.js';
+import { proven, keepPhrase, phraseText } from './phrases.js';
 
 const LIST_MAX = 30;
 const LOCKED = 'The chats are locked. They can be opened with the padlock.'; // the sender's window is locked (core/chat-lock.js)
 const FOUND_MAX = 8;
 const FROM = { memory: 'what I know', diary: 'my diary', chat: 'an old chat' };
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
+
+// Does his message ask to have something kept? English, Spanish and French, without accents. "Do you remember" asks the opposite.
+const RECALLS = /\b(?:(?:do|don't|did|can|can't|cannot) (?:you|i)(?: not)? (?:still )?remember|i (?:can't |don't |do not |cannot )remember)\b/g;
+const KEEP = /\b(?:remember|don't forget|do not forget|(?:keep|bear) (?:that |this |it )?in mind|memori[sz]e|note (?:that|this|down)|make a note|write (?:that|this|it) down|from now on|recuerda(?!me)|acuerdate|no (?:te )?olvides|apunta|anota|ten (?:en cuenta|presente)|a partir de ahora|de ahora en adelante|retiens|souviens-toi|n'oublie pas|note (?:que|bien)|garde (?:ca )?en (?:tete|memoire)|desormais|a partir de maintenant)\b/;
+const asks = (t) => KEEP.test(plain(t).replace(RECALLS, ' '));
 
 // an item by its id, or by a part of its text that only one has
 function pick(store, idOrText) {
@@ -55,6 +61,16 @@ export function registerMemoryTools(router, { mind, conversations, bus = null })
     const mine = phrase && conv ? conv.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => ownWords(m.content)) : [];
     const own = mine.length ? proven({ phrase, means: text }, mine) ?? proven({ phrase, means: mine.at(-1) }, mine) : null;
     if (phrase && !own) return { error: 'a phrase is kept only when the user said it as a message of its own and then said what to do. Ask him: "When you say it, what shall I do?"' };
+    // Without his asking, the switches hold for the model too: nothing in a private chat or with learning off, nothing he had forgotten. A phrase
+    // he explains in this very message is his teaching it (PH-02), which works with learning off like one taught outright.
+    const newest = ownWords(conv?.messages.findLast((m) => m.role === 'user')?.content ?? '');
+    if (!asks(newest)) {
+      const teaching = own && ` ${words(newest).join(' ')} `.includes(` ${words(own.means).join(' ')} `);
+      if (conv?.private) return { error: 'this is a private chat: nothing is kept unless he asks you to remember it' };
+      if (!teaching && !store.settings().learn) return { error: 'learning is turned off: nothing is kept unless he asks you to remember it' };
+      if (!teaching && store.forgottenHas({ text: own ? phraseText(own.phrase, own.means) : text })) return { error: 'the user had this forgotten' };
+    }
+    if (!own && String(text ?? '').trim().length > MEMORY_MAX) return { error: `too long to keep whole: at most ${MEMORY_MAX} characters` };
     const r = own ? keepPhrase(store, own, { sources: said ? [{ convId: conv.id, ts: said.ts, quote: own.phrase }] : [] }) : store.put({ kind: 'fact', text, by: 'user', sure: 'told', sources: said ? [{ convId: conv.id, ts: said.ts, quote: said.content.replace(/<attached-file[\s\S]*/, '').slice(0, 160) }] : [] });
     if (r.error) return { error: r.error };
     if (r.repeated) return { id: r.id, saved: true, note: 'already remembered' };
