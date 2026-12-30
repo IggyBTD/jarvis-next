@@ -26,6 +26,8 @@ import { chromium } from 'playwright';
 
 const ORIGIN_RE = /^(https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|tauri:\/\/localhost|https?:\/\/tauri\.localhost)$/;
 const originAllowed = (origin) => !origin || ORIGIN_RE.test(origin);
+// A web page whose name is made to point at 127.0.0.1 (DNS rebinding) sends no Origin with a plain GET, but its own name as Host
+const hostAllowed = (host) => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(String(host).toLowerCase());
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]) || 8766;
 const VIEW = { width: 1280, height: 800 };
@@ -51,6 +53,8 @@ async function ensurePage() {
     // One profile folder for JARVIS's own browser: a site the user logs in to here stays logged in. It is not the user's Chrome profile.
     context ??= await chromium.launchPersistentContext(PROFILE, { channel: 'chrome', headless: true, args: ['--disable-gpu'], viewport: VIEW, acceptDownloads: false, serviceWorkers: 'block' }); // software rendering: no GPU memory
     browser = context.browser();
+    const c = context;
+    c.on('close', () => { if (context === c) { browser = null; context = null; page = null; latest = null; } }); // Chrome ended or crashed: the next call starts it again
     page = context.pages()[0] ?? await context.newPage();
     latest = null;
     const cdp = await context.newCDPSession(page);
@@ -138,11 +142,13 @@ async function bearer() {
 }
 
 let aircraft = { at: 0, time: 0, credits: null, list: [], error: '' };
+let tried = 0; // when OpenSky was last asked, answered or not: a refusal has its pause too
 async function loadAircraft(force) {
   const ttl = authed ? 100 * 1000 : 15 * 60 * 1000;
   const gap = authed ? 30 * 1000 : 60 * 1000;
   const age = Date.now() - aircraft.at;
-  if (aircraft.list.length && ((age < ttl && !force) || age < gap)) return aircraft;
+  if (Date.now() - tried < gap || (aircraft.list.length && age < ttl && !force)) return aircraft;
+  tried = Date.now();
   try {
     let bear = '';
     try { bear = await bearer(); } catch (e) { aircraft = { ...aircraft, error: String(e.message) }; } // fall back to anonymous, and say why
@@ -175,7 +181,7 @@ function watched(list, watch) {
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
-  if (!originAllowed(origin)) { res.writeHead(403).end(); return; }
+  if (!hostAllowed(req.headers.host) || !originAllowed(origin)) { res.writeHead(403).end(); return; }
   const cors = { 'Access-Control-Allow-Origin': origin ?? '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Expose-Headers': 'X-Url,X-Title,X-Frame,X-Open' };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors).end(); return; }
   const json = (code, obj) => res.writeHead(code, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(obj));
@@ -214,6 +220,7 @@ const server = http.createServer(async (req, res) => {
         fs.mkdirSync(DATA_DIR, { recursive: true }); // (`path` is the request's path in here, not the module)
         fs.writeFileSync(CRED_FILE, JSON.stringify(creds), { mode: 0o600 });
         aircraft.at = 0; // fetch with the login right away
+        tried = 0;
         return json(200, { configured: true, authed });
       }
     }
