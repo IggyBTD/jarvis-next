@@ -153,3 +153,5 @@ Restart the server and the agents first. Update the Mac too.
    - Type in another window while he starts a step: your letters must not land in his program.
    - If he now asks too often in a program you use a lot (rekordbox, Spotify), write down which step.
 5. The app without the server, on Windows (nothing of this could be built for Windows here): `cd src-tauri && cargo test --lib`. Then let him run `npm run dev` in a project and press Stop: no `node` of it may stay in the Task Manager. A command that prints é or ñ must show them.
+6. Voice: press and let go of F8 quickly with the microphone off (the light of the microphone must go out). Leave Jarvis Mode while Windows asks for the microphone, then allow it: it must not stay on. Say "switch to the Mac", then "ok what is the weather": he must answer the weather and stay on the PC.
+7. Accounts: "Connect again" on School, and pick the Personal address in Google's window: he must refuse. The digest the next morning must have the calendars and mail of all accounts.
