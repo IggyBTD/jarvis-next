@@ -116,6 +116,19 @@ export function suggestRule(name, primary, kind) {
   return `${name}(${primary})`;
 }
 
+// The allow rules name read-only commands, but their text does not say where the output goes or which file is shown.
+const SECRET = /(^|[\\/:=])(\.env(\.[\w-]+)?|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.git-credentials|\.netrc|_netrc|\.npmrc|\.pypirc|id_(rsa|ed25519|ecdsa|dsa)[\w.]*)([\\/]|$)|\.docker[\\/]config\.json|\.config[\\/](gh|gcloud)([\\/]|$)|\.git[\\/]config$|\.(pem|key|pfx|p12|ppk|kdbx)$|^env:/i;
+// a wildcard in a folder or after a leading dot can name any of them
+const HIDES = /[*?[][^\\/]*[\\/]|(^|[\\/])\.[^\\/]*[*?[]/;
+function reaches(command) {
+  const [program, ...args] = command.split(' ');
+  if (program.toLowerCase() === 'git') {
+    // git takes any unambiguous start of a long option
+    if (args.some((a) => /^(--ou|--ext|--no-ind(ex?)?$)/i.test(a) || /^(difftool|mergetool)$/i.test(a))) return 'this git option writes a file, runs a program or reads outside the repository';
+  }
+  return args.some((a) => SECRET.test(a) || HIDES.test(a)) ? 'this may read a file with passwords or keys' : null;
+}
+
 // --- the decision ----------------------------------------------------------------------------
 
 const anyMatch = (rules, name, parts) => (rules ?? []).some((r) => parts.some((p) => ruleMatches(r, name, p)));
@@ -139,6 +152,8 @@ export function decide({ name, primary, tier = 'ask', rules = {}, kind = null, b
     // what deletes or publishes for good asks in every mode, whatever a rule or the tier says
     const destructive = destructiveCommand(primary);
     if (destructive) return { decision: 'ask', reason: destructive };
+    const reach = analysis.segments.flatMap(spellings).map(reaches).find(Boolean);
+    if (reach) return { decision: 'ask', reason: reach };
     // what can run more than it shows is never covered by a rule or by the action's own tier
     if (analysis.unsafe) return { decision: 'ask', reason: 'the command uses a subshell, redirection or background job' };
     const covered = analysis.segments.length > 0
