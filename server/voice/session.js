@@ -14,7 +14,7 @@ export const forSpeech = (t) => String(t).replace(/```[\s\S]*?```/g, ' (code omi
 // ready: async () => is the speech service there at all; asked when a talk starts, so nobody speaks into nothing.
 export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator, labelOf, send, sendBinary, ready = null, now = Date.now, log = () => {} }) {
   const sessions = new Map();
-  const get = (c) => { if (!sessions.has(c)) sessions.set(c, { state: 'idle', convId: 'voice', epoch: 0, chunks: [], mode: voiceCfg.mode, turn: createTurn({ ...voiceCfg.turn, ...voiceCfg.vad }), pendingSwitch: null, began: 0, language: 'en' }); return sessions.get(c); };
+  const get = (c) => { if (!sessions.has(c)) sessions.set(c, { state: 'idle', convId: 'voice', epoch: 0, chunks: [], mode: voiceCfg.mode, turn: createTurn({ ...voiceCfg.turn, ...voiceCfg.vad }), pendingSwitch: null, began: 0, unheard: null, language: 'en' }); return sessions.get(c); };
   const setState = (c, s, state) => { s.state = state; send(c, { type: 'voice.state', state }); };
 
   // onSpoken: called once, when the first sentence has gone out (a question that never sounded is not waiting for an answer)
@@ -69,11 +69,14 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
     const { began } = s;
     s.chunks = [];
     s.turn.reset();
+    s.unheard = null;
     if (pcm.length < 3200) { setState(c, s, 'idle'); return; } // under 100 ms: a stray tap
     setState(c, s, 'transcribing');
+    s.unheard = pcm; // until it has been heard: a talk that begins meanwhile takes it along
     let heard;
-    try { heard = await stt(pcm); } catch (e) { log(`stt failed: ${e.message}`); send(c, { type: 'voice.error', reason: 'speech-to-text is not available' }); setState(c, s, 'idle'); return; }
+    try { heard = await stt(pcm); } catch (e) { log(`stt failed: ${e.message}`); if (s.unheard === pcm) s.unheard = null; send(c, { type: 'voice.error', reason: 'speech-to-text is not available' }); setState(c, s, 'idle'); return; }
     if (s.epoch !== epoch) return;
+    s.unheard = null;
     if (!heard.text) { setState(c, s, 'idle'); return; }
     s.language = ['en', 'es', 'fr'].includes(heard.language) ? heard.language : 'en';
     send(c, { type: 'voice.transcript', text: heard.text, language: s.language });
@@ -109,7 +112,7 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
       if ((mode ?? voiceCfg.mode) === 'wake_word') return send(c, { type: 'voice.error', reason: 'wake word is not available yet' });
       const s = get(c);
       s.epoch += 1;
-      s.chunks = [];
+      s.chunks = s.unheard ? [s.unheard] : []; // the last words are still being heard: they are the start of this message
       s.turn.reset();
       s.mode = mode ?? voiceCfg.mode;
       s.began = now();
@@ -117,14 +120,14 @@ export function createVoice({ voiceCfg, stt, tts, vad, targetState, orchestrator
       s.first = { private: hidden, thread }; // counts only when what is said begins the chat (orchestrator.js)
       setState(c, s, 'listening');
       const { epoch } = s;
-      ready?.().then((up) => { if (up || s.epoch !== epoch || s.state !== 'listening') return; s.epoch += 1; s.chunks = []; send(c, { type: 'voice.error', reason: 'speech-to-text is not available' }); setState(c, s, 'idle'); });
+      ready?.().then((up) => { if (up || s.epoch !== epoch || s.state !== 'listening') return; s.epoch += 1; s.chunks = []; s.unheard = null; send(c, { type: 'voice.error', reason: 'speech-to-text is not available' }); setState(c, s, 'idle'); });
     },
     // cancel: what was being said is thrown away instead of sent. Anything but listening: the rest of the reply is not spoken.
-    stop(c, { cancel = false } = {}) { const s = sessions.get(c); if (!s) return; if (cancel) s.pendingSwitch = null; if (s.state === 'listening' && !cancel) finish(c, s).catch((e) => log(`voice: ${e.message}`)); else { s.epoch += 1; s.chunks = []; if (s.state !== 'idle') setState(c, s, 'idle'); } },
+    stop(c, { cancel = false } = {}) { const s = sessions.get(c); if (!s) return; if (cancel) s.pendingSwitch = s.unheard = null; if (s.state === 'listening' && !cancel) finish(c, s).catch((e) => log(`voice: ${e.message}`)); else { s.epoch += 1; s.chunks = []; if (s.state !== 'idle') setState(c, s, 'idle'); } },
     // A typed message whose answer is to be spoken (chat.send with speak): unless the person stopped it or began to talk meanwhile.
     reply(c, run) {
       const s = get(c);
-      s.pendingSwitch = null; // a typed message: the talk has moved on
+      s.pendingSwitch = s.unheard = null; // a typed message: the talk has moved on
       const epoch = ++s.epoch;
       let turn;
       speakWhile(c, s, epoch, (onText) => (turn = run(onText))).catch((e) => log(`voice: ${e.message}`));
