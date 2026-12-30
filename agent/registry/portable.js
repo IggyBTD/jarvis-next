@@ -36,6 +36,23 @@ function* walk(dir, { depth = 6, limit = 20_000 } = {}) {
 
 const globRe = (g) => new RegExp(`^${g.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
 
+// What a file or folder holds: the newest change anywhere in it and the bytes of its files. A folder's own time says nothing
+// about the files written inside it. Links are not followed; more than 20,000 entries counts as in use.
+function holds(full) {
+  const stack = [full];
+  let newest = 0, bytes = 0, seen = 0;
+  while (stack.length) {
+    const cur = stack.pop();
+    let s;
+    try { s = fs.lstatSync(cur); } catch { continue; }
+    if (++seen > 20_000) return { newest: Infinity, bytes };
+    newest = Math.max(newest, s.mtimeMs);
+    if (s.isFile()) bytes += s.size;
+    if (s.isDirectory()) { try { stack.push(...fs.readdirSync(cur).map((n) => path.join(cur, n))); } catch { return { newest: Infinity, bytes }; } }
+  }
+  return { newest, bytes };
+}
+
 async function lhm(ctx) {
   const url = `${ctx.env.LHM_URL ?? 'http://127.0.0.1:8085'}/data.json`;
   const res = await ctx.fetch(url, { signal: AbortSignal.timeout(3000) });
@@ -198,10 +215,10 @@ export const portable = {
       let bytes = 0;
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, e.name);
-        const s = stat(full);
-        if (!s || s.mtimeMs > cutoff) continue;
+        const s = holds(full);
+        if (!s.newest || s.newest > cutoff) continue;
         files += 1;
-        bytes += s.isFile() ? s.size : 0;
+        bytes += s.bytes;
         if (dryRun === false) { try { fs.rmSync(full, { recursive: true, force: true }); } catch { /* in use: skip */ } }
       }
       return { dryRun: dryRun !== false, items: files, megabytes: round(bytes / 1024 / 1024) };
