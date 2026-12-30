@@ -2,16 +2,33 @@
 # Then: Stop-Jarvis, Start-Jarvis (server, agent, app), or Restart-Jarvis.
 $JarvisRoot = Split-Path $PSScriptRoot -Parent
 
+# What counts as ours. Plain patterns, so they can be read here and are tested (tests/unit/rv-stop.test.js). A match is stopped with
+# its child processes, so it must never rest on a word another project uses too.
+$JarvisRunners = '^(node|cargo|rustc|msedge|chrome|msedgewebview2)\.exe$'   # count when their command line names a file under this folder
+$JarvisWindow = 'WindowTitle = ''jarvis (server|agent|app)''; Set-Location'  # the windows Start-Jarvis opens
+$JarvisByHand = '(^|[\s"])(\.[\\/])?(server[\\/]index\.js|agent[\\/]index\.js|sidecars[\\/][\w-]+[\\/]server\.m?js)("|\s|$)'  # relative: could be any project's
+$JarvisPorts = @(7410, 7421, 7422, 5174, 8765, 4001)
+
+function Test-JarvisProcess($proc, $listening) {
+  if ($proc.ProcessId -eq $PID -or $proc.Name -eq 'claude.exe') { return $false }
+  $under = "$JarvisRoot\"   # with the separator, so a folder next to this one with a longer name is not ours
+  $ignoreCase = [StringComparison]::OrdinalIgnoreCase
+  # the app, our window, the desktop helper, what cargo and npm built here
+  if ($proc.ExecutablePath -and $proc.ExecutablePath.StartsWith($under, $ignoreCase)) { return $true }
+  $cmd = "$($proc.CommandLine)"
+  if ($proc.Name -match $JarvisRunners -and $cmd.Replace('/', '\').IndexOf($under, $ignoreCase) -ge 0) { return $true }
+  if ($proc.Name -eq 'pwsh.exe' -and $cmd -match $JarvisWindow -and $cmd.IndexOf("'$JarvisRoot'", $ignoreCase) -ge 0) { return $true }
+  # "node server/index.js" typed by hand: ours only if it is the one listening on a JARVIS port
+  return ($proc.Name -eq 'node.exe' -and $listening -contains $proc.ProcessId -and $cmd -match $JarvisByHand)
+}
+
 function Stop-Jarvis {
-  # everything started from this folder: node (server, agent, vite, sidecars), cargo, the app and its webviews
-  # npm starts "node server/index.js" with a relative path, so the folder alone misses it: match those commands and the window titles too
-  $me = $PID
-  $rel = 'server[\\/]index\.js|agent[\\/]index\.js|sidecars[\\/]|npm-cli\.js"? run (server|agent|tauri|dev)|tauri\.js"? dev|jarvis (server|agent|app)'
+  $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $JarvisPorts -contains $_.LocalPort } | ForEach-Object { $_.OwningProcess })
   Get-CimInstance Win32_Process |
-    Where-Object { $_.ProcessId -ne $me -and $_.Name -ne 'claude.exe' -and ($_.CommandLine -like "*$JarvisRoot*" -or $_.ExecutablePath -like "$JarvisRoot*" -or $_.CommandLine -match $rel) } |
+    Where-Object { Test-JarvisProcess $_ $listening } |
     ForEach-Object { Write-Host "stopping $($_.Name) $($_.ProcessId)"; & taskkill /PID $_.ProcessId /T /F *> $null }
   Start-Sleep 2
-  $left = netstat -ano | Select-String 'LISTENING' | Select-String ':(7410|7421|7422|5174|8765|4001)\s'
+  $left = netstat -ano | Select-String 'LISTENING' | Select-String ":($($JarvisPorts -join '|'))\s"
   if ($left) { Write-Warning "still listening:`n$left" } else { Write-Host 'all stopped' }
 }
 
