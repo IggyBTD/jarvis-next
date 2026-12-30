@@ -1,6 +1,7 @@
 // What JARVIS remembers, on disk as readable JSON under data/memory/: items.json (one thing he knows each), episodes.json (the diary) and
 // state.json (the story, the tombstones, how far each chat has been read, the settings). docs/memory-design.md is the contract.
-// Every write goes to a temporary file first; a damaged file is set aside, never written over.
+// Every write goes to a temporary file first; a damaged file is set aside, never written over. state.json has a spare copy, state.backup.json: it
+// holds what must not be lost, the switches and the marks of what was forgotten.
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic, readJson, newId, sha256 } from '../../shared/util.js';
@@ -75,7 +76,7 @@ export function tellsOf(texts, cues = []) {
   };
 }
 
-export function createStore({ dataDir, now = () => new Date(), onChange = () => {} }) {
+export function createStore({ dataDir, now = () => new Date(), onChange = () => {}, log = () => {} }) {
   const dir = path.join(dataDir, 'memory');
   const old = path.join(dataDir, 'memory.json'); // the notes from before
   const file = (n) => path.join(dir, `${n}.json`);
@@ -87,7 +88,7 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
   function load(n, empty, ok) {
     let raw;
     try { raw = fs.readFileSync(file(n), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return empty; throw e; }
-    try { const j = JSON.parse(raw); if (ok(j)) return j; } catch { /* damaged */ }
+    try { const j = JSON.parse(raw.replace(/^\uFEFF/, '')); if (ok(j)) return j; } catch { /* damaged */ } // some editors put a mark in front
     aside(n);
     return empty;
   }
@@ -101,12 +102,28 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
   let items = loadList('items', (i) => (okId(i) && KINDS.includes(i.kind) ? clean(i, iso()) : null));
   let episodes = loadList('episodes', (e) => (okId(e) ? cleanEpisode(e) : null));
   const blank = () => ({ story: { at: null, lines: [] }, forgotten: { refs: [], texts: [] }, cursors: {}, settings: { learn: true, forward: true }, meta: {}, tookOver: false });
-  let state = { ...blank(), ...load('state', {}, (j) => j && typeof j === 'object' && !Array.isArray(j)) };
+  // Without the file or its spare, on a memory that was in use: the switches and the marks are unknown. So he does not learn until he is told to,
+  // and nothing said until now is learned (the chats would all be read again).
+  const whole = (j) => !!j && typeof j.settings === 'object' && Array.isArray(j.forgotten?.refs) && Array.isArray(j.forgotten?.texts);
+  function loadState() {
+    const inUse = ['state', 'state.backup', 'items', 'episodes'].some((n) => fs.existsSync(file(n)));
+    const main = load('state', null, whole);
+    if (main) return { ...blank(), ...main };
+    const spare = load('state.backup', null, whole);
+    if (!spare && !inUse) return blank();
+    log(spare ? 'memory: state.json is damaged or gone, its spare copy is used' : 'memory: state.json and its spare are damaged or gone; learning is off');
+    const next = spare ? { ...blank(), ...spare } : { ...blank(), tookOver: true, settings: { learn: false, forward: false }, forgotten: { refs: [], texts: [], before: iso() } };
+    writeJsonAtomic(file('state'), next);
+    writeJsonAtomic(file('state.backup'), next);
+    return next;
+  }
+  let state = loadState();
 
   // Written first, then kept in memory: when the disk refuses, both stay as they were and the caller hears of it.
   const keepItems = (next) => { writeJsonAtomic(file('items'), next); items = next; };
   const keepEpisodes = (next) => { writeJsonAtomic(file('episodes'), next); episodes = next; };
-  const keepState = (patch) => { const next = { ...state, ...patch }; writeJsonAtomic(file('state'), next); state = next; };
+  // The spare first, so it is never behind. Not for meta alone (the time of the last word, on every message): nothing is lost with that.
+  const keepState = (patch) => { const next = { ...state, ...patch }; if (Object.keys(patch).some((k) => k !== 'meta')) writeJsonAtomic(file('state.backup'), next); writeJsonAtomic(file('state'), next); state = next; };
   const swap = (i) => keepItems(items.map((x) => (x.id === i.id ? i : x)));
   const show = (i) => ({ ...structuredClone(i), vivid: Math.round(vividOf(i, now()) * 1000) / 1000 });
   const find = (id) => items.find((i) => i.id === id);

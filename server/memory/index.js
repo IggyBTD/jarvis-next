@@ -20,7 +20,7 @@ export function createMind({ dataDir, llm, queue, conversations, bus, timezone =
   let telling = null;
   // one word to the apps for a burst of changes (a night's work is many)
   const changed = () => { telling ??= setTimeout(() => { telling = null; bus?.publish('memory.changed', {}); }, 150); telling.unref?.(); };
-  const store = createStore({ dataDir, now, onChange: changed });
+  const store = createStore({ dataDir, now, onChange: changed, log });
   const recall = createRecall({ store, conversations, now });
   const keeper = createKeeper({ llm, queue, conversations, store, bus, timezone, now, log });
 
