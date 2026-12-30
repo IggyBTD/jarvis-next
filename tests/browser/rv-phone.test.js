@@ -275,3 +275,17 @@ test('desktop: personalisation cannot be saved while it loads or after it failed
   assert.deepEqual(prompts.saved, []);
   await ctx.close();
 });
+
+// last: the phone has no key afterwards
+test('a phone that was unpaired on the PC is told so and offered to pair again, and its words stay', async () => {
+  await reload();
+  await page.fill('#m-input', 'not sent yet');
+  const phone = api.devices.authenticate(phoneToken, { ip: '192.168.1.20' });
+  assert.ok(api.devices.revoke(phone.deviceId, { by: LOCAL }).ok);
+  api.wsApi.sweep();
+  await page.waitForFunction(() => /no longer paired/.test(document.getElementById('m-banner-text').textContent));
+  assert.equal(await page.textContent('#m-banner-act'), 'Pair again');
+  await page.click('#m-banner-act');
+  await page.waitForFunction(() => document.getElementById('m-greet')?.textContent === 'Pair this phone', null, { timeout: 8000 });
+  assert.match(await page.evaluate(() => localStorage.getItem('jarvis.phone.drafts') ?? ''), /not sent yet/);
+});

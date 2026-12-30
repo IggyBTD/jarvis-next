@@ -37,6 +37,8 @@ export async function pair(code, name = 'iPhone') {
   store.set(KEY, JSON.stringify({ token }));
   return { ok: true };
 }
+// the PC took this phone's key back: only the key goes, what is typed here stays for the new one
+export function unpair() { store.del(KEY); token = ''; location.reload(); }
 export function forget() { store.del(KEY); store.del(CONV_KEY); store.del(NEW_KEY); store.del(DRAFTS_KEY); store.del(PRIVATE_KEY); store.del(THREAD_KEY); store.del('jarvis.phone.outbox'); token = ''; history.replaceState(null, '', location.pathname); location.reload(); }
 
 const newId = () => `p-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
@@ -151,9 +153,10 @@ export function connect() {
   };
   socket.onmessage = (ev) => { heard(); if (typeof ev.data === 'string') { try { handle(JSON.parse(ev.data)); } catch (e) { console.warn('[jarvis] bad message', e); } } };
   socket.onerror = () => {};
-  socket.onclose = () => {
+  socket.onclose = (ev) => {
     clearTimeout(stall);
     if (ws !== socket) return;
+    if (ev.code === 4401) { heard(); ws = null; wanted = false; state.conv.streaming = null; state.unpaired = true; setStatus('refused', 'This phone is no longer paired with your PC.'); return; }
     heard();
     ws = null;
     attempts += 1;

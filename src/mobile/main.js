@@ -9,7 +9,7 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import { hydrateIcons, setIcon } from '../icons/index.js';
 import { mountLogos } from '../core/node-mesh.js';
 import { prettyModelName } from '../core/model-name.js';
-import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft, isPrivate, setPrivate, followUp, followUpSeen, chatLock } from './link.js';
+import { state, onLink, connect, retry, hasToken, sendChat, abort, newChat, openChat, forgetNote, pair, getConvId, getDraft, setDraft, isPrivate, setPrivate, followUp, followUpSeen, chatLock, unpair } from './link.js';
 import * as chat from './chat.js';
 import { openChats, openSettings, openApproval, openAttach, openModels } from './panels.js';
 import { sheetOpen } from './sheets.js';
@@ -106,7 +106,7 @@ input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey |
 let toastTimer = 0;
 function toast(text) {
   let t = $('m-toast');
-  if (!t) { t = document.createElement('div'); t.id = 'm-toast'; t.className = 'm-toast'; t.setAttribute('role', 'status'); app.append(t); }
+  if (!t) { t = document.createElement('div'); t.id = 'm-toast'; t.className = 'm-toast'; t.setAttribute('role', 'status'); $('m-sheets').append(t); } // beside the sheets, above them: the app behind an open one is inert and unseen
   t.textContent = text;
   t.classList.add('show');
   clearTimeout(toastTimer);
@@ -172,9 +172,9 @@ function renderStatus() {
   banner.hidden = false;
   if (state.status === 'connecting') text.textContent = 'Connecting to your PC...';
   else if (state.status === 'offline') { text.textContent = 'Cannot reach your PC. Trying again...'; act.hidden = false; act.textContent = 'Retry now'; }
-  else if (state.status === 'refused') { text.textContent = state.lastError || 'Cannot connect.'; act.hidden = false; act.textContent = 'Retry'; }
+  else if (state.status === 'refused') { text.textContent = state.lastError || 'Cannot connect.'; act.hidden = false; act.textContent = state.unpaired ? 'Pair again' : 'Retry'; }
 }
-$('m-banner-act').addEventListener('click', retry);
+$('m-banner-act').addEventListener('click', () => (state.unpaired ? unpair() : retry()));
 
 // ---- approvals ------------------------------------------------------------------------------------------------------------------------
 let approval = null; // the one on screen, until the server has resolved it
