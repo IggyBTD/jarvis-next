@@ -13,7 +13,7 @@ import { ipAllowed, resolveBind, hostAllowed } from '../shared/net.js';
 import { createLimiter } from '../server/core/auth.js';
 import { reachable } from './wake.js';
 import { background, freshen } from './launch-app.js';
-import { isMain } from '../shared/util.js';
+import { isMain, safeEqual } from '../shared/util.js';
 import { launcherHtml } from './phone-launcher.js';
 
 // check(header, ip) -> true when the caller may start things: deviceCheck(devices) in use (a revoked or rotated token fails at once);
@@ -26,7 +26,6 @@ export const starterBind = (interfaces) => resolveBind('tailscale', interfaces);
 export const deviceCheck = (devices) => (header, ip) => { const p = devices.authenticate(String(header ?? '').replace(/^Bearer /, ''), { ip }); return !!p && devices.can(p, 'start', { ip }).ok; };
 
 export function createStarter({ token, check = null, allowed, ports, limiter = createLimiter(), probe = reachable, start = background, refresh = freshen, logs = path.join(ROOT, 'data', 'logs') }) {
-  const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
   const state = async () => ({ server: await probe('127.0.0.1', ports.server), agent: await probe('127.0.0.1', ports.agent) });
   let starting = false;
   return async (req, res) => {
@@ -47,7 +46,7 @@ export function createStarter({ token, check = null, allowed, ports, limiter = c
     }
     const given = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
     if (limiter.blocked(ip)) return out(429, { error: 'too many attempts' });
-    if (check ? !check(req.headers.authorization, ip) : !given || !same(given, token)) { limiter.fail(ip); return out(401, { error: 'unauthorized' }); }
+    if (check ? !check(req.headers.authorization, ip) : !given || !safeEqual(given, token)) { limiter.fail(ip); return out(401, { error: 'unauthorized' }); }
     if (req.method === 'GET' && req.url === '/health') return out(200, await state());
     if (req.method !== 'POST' || req.url !== '/start') return out(404, { error: 'not found' });
     const s = await state();

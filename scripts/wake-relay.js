@@ -10,15 +10,14 @@ import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { MAC_RE, sendWol } from '../shared/wol.js';
-import { isMain, writeFileAtomic } from '../shared/util.js';
+import { isMain, writeFileAtomic, safeEqual } from '../shared/util.js';
 
 export function createRelay({ token, mac, send = sendWol, extra = [], now = Date.now, minGapMs = 5000 }) {
   let last = 0;
-  const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
   return async (req, res) => {
     const out = (status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
     const given = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
-    if (!given || !same(given, token)) return out(401, { error: 'unauthorized' });
+    if (!given || !safeEqual(given, token)) return out(401, { error: 'unauthorized' });
     if (req.method === 'GET' && req.url === '/health') return out(200, { ok: true });
     if (req.method !== 'POST' || req.url !== '/wake') return out(404, { error: 'not found' });
     if (now() - last < minGapMs) return out(429, { error: 'asked a moment ago, wait a few seconds' });
