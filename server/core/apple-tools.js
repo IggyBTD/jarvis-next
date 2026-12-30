@@ -192,7 +192,7 @@ export function registerAppleTools(router, { accounts, opts = {}, now = Date.now
 
   const local = (t, allDay) => (t && !allDay && timeZone ? localIso(Date.parse(t), timeZone) : t);
   reg('apple_calendar_events', ({ account, days = 7, from }) => gather(account, async (l, who) => (await events(l, days, now(), from)).map((e) => ({ account: who, ...e, start: local(e.start, e.allDay), end: local(e.end, e.allDay) })))
-    .then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)).slice(0, 100) })));
+    .then((r) => ({ ...r, ...(r.items.length > 100 ? { more: true } : {}), items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)).slice(0, 100) })));
   reg('apple_mail_search', ({ account, query, max = 10, unread }) => gather(account, async (l, who) => (await searchMail(mailLogin(l), { query, unread, max })).map((m) => ({ account: who, ...m }))));
   reg('apple_mail_read', async ({ account, id, ids, full }) => {
     const want = ids?.length ? ids : id ? [id] : null;

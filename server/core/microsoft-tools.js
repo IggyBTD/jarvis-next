@@ -2,6 +2,7 @@
 // the Accounts page, through Microsoft Graph. Same rules as google-tools.js (definitions in config/server/actions.json, category
 // `google`, one encrypted refresh token per account; changes are in account-writes.js). Without an `account` argument a call covers every
 // connected account.
+import { cut } from './account-pick.js';
 import { AuthError, ask, saveToken, loadToken } from '../digest/google.js';
 import { cleanBody } from './google-tools.js';
 import { login, READ, WRITE } from '../accounts/microsoft-accounts.js';
@@ -69,7 +70,8 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     const runs = await Promise.all(pick(account).map(async (a) => { try { return { items: await fn(clientFor(a), a) }; } catch (e) { return { error: `${label(a)}: ${why(e)}` }; } }));
     const errors = runs.filter((r) => r.error).map((r) => r.error);
     if (errors.length === runs.length) throw new Error(errors.join('; '));
-    return { items: runs.flatMap((r) => r.items ?? []), ...(errors.length ? { errors } : {}) };
+    // errors and more come before the items: a long result is cut at its end. more: a service had more than it gave (cut() marks its list)
+      return { ...(errors.length ? { errors } : {}), ...(runs.some((r) => r.items?.more) ? { more: true } : {}), items: runs.flatMap((r) => r.items ?? []) };
   }
   async function firstOf(account, fn) {
     const errors = [];
@@ -90,7 +92,7 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
         const utc = `${t.dateTime.slice(0, 19)}Z`;
         return allDay ? nearest(utc) : timeZone ? localIso(Date.parse(utc), timeZone) : new Date(utc).toISOString();
       };
-      return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: when(e.start, e.isAllDay), end: when(e.end, e.isAllDay), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
+      return cut((j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: when(e.start, e.isAllDay), end: when(e.end, e.isAllDay), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' })), j['@odata.nextLink']);
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
 
@@ -101,7 +103,7 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
       ? `/me/messages?$search=${q(`"${query.replace(/"/g, '')}"`)}&$top=${max}&${sel}`
       : `/me/mailFolders/inbox/messages?$top=${max}&$orderby=receivedDateTime desc${unread ? `&$filter=${q('isRead eq false')}` : ''}&${sel}`;
     const j = await g.api(path);
-    return (j.value ?? []).map((m) => ({ account: label(a), id: m.id, from: who(m.from), subject: m.subject ?? '', date: m.receivedDateTime, unread: m.isRead === false, snippet: m.bodyPreview ?? '' }));
+    return cut((j.value ?? []).map((m) => ({ account: label(a), id: m.id, from: who(m.from), subject: m.subject ?? '', date: m.receivedDateTime, unread: m.isRead === false, snippet: m.bodyPreview ?? '' })), j['@odata.nextLink']);
   }));
 
   const readMail = (account, id, limit) => firstOf(account, async (g, a) => {
@@ -116,7 +118,7 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
 
   reg('microsoft_onedrive_search', ({ account, query, max = 10 }) => gather(account, async (g, a) => {
     const j = await g.api(`/me/drive/root/search(q='${q(query.replace(/'/g, "''"))}')?$top=${max}&$select=id,name,file,folder,lastModifiedDateTime,createdBy,webUrl`);
-    return (j.value ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.folder ? 'folder' : f.file?.mimeType ?? '', modified: f.lastModifiedDateTime, owner: f.createdBy?.user?.displayName ?? '', link: f.webUrl }));
+    return cut((j.value ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.folder ? 'folder' : f.file?.mimeType ?? '', modified: f.lastModifiedDateTime, owner: f.createdBy?.user?.displayName ?? '', link: f.webUrl })), j['@odata.nextLink']);
   }));
   reg('microsoft_onedrive_read', ({ account, id, part, from_page: fromPage }) => firstOf(account, async (g, a) => {
     const f = await g.api(`/me/drive/items/${q(id)}?$select=id,name,size,file,folder,lastModifiedDateTime`);

@@ -4,7 +4,7 @@
 import { AuthError, loadToken } from '../digest/google.js';
 import { unknownWhen } from './writes/outcome.js';
 import { clip } from '../../shared/util.js';
-import { accountPicker, pickOne } from './account-pick.js';
+import { accountPicker, pickOne, cut } from './account-pick.js';
 
 const API = 'https://api.github.com';
 const TEXT = 5000;
@@ -45,8 +45,8 @@ export function registerGithubTools(router, { accounts, create = createGithub })
     // ponytail: the 100 repositories pushed to last; page through if someone has more
     const all = await g.api('/user/repos?sort=pushed&per_page=100');
     const w = query?.toLowerCase();
-    return all.filter((r) => !w || `${r.full_name} ${r.description ?? ''}`.toLowerCase().includes(w)).slice(0, max)
-      .map((r) => ({ account: who, repo: r.full_name, description: clip(r.description ?? '', 160), private: r.private, language: r.language, pushed: r.pushed_at, openIssues: r.open_issues_count }));
+    const hit = all.filter((r) => !w || `${r.full_name} ${r.description ?? ''}`.toLowerCase().includes(w));
+    return cut(hit.slice(0, max).map((r) => ({ account: who, repo: r.full_name, description: clip(r.description ?? '', 160), private: r.private, language: r.language, pushed: r.pushed_at, openIssues: r.open_issues_count })), hit.length > max || all.length === 100);
   }));
 
   reg('github_search', ({ account, query = 'is:open involves:@me', max = 10 }) => gather(account, async (g, who) => {
