@@ -26,7 +26,10 @@ export function localToMs(text, timeZone) {
 export const EVERY = ['day', 'weekday', 'week', 'month'];
 export function nextTime({ at, first = at, every }, now, timeZone) {
   const p = localParts(first, timeZone), clock = `${String(Math.floor(p.minutes / 60)).padStart(2, '0')}:${String(p.minutes % 60).padStart(2, '0')}`, [y, m, d] = p.date.split('-').map(Number);
-  for (let n = 1; n < 40_000; n++) {
+  // begins just before the time looked for, not at the first one: a reminder a year old would walk through every day of it
+  const span = (every === 'month' ? 31 : every === 'week' ? 7 : 1) * 86_400_000;
+  const from = Math.max(1, Math.floor((Math.max(at, now) - first) / span) - 1);
+  for (let n = from; n < from + 40_000; n++) {
     const day = every === 'month' ? new Date(Date.UTC(y, m - 1 + n, Math.min(d, new Date(Date.UTC(y, m + n, 0)).getUTCDate()))) : new Date(Date.UTC(y, m - 1, d + n * (every === 'week' ? 7 : 1)));
     if (every === 'weekday' && [0, 6].includes(day.getUTCDay())) continue;
     let t = localToMs(`${day.toISOString().slice(0, 10)} ${clock}`, timeZone);
@@ -59,6 +62,9 @@ export function createReminders({ dataDir, bus, clientCount, timezone, now = Dat
         }
         if (clientCount() > 0) { r.state = 'done'; fire(r); } else r.state = 'missed';
       }
+      // what was delivered is not kept for good: a daily one would add a row every day
+      const kept = items.filter((r) => r.state !== 'done' || r.at > now() - 7 * 86_400_000);
+      if (kept.length !== items.length) { items = kept; changed = true; }
       if (changed) save();
       return changed;
     },

@@ -5,8 +5,10 @@
 import path from 'node:path';
 import { readJson, writeJsonAtomic } from '../../shared/util.js';
 
+const formats = new Map(); // one formatter per time zone: making one costs far more than using it, and reminders.js asks hundreds of times
 export function localParts(ms, timeZone) {
-  const f = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  let f = formats.get(timeZone);
+  if (!f) formats.set(timeZone, f = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
   const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
 }
