@@ -83,6 +83,10 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if !full.starts_with(root) {
         return Err("path is outside the project folder".into());
     }
+    // here, so that reading and listing are held to it as much as writing: a config there can hold a token
+    if in_dot_git(root, &full) {
+        return Err("the .git folder is off limits".into());
+    }
     Ok(full)
 }
 
@@ -104,21 +108,20 @@ pub fn display(root: &Path, p: &Path) -> String {
     if s.is_empty() { ".".into() } else { s }
 }
 
+/// Any part called .git, however Windows or macOS would still take it for that: in any case, with trailing dots or
+/// spaces, or with a stream name.
+fn is_dot_git(name: &str) -> bool {
+    name.split(':').next().unwrap_or("").trim_end_matches(['.', ' ']).eq_ignore_ascii_case(".git")
+}
+
 fn in_dot_git(root: &Path, p: &Path) -> bool {
-    p.strip_prefix(root)
-        .ok()
-        .and_then(|r| r.components().next())
-        .map(|c| c.as_os_str() == ".git")
-        .unwrap_or(false)
+    p.strip_prefix(root).is_ok_and(|r| r.components().any(|c| is_dot_git(&c.as_os_str().to_string_lossy())))
 }
 
 fn resolve_writable(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let p = resolve(root, rel)?;
     if p == root {
         return Err("that is the project folder, not a file".into());
-    }
-    if in_dot_git(root, &p) {
-        return Err("the .git folder is off limits".into());
     }
     Ok(p)
 }
@@ -182,7 +185,7 @@ fn walk_list(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>, trunca
             out.push(Entry { path: display(root, &path), kind: "link".into(), size: 0 });
         } else if ft.is_dir() {
             out.push(Entry { path: format!("{}/", display(root, &path)), kind: "dir".into(), size: 0 });
-            if depth > 1 && !SKIP_DIRS.contains(&name.as_str()) {
+            if depth > 1 && !SKIP_DIRS.contains(&name.as_str()) && !is_dot_git(&name) {
                 walk_list(root, &path, depth - 1, out, truncated);
             }
         } else {
@@ -305,7 +308,7 @@ fn search_dir(root: &Path, dir: &Path, re: &Regex, glob: Option<&str>, out: &mut
         let path = item.path();
         let name = item.file_name().to_string_lossy().to_string();
         if ft.is_dir() {
-            if !SKIP_DIRS.contains(&name.as_str()) {
+            if !SKIP_DIRS.contains(&name.as_str()) && !is_dot_git(&name) {
                 search_dir(root, &path, re, glob, out);
             }
         } else if ft.is_file() {
@@ -1043,5 +1046,38 @@ mod review_command_tests {
         // the count is of everything that was left out, not only of what was held in memory
         let cut: usize = r.output.split("...[").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
         assert!(cut > 1_200_000, "{cut}");
+    }
+}
+
+#[cfg(test)]
+mod review_path_tests {
+    use super::*;
+
+    fn project(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("jarvis-rv-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    fn put_file(root: &Path, rel: &str, text: &str) {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn dot_git_is_off_limits_at_any_depth_and_in_any_case() {
+        let root = project("git");
+        put_file(&root, "sub/.git/config", "url = token");
+        for p in ["sub/.git/hooks/pre-commit", "sub/.git/config", ".GIT/config", "a/.Git/x", "sub/.git./config", "sub/.git /x"] {
+            assert!(write_file(&root, p, "x").is_err(), "{p}");
+            assert!(edit_file(&root, p, "url", "x", false).is_err(), "{p}");
+        }
+        assert!(read_file(&root, "sub/.git/config", None, None).unwrap_err().contains(".git"));
+        assert!(list_dir(&root, "sub/.git", 1).is_err());
+        assert!(search(&root, "url", "sub/.git/config", None).is_err());
+        assert!(write_file(&root, ".gitignore", "x").is_ok());
+        assert!(write_file(&root, ".github/a.yml", "x").is_ok());
     }
 }
