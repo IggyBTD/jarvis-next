@@ -209,6 +209,7 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
   const busy = new Set(); // chats being answered
   const tries = new Map(); // a piece of chat whose answer could not be read -> how often
   let draft = { key: '' }; // what an interrupted piece had already found, so that it is not asked again
+  const failed = new Map(); // a chat that could not be learned from -> { n: how often in a row, until: not before then }
   let lastTouch = clock();
   let working = null;
   let pause = 0;
@@ -400,23 +401,34 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
   const night = createSleep({ store, ask, timezone, now: clock, log, learning });
 
   // A chat or the night, one at a time; whatever stopped it, it is tried again at a later tick.
-  async function work(job) {
+  async function work(job, onFail) {
     if (working) return false;
     workEra = era;
     working = job();
     try { return await working; } catch (e) {
       if (e instanceof PreemptedError || e.name === 'AbortError') return false;
       pause = clock() + 5 * MIN;
+      if (e.name !== 'NotLoaded') onFail?.();
       if (e.name !== 'NotLoaded') log(`memory: ${e.name} while remembering, again in 5 minutes`); // the message could hold his words
       return false;
     } finally { working = null; }
   }
-  const settleOne = (id) => work(async () => { const seen = quiet.get(id); const done = await settle(id); if (done && quiet.get(id) === seen) quiet.delete(id); return done; });
+  // A chat that fails waits longer each time (a day at most) and goes behind the others, so it cannot hold them or the night up for ever. It is
+  // never given up on: the fault may be the model server's, and then nothing of his may be lost.
+  const holdBack = (id) => { const n = (failed.get(id)?.n ?? 0) + 1; failed.set(id, { n, until: clock() + Math.min(5 * MIN * 2 ** n, 24 * 60 * MIN) }); };
+  const settleOne = (id) => work(async () => {
+    const seen = quiet.get(id);
+    const done = await settle(id);
+    if (done) failed.delete(id);
+    if (done && quiet.get(id) === seen) quiet.delete(id);
+    return done;
+  }, () => holdBack(id));
   const sleepNow = () => work(() => night.sleep());
 
   async function tick() {
     if (working || busy.size || !learning() || clock() < pause) return;
-    const due = [...quiet].filter(([, t]) => clock() - t >= QUIET_CHAT).sort((a, b) => a[1] - b[1]); // oldest first, so what is new comes last
+    const due = [...quiet].filter(([id, t]) => clock() - t >= QUIET_CHAT && clock() >= (failed.get(id)?.until ?? 0))
+      .sort((a, b) => (failed.get(a[0])?.n ?? 0) - (failed.get(b[0])?.n ?? 0) || a[1] - b[1]); // oldest first, so what is new comes last
     for (const [id] of due) if (!(await settleOne(id)) || busy.size) return;
     const { date, minutes } = localParts(clock(), timezone);
     if (minutes >= NIGHT && clock() - lastTouch >= QUIET_NIGHT && store.meta().sleptOn !== date) await sleepNow();
@@ -448,6 +460,7 @@ export function createKeeper({ llm, queue, conversations, store, bus, timezone, 
       run = new AbortController();
       draft = { key: '' };
       tries.clear();
+      failed.clear();
       store.clear();
       quiet.clear();
     },
