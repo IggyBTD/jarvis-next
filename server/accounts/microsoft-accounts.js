@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { saveToken, loadToken } from '../digest/google.js';
 import { readJson, readListToChange, writeFileAtomic } from '../../shared/util.js';
+import { sameAddress } from './same-address.js';
 
 export const READ = 'offline_access User.Read Mail.Read Calendars.Read Files.Read';
 export const WRITE = 'offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Files.ReadWrite';
@@ -38,6 +39,12 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
     patch(id, a?.was && p.status === 'error' ? back(a, p.error) : { note: undefined, ...p, was: undefined }); listeners.get(id)?.close(); listeners.delete(id); flows.delete(id);
   }
 
+  // The new entry `id` is dropped and what was signed in goes to `into`.
+  function merge(id, into, p) {
+    for (const x of [id, into]) { listeners.get(x)?.close(); listeners.delete(x); flows.delete(x); }
+    write(readListToChange(listFile).filter((a) => a.id !== id).map((a) => (a.id === into ? { ...a, ...p, was: undefined } : a)));
+  }
+
   const hasClient = () => !!readJson(clientFile)?.client_id;
   // '' = the login works, a sentence = Microsoft said no, null = could not ask. Microsoft hands out a new refresh token each time: keep it.
   async function refused(refreshToken, id) {
@@ -54,7 +61,7 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
 
   return {
     // can: which parts this login may change ('mail', 'calendar', 'files'); empty = it may only read
-    connected: () => list().filter((a) => a.status === 'connected' || a.was).map((a) => ({ id: a.id, name: a.name, kind: a.kind, email: a.email, can: a.can ?? [], tokenFile: tokenFor(a.id) })),
+    connected: () => list().filter((a) => a.status === 'connected' || a.was).map((a) => ({ id: a.id, name: a.name, kind: a.kind, email: a.email, can: a.can ?? [], signed: a.signed, tokenFile: tokenFor(a.id) })),
     list,
     // What has to be there before anyone can sign in: the app's own ID, and the key the saved logins are encrypted with.
     setup: () => ({ client: hasClient(), key: (process.env.JARVIS_TOKEN_KEY ?? '').length >= 16 }),
@@ -99,8 +106,18 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
           const j = await t.json();
           if (!j.refresh_token) throw new Error(j.error_description?.split('\r')[0] ?? 'Microsoft gave no refresh token.');
           const p = await (await fetchImpl(endpoints.profile, { headers: { authorization: `Bearer ${j.access_token}` } })).json();
-          saveToken(tokenFor(id), { refresh_token: j.refresh_token });
-          finish(id, { status: 'connected', error: undefined, can: canOf(j.scope), email: p.mail ?? p.userPrincipalName ?? '' });
+          const email = p.mail ?? p.userPrincipalName ?? '';
+          // an entry stays the account it is: "School" must not quietly become the Personal one picked on Microsoft's page
+          if (old?.email && !sameAddress(email, old.email)) {
+            throw new Error(email ? `You signed in as ${email}, but this entry is ${old.email}. Nothing was changed. To add ${email}, press Connect and sign in with it.`
+              : `Microsoft did not say which address signed in, so it cannot be told whether it was ${old.email}. Nothing was changed.`);
+          }
+          const done = { status: 'connected', error: undefined, can: canOf(j.scope), email, signed: crypto.randomBytes(5).toString('hex') };
+          // a second Connect of an address that is here already updates that entry: two of them could never be told apart
+          const twin = !old && read().find((a) => a.id !== id && sameAddress(a.email, email));
+          saveToken(tokenFor(twin ? twin.id : id), { refresh_token: j.refresh_token });
+          if (twin) merge(id, twin.id, { ...done, write: wants, note: `${email} was here already, so this sign-in updated it.` });
+          else finish(id, done);
           return reply(200, 'JARVIS is connected. You can close this tab.');
         } catch (e) {
           finish(id, { status: 'error', error: e.message });
@@ -116,7 +133,7 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
       await new Promise((ok, no) => { server.once('error', no); server.listen(0, '127.0.0.1', ok); });
       listeners.set(id, server);
       setTimeout(() => { if (listeners.get(id) === server) finish(id, { status: 'error', error: 'Sign-in was not finished. Try again.' }); }, WAIT_MS).unref();
-      const q = new URLSearchParams({ client_id: c.client_id, redirect_uri: `http://localhost:${server.address().port}`, response_type: 'code', response_mode: 'query', prompt: 'select_account', state, scope: wants ? WRITE : READ, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+      const q = new URLSearchParams({ client_id: c.client_id, redirect_uri: `http://localhost:${server.address().port}`, response_type: 'code', response_mode: 'query', prompt: 'select_account', state, scope: wants ? WRITE : READ, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...(old?.email ? { login_hint: old.email } : {}) });
       if (old) patch(id, { status: 'pending', was: old.status === 'connected' || old.was || undefined, write: wants, error: undefined, added: now() });
       else write([...readListToChange(listFile), { id, provider: 'microsoft', kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', email: '', status: 'pending', write: wants, added: now() }]);
       return { id, url: `${base}/authorize?${q}` };
@@ -129,12 +146,12 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
       const flow = [...flows.values()].find((f) => f.state === u.searchParams.get('state'));
       if (!flow) throw Object.assign(new Error('No sign-in is waiting for this address. It may have timed out: connect again.'), { status: 400 });
       const out = await flow.handle(u.searchParams);
-      return { ok: out.status === 200 && /connected/.test(out.text), message: out.text };
+      return { ok: out.status === 200 && out.text.startsWith('JARVIS is connected'), message: out.text }; // a refusal can name an address with that word in it
     },
     // Microsoft has no revoke call for a refresh token: removing deletes ours; the app stays listed at myapps.microsoft.com until the user removes it there.
     async remove(id) {
       if (!read().some((x) => x.id === id)) return false;
-      listeners.get(id)?.close(); listeners.delete(id);
+      listeners.get(id)?.close(); listeners.delete(id); flows.delete(id);
       fs.rmSync(tokenFor(id), { force: true });
       write(readListToChange(listFile).filter((x) => x.id !== id));
       return true;

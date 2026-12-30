@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { saveToken, loadToken } from '../digest/google.js';
 import { readJson, readListToChange, writeFileAtomic } from '../../shared/util.js';
+import { sameAddress } from './same-address.js';
 
 const G = 'https://www.googleapis.com/auth/';
 const READ = `${G}gmail.readonly ${G}calendar.readonly ${G}drive.readonly`;
@@ -40,6 +41,12 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
     patch(id, a?.was && p.status === 'error' ? back(a, p.error) : { note: undefined, ...p, was: undefined }); listeners.get(id)?.close(); listeners.delete(id); flows.delete(id);
   }
 
+  // The new entry `id` is dropped and what was signed in goes to `into`.
+  function merge(id, into, p) {
+    for (const x of [id, into]) { listeners.get(x)?.close(); listeners.delete(x); flows.delete(x); }
+    write(readListToChange(listFile).filter((a) => a.id !== id).map((a) => (a.id === into ? { ...a, ...p, was: undefined } : a)));
+  }
+
   const hasClient = () => !!readJson(clientFile)?.installed?.client_id;
   // '' = the login works, a sentence = Google said no, null = could not ask
   async function refused(refreshToken) {
@@ -55,7 +62,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
   return {
     // what the model's Google tools read from: connected accounts only, with the file that holds each one's refresh token
     // can: which parts this login may change ('mail', 'calendar', 'files'); empty = it may only read
-    connected: () => list().filter((a) => a.status === 'connected' || a.was).map((a) => ({ id: a.id, name: a.name, kind: a.kind, email: a.email, can: a.can ?? [], tokenFile: tokenFor(a.id) })),
+    connected: () => list().filter((a) => a.status === 'connected' || a.was).map((a) => ({ id: a.id, name: a.name, kind: a.kind, email: a.email, can: a.can ?? [], signed: a.signed, tokenFile: tokenFor(a.id) })),
     list,
     // What has to be there before anyone can sign in: the app's own ID, and the key the saved logins are encrypted with.
     setup: () => ({ client: hasClient(), key: (process.env.JARVIS_TOKEN_KEY ?? '').length >= 16 }),
@@ -97,8 +104,18 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
           const j = await t.json();
           if (!j.refresh_token) throw new Error('Google gave no refresh token. Remove JARVIS at myaccount.google.com/permissions and try again.');
           const p = await (await fetchImpl(endpoints.profile, { headers: { authorization: `Bearer ${j.access_token}` } })).json();
-          saveToken(tokenFor(id), { refresh_token: j.refresh_token });
-          finish(id, { status: 'connected', error: undefined, can: canOf(j.scope), email: p.emailAddress ?? '' });
+          const email = p.emailAddress ?? '';
+          // an entry stays the account it is: "School" must not quietly become the Personal one picked on Google's page
+          if (old?.email && !sameAddress(email, old.email)) {
+            throw new Error(email ? `You signed in as ${email}, but this entry is ${old.email}. Nothing was changed. To add ${email}, press Connect and sign in with it.`
+              : `Google did not say which address signed in, so it cannot be told whether it was ${old.email}. Nothing was changed.`);
+          }
+          const done = { status: 'connected', error: undefined, can: canOf(j.scope), email, signed: crypto.randomBytes(5).toString('hex') };
+          // a second Connect of an address that is here already updates that entry: two of them could never be told apart
+          const twin = !old && read().find((a) => a.id !== id && sameAddress(a.email, email));
+          saveToken(tokenFor(twin ? twin.id : id), { refresh_token: j.refresh_token });
+          if (twin) merge(id, twin.id, { ...done, write: wants, note: `${email} was here already, so this sign-in updated it.` });
+          else finish(id, done);
           return reply(200, 'JARVIS is connected. You can close this tab.');
         } catch (e) {
           finish(id, { status: 'error', error: e.message });
@@ -114,7 +131,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
       await new Promise((ok, no) => { server.once('error', no); server.listen(0, '127.0.0.1', ok); });
       listeners.set(id, server);
       setTimeout(() => { if (listeners.get(id) === server) finish(id, { status: 'error', error: 'Sign-in was not finished. Try again.' }); }, WAIT_MS).unref();
-      const q = new URLSearchParams({ client_id: c.client_id, redirect_uri: `http://127.0.0.1:${server.address().port}`, response_type: 'code', access_type: 'offline', prompt: 'consent', state, scope: wants ? WRITE : READ, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+      const q = new URLSearchParams({ client_id: c.client_id, redirect_uri: `http://127.0.0.1:${server.address().port}`, response_type: 'code', access_type: 'offline', prompt: 'consent', state, scope: wants ? WRITE : READ, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...(old?.email ? { login_hint: old.email } : {}) });
       if (old) patch(id, { status: 'pending', was: old.status === 'connected' || old.was || undefined, write: wants, error: undefined, added: now() });
       else write([...readListToChange(listFile), { id, provider: 'google', kind: KINDS.includes(kind) ? kind : 'Personal', name: String(name ?? '').trim().slice(0, 40) || kind || 'Personal', email: '', status: 'pending', write: wants, added: now() }]);
       return { id, url: `${authUrl}?${q}` };
@@ -127,15 +144,17 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
       const flow = [...flows.values()].find((f) => f.state === u.searchParams.get('state'));
       if (!flow) throw Object.assign(new Error('No sign-in is waiting for this address. It may have timed out: connect again.'), { status: 400 });
       const out = await flow.handle(u.searchParams);
-      return { ok: out.status === 200 && /connected/.test(out.text), message: out.text };
+      return { ok: out.status === 200 && out.text.startsWith('JARVIS is connected'), message: out.text }; // a refusal can name an address with that word in it
     },
     async remove(id) {
       const a = read().find((x) => x.id === id);
       if (!a) return false;
-      listeners.get(id)?.close(); listeners.delete(id);
+      listeners.get(id)?.close(); listeners.delete(id); flows.delete(id);
+      // revoking withdraws the whole grant of that address, so not while another entry signs in with it
+      const shared = list().some((x) => x.id !== id && sameAddress(x.email, a.email) && (x.status === 'connected' || x.was));
       try {
         const t = fs.existsSync(tokenFor(id)) && loadToken(tokenFor(id));
-        if (t?.refresh_token) await fetchImpl(`${endpoints.revoke}?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST' }).catch(() => {});
+        if (t?.refresh_token && !shared) await fetchImpl(`${endpoints.revoke}?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST' }).catch(() => {});
       } catch { /* unreadable token: still remove the account */ }
       fs.rmSync(tokenFor(id), { force: true });
       write(readListToChange(listFile).filter((x) => x.id !== id));

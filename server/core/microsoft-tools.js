@@ -53,7 +53,7 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
 
 export function registerMicrosoftTools(router, { accounts, clientFile, create = createMicrosoft, now = Date.now }) {
   const clients = new Map();
-  const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile, can: a.can })); return clients.get(k); }; // new rights, new client
+  const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''} ${a.signed ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile, can: a.can })); return clients.get(k); }; // new rights or a new sign-in, new client
   const label = (a) => a.email || a.name;
   const why = (e) => e.message + (e instanceof AuthError ? HINT : '');
 

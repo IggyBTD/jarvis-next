@@ -34,7 +34,8 @@ export async function checkNotion({ token }, opts = {}) {
   const n = createNotion({ token, ...opts });
   const me = await n.api('/users/me');
   const some = await n.api('/search', { page_size: 1 });
-  return { email: me.bot?.workspace_name || me.name || '', note: some.results?.length ? undefined : 'It cannot see any page yet: open the connection in Notion, Content access, and pick some.' };
+  // one workspace can have several connections, each with its own pages: the connection says which this is
+  return { email: me.bot?.workspace_name || me.name || '', ...(me.id ? { identity: me.id } : {}), note: some.results?.length ? undefined : 'It cannot see any page yet: open the connection in Notion, Content access, and pick some.' };
 }
 
 const plain = (rich) => (rich ?? []).map((t) => t.plain_text ?? '').join('');

@@ -45,7 +45,7 @@ const attachments = (payload) => { const out = []; const walk = (p) => { if (p?.
 
 export function registerGoogleTools(router, { accounts, clientFile, create = createGoogle, now = Date.now }) {
   const clients = new Map(); // account id -> client, which keeps that account's short-lived access token
-  const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile })); return clients.get(k); }; // new rights, new client
+  const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''} ${a.signed ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile })); return clients.get(k); }; // new rights or a new sign-in, new client
   const label = (a) => a.email || a.name;
   const why = (e) => e.message + (e instanceof AuthError ? HINT : '');
 
