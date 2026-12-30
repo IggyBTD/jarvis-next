@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { action, safePath, writablePath, dirPath, expandHome, spawnTracked, realPathOf } from './common.js';
 import { sendWol } from '../../shared/wol.js';
 import { parseLhm } from '../../shared/lhm.js';
+import { guard } from './documents.js';
 import { gitSnapshot, gitChanges, projectChanges, projectDiff } from './git.js';
 import { validate } from '../../shared/schema.js';
 
@@ -131,8 +132,8 @@ export const portable = {
     return { groups: [...groups.values()].filter((g) => g.length > 1).slice(0, 50) };
   } }),
   copy_file: action({ describe: (a) => ({ would: `copy ${a.from} to ${a.to}` }), async run({ from, to }, ctx) {
-    const src = safePath(from, ctx);
-    const dst = writablePath(to, ctx, { also: path.extname(src) });
+    const src = guard(safePath(from, ctx), ctx); // a copy of .env under another name could be read
+    const dst = writablePath(to, ctx, { also: path.extname(src), from: src });
     if (!stat(src)?.isFile()) throw new Error('source is not a file');
     if (fs.existsSync(dst)) throw new Error('destination already exists; nothing was overwritten');
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -151,8 +152,8 @@ export const portable = {
     return { wrote: dst, characters: content.length, appended: !!append, size: stat(dst).size };
   } }),
   move_file: action({ describe: (a) => ({ would: `move ${a.from} to ${a.to}` }), async run({ from, to }, ctx) {
-    const src = safePath(from, ctx);
-    const dst = writablePath(to, ctx, { also: path.extname(src) });
+    const src = guard(safePath(from, ctx), ctx);
+    const dst = writablePath(to, ctx, { also: path.extname(src), from: src });
     if (!fs.existsSync(src)) throw new Error('source does not exist');
     if (fs.existsSync(dst)) throw new Error('destination already exists; nothing was overwritten');
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -275,7 +276,7 @@ export const portable = {
       if (args) { try { params = JSON.parse(args); } catch { throw new Error(`args must be a JSON object. ${takes()}`); } }
       const bad = validate(entry.params, params);
       if (bad.length) throw new Error(`bad script arguments: ${bad.join('; ')}. ${takes()}`);
-      const env = Object.fromEntries(Object.entries(params).map(([k, v]) => [`JARVIS_ARG_${k.replace(/\W/g, '_').toUpperCase()}`, String(v)]));
+      const env = Object.fromEntries(Object.entries(params).map(([k, v]) => [`JARVIS_ARG_${k.replace(/\W/g, '_').toUpperCase()}`, Array.isArray(v) && v.some((x) => typeof x === 'string') ? v.join('\n') : String(v)])); // names may hold commas; a new line parts them
       const ext = path.extname(entry.file).toLowerCase();
       const spec = { '.ps1': ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]], '.sh': ['/bin/sh', [file]], '.js': [process.execPath, [file]], '.py': [ctx.os === 'win32' ? 'python' : 'python3', ['-I', '-X', 'utf8', file]], '.applescript': ['osascript', [file]] }[ext];
       if (!spec) throw new Error(`unsupported script type ${ext}`);

@@ -4,6 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { childEnv } from '../../shared/child-env.js';
+import { isArming } from '../../shared/opencode-arming.js';
 import path from 'node:path';
 
 const MAX_BUFFER = 4 * 1024 * 1024;
@@ -114,14 +115,20 @@ export function safePath(raw, ctx) {
 }
 // F4-4: where an action creates a file. write_file makes data and documents only, by type: nothing a shell or file manager runs on
 // open or at start. A copy or move keeps its own type, so a program can be moved as itself but text is never renamed into a script.
-// Nothing is written under a shell profile or startup folder, and a name with a stream (a:b) or a hidden name is refused.
+// Nothing is written under a shell profile or startup folder, and a name with a stream (a:b) is refused, as is anything hidden
+// or inside a hidden folder (.git/hooks, .git/config and .vscode run what is in them). Nor is a file made or changed that makes
+// programs run later (shared/opencode-arming.js: package.json, AGENTS.md, Makefile ...); from: the file a copy or move takes,
+// which may keep such a name but not get one.
 const DATA_TYPES = new Set(['', '.txt', '.md', '.markdown', '.json', '.jsonl', '.csv', '.tsv', '.log', '.yaml', '.yml', '.xml', '.html', '.htm', '.css', '.toml', '.tex', '.rtf', '.svg', '.ics']);
 const AUTOLOAD_DIRS = new Set(['windowspowershell', 'powershell', 'startup', 'launchagents', 'launchdaemons']);
-export function writablePath(raw, ctx, { also = null } = {}) {
+export function writablePath(raw, ctx, { also = null, from = null } = {}) {
   const p = safePath(raw, ctx);
   const name = path.basename(p);
   const ext = path.extname(name).toLowerCase();
-  if (name.startsWith('.') || name.includes(':')) throw new Error('JARVIS does not write hidden files or file streams');
+  const root = rootsFor(ctx).filter((r) => norm(p).startsWith(norm(r) + path.sep)).sort((a, b) => b.length - a.length)[0];
+  const below = root ? p.slice(root.length + 1) : name;
+  if (below.split(/[\\/]/).some((s) => s.startsWith('.')) || name.includes(':')) throw new Error('JARVIS does not write hidden files or file streams');
+  if (isArming(below) && !(from && path.basename(from).toLowerCase() === name.toLowerCase())) throw new Error(`JARVIS does not write ${name}: it can make a program run later`);
   if (!DATA_TYPES.has(ext) && !(also != null && also.toLowerCase() === ext)) throw new Error(`JARVIS does not create ${ext || 'that kind of'} files: scripts and programs could run on their own`);
   if (p.split(/[\\/]/).some((s) => AUTOLOAD_DIRS.has(s.toLowerCase()))) throw new Error('JARVIS does not write into a shell profile or startup folder');
   return p;

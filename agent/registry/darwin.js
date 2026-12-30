@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { action, safePath, writablePath, dirPath, resolveApp, knownApp, appName as appLabel, openable, tryJson, asList, clipText, clipboardText, spawnTracked } from './common.js';
+import { guard } from './documents.js';
 import { gitRun, projectRoot } from './git.js';
 
 const osa = (script, ...argv) => ({ file: 'osascript', args: ['-e', script, ...argv.map(String)] });
@@ -100,7 +101,7 @@ export const darwin = {
   open_ports: simple({ file: 'lsof', args: ['-iTCP', '-sTCP:LISTEN', '-n', '-P'] }),
 
   trash_file: action({ plan: ({ path: p }, ctx) => osa('on run argv\ntell application "Finder" to delete POSIX file (item 1 of argv)\nend run', safePath(p, ctx)), parse: (_r, { path: p }) => ({ trashed: p }) }),
-  zip_folder: action({ plan: ({ path: p, to }, ctx) => { const src = dirPath(p, ctx); const dst = to ? writablePath(to, ctx, { also: '.zip' }) : `${src}.zip`; if (fs.existsSync(dst)) throw new Error('destination exists'); return { file: 'ditto', args: ['-c', '-k', '--sequesterRsrc', '--keepParent', src, dst], timeoutMs: 300_000 }; }, parse: (_r, a) => ({ zipped: a.path }) }),
+  zip_folder: action({ plan: ({ path: p, to }, ctx) => { const src = guard(dirPath(p, ctx), ctx); const dst = to ? writablePath(to, ctx, { also: '.zip' }) : `${src}.zip`; if (fs.existsSync(dst)) throw new Error('destination exists'); return { file: 'ditto', args: ['-c', '-k', '--sequesterRsrc', '--keepParent', src, dst], timeoutMs: 300_000 }; }, parse: (_r, a) => ({ zipped: a.path }) }),
 
   // LANG: without a UTF-8 locale (the clean child environment has none) pbpaste and pbcopy turn accents and emoji into question marks
   get_clipboard: simple({ file: 'pbpaste', args: [], env: { LANG: 'en_US.UTF-8' } }, (r) => clipboardText(r.at(-1).stdout)),
