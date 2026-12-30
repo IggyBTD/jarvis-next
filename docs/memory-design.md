@@ -91,7 +91,7 @@ Follow-up: `chat.send` and `voice.start` may carry `thread`, the id from `GET /a
 ## Tact
 
 1. **Use more than mention.** A memory usually just makes the answer better. Never "according to my notes", never a list of what he knows unless asked.
-2. **Often nothing comes to mind.** `forTurn` returns nothing for a plain command ("pause the music"), and never more than 4 memories or 700 characters. A memory already used in this chat is not given again. A joke rests 5 days after use, and no joke is given beside bad news.
+2. **Often nothing comes to mind.** `forTurn` returns nothing for a plain command ("pause the music"), and never more than 4 memories or 700 characters. A memory comes back whenever a later message is about it, and stays in mind for the three messages after it came up ("another one?"), marked as known so that he goes by it without saying it again (owner, 2026-12-30; before, it came once in a chat and was lost with the next message). A joke rests 5 days after use, and no joke is given beside bad news.
 3. **Sensitive things** (health, family trouble, grief, love, money, conflict, belief) are never raised by him; they come to mind only when the user's own message is clearly about them, and never appear in a greeting. Discretion is the trade.
 4. **Honest about certainty.** told: said plainly. guess: "I believe". Nothing found: "I don't recall that, sir", never invented.
 5. **Never for leverage.** Not to win an argument, not to make the user feel guilty for being away, not to pin him to what he said late at night.

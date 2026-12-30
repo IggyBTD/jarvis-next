@@ -16,6 +16,7 @@ const TEXT = 0.4, TEXT_ALONE = 0.6, TEXT_MOST = 1.2; // a word of the text itsel
 const SOON = 0.4; //                              a thread whose day is near
 const THRESHOLD = 0.8;
 const ENTRY = 1.6; //                             a diary entry needs two cues
+const LINGER = 3; //                              for so many messages after it came up a memory stays in mind by itself
 const LONG = 12; //                               a message with more subject words than this needs more, they all hit something
 
 // "tell me about Marta" is an action for think-need.js but a question here
@@ -33,7 +34,9 @@ const dayName = (v, now) => { const d = toDate(v); return !d ? '' : ymd(d) === y
 const toldAt = (i) => i.sources.at(-1)?.ts ?? i.created;
 
 export function createRecall({ store, conversations = null, now = () => new Date() }) {
-  const given = new Map(); // chat -> ids already given in it. ponytail: in memory only; after a restart one may come up a second time
+  // chat -> { n: its messages so far, in: Map(id -> the message it last came with) }. What came to mind is in no stored message, so this is all that
+  // tells what he still has in mind. ponytail: in memory only; after a restart he has to be put in mind of it again.
+  const given = new Map();
   const index = new Map(); // id -> what a memory can be recognised by, kept until its words change
 
   function lookOf(m) {
@@ -85,19 +88,21 @@ export function createRecall({ store, conversations = null, now = () => new Date
 
   function forTurn({ text, convId = '', kind, need, voice = false, tainted = false, locked = false } = {}) {
     const nothing = { ids: [], text: '' };
+    const chat = given.get(convId) ?? { n: 0, in: new Map() };
+    chat.n += 1;
+    given.set(convId, chat);
     const q = readMessage(text);
     const k = kind ?? messageKind(q.own);
     if (!q.t || k === 'danger') return nothing;
     if (k === 'chat' || ((need ?? thinkNeed(q.own)) === 'none' && k !== 'fact' && k !== 'serious' && k !== 'counsel' && !ASKS.test(q.t))) return nothing; // small talk, a plain command
-    if (!q.about.size && !q.when) return nothing;
     const world = WORLD.test(q.t) && !isFirstPerson(q.own);
     const direct = ASKS_OWN.test(q.t) && isFirstPerson(q.own);
     const bad = k === 'serious' || k === 'counsel' || isBadNews(q.own);
     const bar = THRESHOLD * (1 + 0.35 * Math.log2(Math.max(1, q.about.size / LONG)));
-    const had = given.get(convId) ?? new Set();
-    const live = store.items().filter((m) => !readPhrase(m) /* said, not brought to mind */ && (m.state === 'live' || (direct && m.state === 'done')) && !(locked && ['thread', 'own', 'joke'].includes(m.kind)) && !had.has(m.id) && !(m.sources.length && m.sources.every((s) => s.convId === convId))); // what he said in this very chat is still there
+    const had = chat.in;
+    const live = store.items().filter((m) => !readPhrase(m) /* said, not brought to mind */ && (m.state === 'live' || (direct && m.state === 'done')) && !(locked && ['thread', 'own', 'joke'].includes(m.kind)) && !(m.sources.length && m.sources.every((s) => s.convId === convId))); // what he said in this very chat is still there
     const may = (m, r) => (!world || r.person || r.subjects !== 1) && (!m.sensitive || (!tainted && clearlyAbout(m, r, q))) && (m.kind !== 'joke' || (!bad && now() - new Date(m.lastUsed ?? 0) >= JOKE_REST * DAY));
-    const found = live.map((m) => { const r = match(m, q); return { m, r, score: r.score * (direct ? 1 : 0.6 + 0.4 * m.vivid) }; }).filter(({ m, r, score }) => score >= bar && may(m, r)).sort((a, b) => b.score - a.score || b.m.vivid - a.m.vivid);
+    const found = (!q.about.size && !q.when ? [] : live).map((m) => { const r = match(m, q); return { m, r, score: r.score * (direct ? 1 : 0.6 + 0.4 * m.vivid) }; }).filter(({ m, r, score }) => score >= bar && may(m, r)).sort((a, b) => b.score - a.score || b.m.vivid - a.m.vivid);
     const picked = found.slice(0, MOST.memories).map(({ m }) => ({ id: m.id, line: say(m) }));
     // one step on: something else about the same person
     const first = found.find((f) => f.r.person);
@@ -107,16 +112,28 @@ export function createRecall({ store, conversations = null, now = () => new Date
       if (beside) picked.push({ id: beside.id, line: say(beside) });
     }
     // the diary is a summary: what he said himself always goes before it
-    const entry = picked.length || locked ? null : store.episodes().filter((e) => !had.has(e.id) && e.convId !== convId).map((e) => { const m = { ...e, kind: 'episode' }; const r = match(m, q); return { m, r, score: r.score }; }).filter(({ m, r, score }) => score >= ENTRY * bar / THRESHOLD && r.subjects > 1 && may(m, r)).sort((a, b) => b.score - a.score)[0];
+    const entry = picked.length || locked || (!q.about.size && !q.when) ? null : store.episodes().filter((e) => e.convId !== convId).map((e) => { const m = { ...e, kind: 'episode' }; const r = match(m, q); return { m, r, score: r.score }; }).filter(({ m, r, score }) => score >= ENTRY * bar / THRESHOLD && r.subjects > 1 && may(m, r)).sort((a, b) => b.score - a.score)[0];
     if (entry) picked.push({ id: entry.m.id, line: sayEntry(entry.m) });
+
+    // Like a person he does not lose it with the next sentence: "another one?" after a recipe for his sister is still about her. Not beside a
+    // question about the world, and nothing delicate or funny: those need his word for them each time.
+    if (!world) {
+      const ago = (id) => chat.n - (had.get(id) ?? -Infinity);
+      const still = live.filter((m) => ago(m.id) <= LINGER && !m.sensitive && m.kind !== 'joke' && !picked.some((p) => p.id === m.id)).sort((a, b) => ago(a.id) - ago(b.id));
+      picked.push(...still.map((m) => ({ id: m.id, line: say(m), still: true })));
+    }
 
     const out = [];
     let left = voice ? MOST.chars / 2 : MOST.chars;
-    for (const p of picked) if (out.length < (voice ? MOST.spoken : MOST.memories) && p.line.length + 1 <= left) { out.push(p); left -= p.line.length + 1; }
+    for (const p of picked) {
+      if (had.has(p.id)) p.line += ' [in mind since before in this chat: go by it, do not tell him again]';
+      if (out.length < (voice ? MOST.spoken : MOST.memories) && p.line.length + 1 <= left) { out.push(p); left -= p.line.length + 1; }
+    }
     if (!out.length) return nothing;
     const ids = out.map((p) => p.id);
-    given.set(convId, new Set([...had, ...ids]));
-    try { store.touch(ids); } catch { /* the disk refuses: the reply matters more than the wear of a memory */ }
+    const fresh = ids.filter((id) => !had.has(id)); // one chat makes a memory stronger once, however long it stays with one subject
+    for (const p of out) if (!p.still) had.set(p.id, chat.n);
+    if (fresh.length) try { store.touch(fresh); } catch { /* the disk refuses: the reply matters more than the wear of a memory */ }
     return { ids, text: out.map((p) => p.line).join('\n') };
   }
 

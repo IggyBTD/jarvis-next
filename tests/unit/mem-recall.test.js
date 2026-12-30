@@ -91,14 +91,14 @@ test('a joke rests after use and never stands beside bad news', (t) => {
   assert.deepEqual(names('The toaster is broken'), ['toast']);
 });
 
-test('the limits: four, 700 characters, once in a chat, less when spoken, nothing learned in this very chat, long texts need more', (t) => {
+test('the limits: four, 700 characters, less when spoken, nothing learned in this very chat, long texts need more', (t) => {
   const { store, recall } = rig(t, []);
   for (let i = 0; i < 9; i++) store.put({ kind: 'fact', text: `Garden note ${'abcdefghi'[i]}: ${`${'klmnopqrs'[i].repeat(7)} `.repeat(26)}`, cues: ['garden'] });
   const a = recall.forTurn({ text: 'What shall I do in the garden?', convId: 'c-a' });
   assert.ok(a.ids.length > 1 && a.ids.length <= 4 && a.text.length <= 700, `${a.ids.length} ${a.text.length}`);
   assert.doesNotMatch(a.text, /m-[0-9a-f]/);
-  const b = recall.forTurn({ text: 'And the garden after that?', convId: 'c-a' });
-  assert.ok(!b.ids.some((id) => a.ids.includes(id)));
+  const b = recall.forTurn({ text: 'And the garden after that?', convId: 'c-a' }); // they come again since 2026-12-30 (owner, RV-27), within the same limits
+  assert.ok(b.ids.length > 1 && b.ids.length <= 4 && b.text.length <= 700, `${b.ids.length} ${b.text.length}`);
   assert.ok(recall.forTurn({ text: 'What shall I do in the garden?', convId: 'c-v', voice: true }).ids.length <= 2);
   store.put({ kind: 'fact', text: 'Is building a kayak', cues: ['kayak'], sources: [{ convId: 'c-k', ts: '1', quote: 'I am building a kayak' }] });
   assert.equal(recall.forTurn({ text: 'What wood should I use for a kayak?', convId: 'c-k' }).ids.length, 0);
