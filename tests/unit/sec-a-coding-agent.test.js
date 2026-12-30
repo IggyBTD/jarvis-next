@@ -382,6 +382,7 @@ test('Accept edits: Auto and Manual are unchanged; Plan still runs nothing', asy
   const p = bridge({ mode: 'plan', protect: () => [ROOT, DATA] });
   await p.bash('node build.js'); await p.ask({ permission: 'edit', patterns: ['src/a.js'] });
   assert.deepEqual(p.asked, []);
+  assert.equal(p.replies.length, 2, 'both are answered: a request left open would hang OpenCode');
   assert.ok(p.replies.every((r) => r === 'reject'), p.replies.join(', '));
 });
 
