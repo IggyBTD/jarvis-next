@@ -24,21 +24,23 @@ export function createDigest({ llm, queue, google, summarizeTelemetry, cfg, data
 
   // google: anything with calendar() and gmailUnread(); in the server that is sources.js, which covers every connected account.
   async function run({ manual = false, date = localParts(now(), timezone).date } = {}) {
-    if (!manual && fs.existsSync(fileFor(date))) return readJson(fileFor(date));
+    const before = fs.existsSync(fileFor(date)) ? readJson(fileFor(date)) : null;
+    // the day's digest is kept, but not one made by hand (at 01:00 it is not yet the morning's) or one that could not read everything
+    if (!manual && before && !before.manual && !before.incomplete) return before;
     const sections = {};
-    let authError = false;
+    let authError = false, incomplete = false;
     const signIn = []; // the connected accounts whose sign-in has ended
     const t = now();
     const fail = (name, e) => {
-      if (e instanceof AuthError) { authError = true; bus.publish('auth.banner', { reason: e.message }); }
+      if (e instanceof AuthError) { authError = true; bus.publish('auth.banner', { reason: e.message }); } else if (name !== 'telemetry') incomplete = true;
       sections[name] = { ok: false, note: e instanceof AuthError ? `Google sign-in problem: ${e.message}` : `unavailable: ${clip(e.message, 120)}` };
       log(`digest ${name}: ${e.message}`);
     };
-    // Accounts that did not answer, beside what the others gave. A sign-in that ended needs the person.
+    // Accounts that did not answer, beside what the others gave. A sign-in that ended needs the person; the rest is worth another try.
     const section = (name, list, data) => {
       const failed = list.failed ?? [];
       for (const f of failed) {
-        if (f.auth) { authError = true; if (!signIn.includes(f.label)) signIn.push(f.label); }
+        if (f.auth) { authError = true; if (!signIn.includes(f.label)) signIn.push(f.label); } else incomplete = true;
         log(`digest ${name}: ${f.label}: ${f.message ?? 'sign-in ended'}`);
       }
       const note = failed.length ? `Not read: ${failed.map((f) => `${f.label} (${f.auth ? 'sign-in ended' : f.message})`).join('; ')}.` : '';
@@ -83,11 +85,14 @@ export function createDigest({ llm, queue, google, summarizeTelemetry, cfg, data
     const md = [`# Digest ${date}`, ...Object.entries({ calendar: 'Calendar', gmail: 'Mail', telemetry: 'Overnight' }).filter(([k]) => sections[k]).map(([k, title]) => `## ${title}\n\n${sections[k].ok ? sections[k].markdown : sections[k].note}`)].join('\n\n');
     const authNote = signIn.length ? `A sign-in has ended, so the digest is incomplete. Connect ${signIn.join(', ')} again under Settings, Accounts.` : undefined;
     if (authNote) bus.publish('auth.banner', { reason: authNote });
-    const digest = { date, createdAt: new Date(t).toISOString(), authError, ...(authNote ? { authNote } : {}), sections, markdown: md };
+    const digest = { date, createdAt: new Date(t).toISOString(), authError, ...(authNote ? { authNote } : {}), ...(manual ? { manual: true } : {}), ...(incomplete ? { incomplete: true } : {}), sections, markdown: md };
     writeFileAtomic(fileFor(date), JSON.stringify(digest, null, 2));
     writeFileAtomic(path.join(dir, `${date}.md`), md);
-    bus.publish('digest.ready', { date });
+    // a second try that is no better is not announced again
+    if (manual || !before?.incomplete || !incomplete) bus.publish('digest.ready', { date });
     if (authError) bus.publish('digest.error', { reason: authNote ?? 'Google sign-in needs to be redone: run node scripts/google-auth.js on the PC' });
+    // thrown after the digest is saved, so that there is one to read meanwhile: the scheduler then tries again
+    if (incomplete && !manual) throw new Error('some of the digest could not be read');
     return digest;
   }
 
