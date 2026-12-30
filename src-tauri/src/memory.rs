@@ -481,27 +481,37 @@ pub fn doctor(root: &Path) -> Doctor {
 
 // --- Tauri commands ----------------------------------------------------------
 
-#[tauri::command]
+// The commands run off the window's thread, several at once, so what writes takes turns: two saves of one file would
+// share its temp file.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn my_turn() -> std::sync::MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command(async)]
 pub fn memory_save(request: SaveRequest) -> Result<Memory, String> {
+    let _turn = my_turn();
     save(&vault_root(), request)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn memory_search(query: String, scope: Option<String>, limit: Option<usize>) -> SearchResult {
     search(&vault_root(), &query, scope.as_deref(), limit.unwrap_or(5))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn memory_read(id: String) -> Result<Memory, String> {
     read(&vault_root(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn memory_set_status(id: String, status: String) -> Result<Memory, String> {
+    let _turn = my_turn();
     set_status(&vault_root(), &id, &status)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn memory_doctor() -> Doctor {
     doctor(&vault_root())
 }

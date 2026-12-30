@@ -141,37 +141,48 @@ pub fn skills_in(root: &Path) -> Vec<SkillFile> {
     out
 }
 
-#[tauri::command]
+// The commands run off the window's thread, several at once, so what writes takes turns: two saves of one file would
+// share its temp file.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn my_turn() -> std::sync::MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command(async)]
 pub fn session_save(id: String, meta: String, history: String) -> Result<(), String> {
+    let _turn = my_turn();
     save_in(&sessions_dir(), &id, &meta, &history)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_list() -> Vec<serde_json::Value> {
     list_in(&sessions_dir())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_load(id: String) -> Result<String, String> {
     load_in(&sessions_dir(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_search(query: String) -> Vec<serde_json::Value> {
     search_in(&sessions_dir(), &query, 30)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_delete(id: String) -> Result<(), String> {
+    let _turn = my_turn();
     delete_in(&sessions_dir(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_export(id: String, text: String) -> Result<String, String> {
+    let _turn = my_turn();
     export_in(&sessions_dir(), &id, &text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn skills_list() -> Vec<SkillFile> {
     skills_in(&root_dir())
 }

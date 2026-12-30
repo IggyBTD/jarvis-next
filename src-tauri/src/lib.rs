@@ -94,8 +94,8 @@ pub fn run() {
       sessions::session_search,
       os_actions::os_run_step,
       web::web_set_allowed,
-      web::web_search,
-      web::web_fetch,
+      web::commands::web_search,
+      web::commands::web_fetch,
       sessions::session_export,
       sessions::skills_list,
     ])

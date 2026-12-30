@@ -92,7 +92,7 @@ fn run(_step: &Step) -> Result<String, String> {
     Err("routines only run on Windows for now".into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn os_run_step(step: Step) -> Result<String, String> {
     check(&step)?;
     run(&step)

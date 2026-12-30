@@ -179,7 +179,6 @@ pub fn parse_searxng(json: &str, limit: usize) -> Result<Vec<Hit>, String> {
 }
 
 /// searxng: base URL of your own SearXNG (it may be on this machine); otherwise DuckDuckGo.
-#[tauri::command]
 pub fn web_search(query: String, searxng: Option<String>) -> Result<Vec<Hit>, String> {
     check_allowed()?;
     let q = query.trim();
@@ -212,7 +211,6 @@ pub struct Page {
 }
 
 /// A page's readable text, MAX_TEXT characters from `start` (characters, not bytes).
-#[tauri::command]
 pub fn web_fetch(url: String, start: Option<usize>) -> Result<Page, String> {
     check_allowed()?;
     let parsed = reqwest::Url::parse(url.trim()).map_err(|e| format!("not a web address: {e}"))?;
@@ -227,6 +225,64 @@ pub fn web_fetch(url: String, start: Option<usize>) -> Result<Page, String> {
     let from = start.unwrap_or(0).min(chars.len());
     let to = (from + MAX_TEXT).min(chars.len());
     Ok(Page { url: final_url, title, text: chars[from..to].iter().collect(), total: chars.len(), start: from })
+}
+
+/// The commands the window calls. A plain command runs on the window's thread, which would freeze it for as long as a
+/// site takes. reqwest's blocking client may not run inside the async runtime either, so it gets a blocking thread.
+pub mod commands {
+    use super::{Hit, Page};
+
+    pub async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+        tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())
+    }
+
+    #[tauri::command]
+    pub async fn web_search(query: String, searxng: Option<String>) -> Result<Vec<Hit>, String> {
+        off_thread(move || super::web_search(query, searxng)).await?
+    }
+
+    #[tauri::command]
+    pub async fn web_fetch(url: String, start: Option<usize>) -> Result<Page, String> {
+        off_thread(move || super::web_fetch(url, start)).await?
+    }
+}
+
+#[cfg(test)]
+mod review_thread_tests {
+    use super::commands::off_thread;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn blocking_requests_work_off_the_callers_thread() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let _ = s.read(&mut [0; 1024]);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+        });
+        let here = std::thread::current().id();
+        let got = tauri::async_runtime::block_on(off_thread(move || {
+            assert_ne!(std::thread::current().id(), here);
+            // made and dropped there, which panics inside the async runtime itself
+            reqwest::blocking::Client::builder().no_proxy().build().unwrap().get(url).send().unwrap().text().unwrap()
+        }));
+        assert_eq!(got.unwrap(), "ok");
+    }
+
+    #[test]
+    fn no_slow_command_runs_on_the_window_thread() {
+        for (file, source) in [("web", include_str!("web.rs")), ("sessions", include_str!("sessions.rs")), ("memory", include_str!("memory.rs")), ("instincts", include_str!("instincts.rs")), ("os_actions", include_str!("os_actions/mod.rs"))] {
+            let lines: Vec<&str> = source.lines().map(str::trim).collect();
+            for (i, line) in lines.iter().enumerate() {
+                if *line != "#[tauri::command]" {
+                    continue;
+                }
+                // the switch only stores a flag
+                assert!(lines[i + 1].starts_with("pub async fn") || lines[i + 1].starts_with("pub fn web_set_allowed"), "{file}: {}", lines[i + 1]);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

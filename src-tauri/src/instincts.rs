@@ -229,33 +229,45 @@ pub fn promote(root: &Path, id: &str) -> Result<Instinct, String> {
     Ok(i)
 }
 
-#[tauri::command]
+// The commands run off the window's thread, several at once, so what writes takes turns: two saves of one file would
+// share its temp file.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn my_turn() -> std::sync::MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command(async)]
 pub fn instinct_add(request: AddRequest) -> Result<Instinct, String> {
+    let _turn = my_turn();
     add(&vault_root(), request)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn instinct_list(include_retired: Option<bool>) -> Vec<Instinct> {
     list(&vault_root(), include_retired.unwrap_or(false))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn instinct_top(limit: Option<usize>, min_confidence: Option<f64>) -> Vec<Instinct> {
     top(&vault_root(), limit.unwrap_or(6), min_confidence.unwrap_or(0.7))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn instinct_adjust(id: String, delta: f64, note: Option<String>) -> Result<Instinct, String> {
+    let _turn = my_turn();
     adjust(&vault_root(), &id, delta, note)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn instinct_retire(id: String) -> Result<Instinct, String> {
+    let _turn = my_turn();
     retire(&vault_root(), &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn instinct_promote(id: String) -> Result<Instinct, String> {
+    let _turn = my_turn();
     promote(&vault_root(), &id)
 }
 
