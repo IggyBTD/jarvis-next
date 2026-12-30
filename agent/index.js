@@ -19,12 +19,13 @@ import { checkProxy, isReplyRoute, replyBodyOk } from '../shared/proxy-routes.js
 import { PROOF_HEADER, needsProof, wantsProof, createProofCheck } from '../shared/server-proof.js';
 
 const MAX_BODY = 1024 * 1024;
+const MAX_UPLOAD = 36_000_000; // the files of /browser/view_upload come inside the body; the same cap as the server's (api/http.js)
 
-function readRaw(req) {
+function readRaw(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
-    req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('data', (c) => { size += c.length; if (size > max) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
@@ -56,8 +57,8 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
   registry.events?.on('event', (e) => { const line = `data: ${JSON.stringify({ sidecar: 'desktop', ...e })}\n\n`; for (const r of sseClients) r.write(line); });
 
   // The body of a request that needs the server's signature; throws (403, with what to do) when it has none. The machine token is not enough.
-  async function signedBody(req) {
-    const raw = await readRaw(req);
+  async function signedBody(req, max) {
+    const raw = await readRaw(req, max);
     const why = proof.check(req.headers[PROOF_HEADER], req.method, req.url, raw);
     if (why) { log(`refused an unproven ${req.method} to ${String(req.url).slice(0, 120).replace(/[^\w/.-]/g, '?')}: ${why}`); throw Object.assign(new Error(why), { status: 403 }); }
     return raw;
@@ -107,7 +108,7 @@ export function createAgent({ cfg, machineId, registry, sidecars = {}, terminals
         const sc = sidecars[side[1]];
         if (!sc?.proxy) return send(res, 503, { error: `${side[1]} is not running on this machine` });
         if (!needsProof(req.method, req.url) && !(wantsProof(req.method, req.url) && proof.fingerprint())) return sc.proxy(req, res, sub);
-        const raw = await signedBody(req);
+        const raw = await signedBody(req, side[1] === 'browser' && sub === '/view_upload' ? MAX_UPLOAD : MAX_BODY);
         if (isReplyRoute(side[1], sub)) {
           const body = parse(raw);
           if (!replyBodyOk(body)) return send(res, 403, { error: 'a permission answer may only be once or reject' });
