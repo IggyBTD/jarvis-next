@@ -2,6 +2,7 @@
 // in; a token for reading only works too, and GitHub then refuses the changes). The github_*_write and github_pull_request tools change
 // things: each goes through the router's approval, and what removes something, merges, or sets what runs on GitHub's machines is T3.
 import { AuthError, loadToken } from '../digest/google.js';
+import { unknownWhen } from './writes/outcome.js';
 import { clip } from '../../shared/util.js';
 import { accountPicker, pickOne } from './account-pick.js';
 
@@ -21,7 +22,8 @@ export function createGithub({ token, tokenFile, fetchImpl = fetch, base = API }
       let t = token;
       if (!t) { try { t = loadToken(tokenFile)?.token; } catch { /* unreadable */ } }
       if (!t) throw new AuthError('The saved GitHub token cannot be read.');
-      const res = await fetchImpl(`${base}${path}`, { method, headers: { authorization: `Bearer ${t}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'jarvis', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+      const asked = fetchImpl(`${base}${path}`, { method, headers: { authorization: `Bearer ${t}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'jarvis', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+      const res = await (method === 'GET' ? asked : asked.catch(unknownWhen('GitHub made the change', 'on GitHub')));
       if (res.ok) return res.status === 204 ? null : res.json();
       if (res.status === 401) throw new AuthError('GitHub does not accept this token (wrong, deleted or past its end date).');
       const said = (await res.json().catch(() => ({})))?.message ?? '';

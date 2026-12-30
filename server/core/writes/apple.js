@@ -3,6 +3,7 @@
 import { withMailbox, mailLogin, person, calendarsOf, dav } from '../apple-tools.js';
 import { AuthError } from '../../digest/google.js';
 import { mime } from './mime.js';
+import { noAnswer } from './outcome.js';
 
 const SMTP = { host: 'smtp.mail.me.com', port: 587, secure: false, requireTLS: true };
 const ICLOUD = /@(icloud|me|mac)\.com$/i;
@@ -30,6 +31,8 @@ export const mail = {
     const t = nodemailer.createTransport({ ...SMTP, ...l.smtp, auth: { user: from, pass: l.token }, connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 30_000 });
     let r;
     try { r = await t.sendMail({ envelope: { from, to: [...m.to, ...m.cc, ...m.bcc] }, raw }); } catch (e) {
+      // lost on the way after the connection stood: it may be out (account-writes.js says so)
+      if (noAnswer(e) && !/^(Connection timeout|Greeting never received)$/.test(e.message)) throw e;
       throw e.code === 'EAUTH' ? new AuthError('Apple does not accept this app-specific password for sending mail.') : new Error(`iCloud Mail did not send it (${e.response ?? e.code ?? e.message})`);
     } finally { t.close(); }
     // Apple's server only passes the mail on: the copy in Sent is ours to make. The mail is out, so a failure here is a note, not an error.

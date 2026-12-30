@@ -2,6 +2,7 @@
 // nothing), and notion_write to change pages. Best with an internal connection that reaches only the pages the person picked for it; without
 // its insert and update capabilities Notion refuses the changes. Each change goes through the router's approval.
 import { AuthError, loadToken } from '../digest/google.js';
+import { unknownWhen } from './writes/outcome.js';
 import { clip } from '../../shared/util.js';
 import { onePart } from '../../shared/doc-text.js';
 import { accountPicker, pickOne } from './account-pick.js';
@@ -21,7 +22,9 @@ export function createNotion({ token, tokenFile, fetchImpl = fetch, base = API }
       let t = token;
       if (!t) { try { t = loadToken(tokenFile)?.token; } catch { /* unreadable */ } }
       if (!t) throw new AuthError('The saved Notion token cannot be read.');
-      const res = await fetchImpl(`${base}${path}`, { method, headers: { authorization: `Bearer ${t}`, 'notion-version': VERSION, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+      const asked = fetchImpl(`${base}${path}`, { method, headers: { authorization: `Bearer ${t}`, 'notion-version': VERSION, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+      // a search is a POST too: only what makes or changes a page
+      const res = await (method === 'PATCH' || (method === 'POST' && path === '/pages') ? asked.catch(unknownWhen('Notion made the change', 'in Notion')) : asked);
       if (res.ok) return res.json();
       if (res.status === 401) throw new AuthError('Notion does not accept this token (wrong or withdrawn).');
       const said = (await res.json().catch(() => ({})))?.message ?? '';
