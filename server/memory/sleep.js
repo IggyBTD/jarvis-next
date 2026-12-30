@@ -80,7 +80,9 @@ export function createSleep({ store, ask, timezone, now, log, learning }) {
   // Threads: over by their date, or because a later diary entry says so.
   async function threads() {
     const days = num(today());
-    for (const t of live('thread')) if (t.at && days - num(t.at) > THREAD_OVER) store.change(t.id, { state: 'done' }, { by: 'jarvis' });
+    // one he brought back after it was over stays: its last use is that late
+    const back = (t) => !!t.lastUsed && num(localDate(t.lastUsed, timezone)) - num(t.at) > THREAD_OVER;
+    for (const t of live('thread')) if (t.at && days - num(t.at) > THREAD_OVER && !back(t)) store.change(t.id, { state: 'done' }, { by: 'jarvis' });
     const open = live('thread').filter((t) => t.sources.length).slice(0, 20);
     const since = open.reduce((a, t) => (newest(t) < a ? newest(t) : a), '9');
     const later = freshDays().filter((e) => e.to > since).slice(-20);

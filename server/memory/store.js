@@ -167,6 +167,7 @@ export function createStore({ dataDir, now = () => new Date(), onChange = () => 
         if (by === 'user') Object.assign(n, { by: 'user', sure: 'told', strength: Math.max(n.strength, 0.9) });
         if (isDelicate(n.text) && p.sensitive !== false) n.sensitive = true;
       }
+      if (by === 'user' && i.state !== 'live' && n.state === 'live') n.lastUsed = iso(); // "Keep it in mind": fresh, or it fades again this night
       swap(n);
       if (by === 'user' && (reworded || n.state !== 'live')) keepState({ story: storyWithout(id) }); // until the night rewrites it
       onChange();
