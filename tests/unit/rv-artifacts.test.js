@@ -49,3 +49,26 @@ test('artifacts without an id in one reply stay apart', () => {
   assert.deepEqual(ids(tag('id="a" title="Plan"', 'one') + tag('id="a" title="Plan"', 'two')), ['a', 'a']); // the model's own id: a new version
   assert.notEqual(ids(tag('title="Отчёт"', 'one'))[0], ids(tag('title="Смета"', 'one'))[0]);
 });
+
+test('a tag written as code is words, not an artifact', () => {
+  for (const reply of [
+    'Write it like this:\n```html\n<jarvis-artifact id="x" type="html">\n<script>1</script>\n</jarvis-artifact>\n```\nThat is all.',
+    '~~~\n<jarvis-artifact id="x">y</jarvis-artifact>\n~~~',
+    'Use the `<jarvis-artifact>` tag. It takes an id.',
+    'Use the ``<jarvis-artifact id="x">`` tag. It takes an id.',
+    'Use the `<jarvis-artifact', // still being written
+    'Still writing:\n```\n<jarvis-artifact id="x">',
+    'The board is `<jarvis-board layout="split" />` here.',
+  ]) assert.deepEqual(parseReply(reply).map((p) => p.kind), ['text'], reply);
+  // a fence or a backtick before a real tag does not hide it
+  const after = parseReply('```js\n1\n```\nA lone ` mark.\n\n<jarvis-artifact id="a" type="code">\n```js\n2\n```\n</jarvis-artifact>\nThen `<jarvis-artifact>`.');
+  assert.deepEqual(after.map((p) => p.kind), ['text', 'artifact', 'text']);
+  assert.equal(after[1].content, '2');
+});
+
+test('a ">" inside a title does not end the tag', () => {
+  const [p] = parseReply('<jarvis-artifact id="c" title="a > b" type="code">x</jarvis-artifact>');
+  assert.deepEqual([p.title, p.content, p.complete], ['a > b', 'x', true]);
+  assert.equal(parseReply('<jarvis-artifact id="c" title="a > b')[0].opening, true);
+  assert.equal(parseReply("<jarvis-artifact id=c title=Bob's>x</jarvis-artifact>")[0].content, 'x');
+});
