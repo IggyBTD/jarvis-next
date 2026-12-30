@@ -79,16 +79,17 @@ export function createTelemetry({ bus, dataDir, providers, intervals = { pc: 100
 
   function flush(machine, bucket) {
     if (!bucket?.n) return;
-    const avg = Object.fromEntries(Object.entries(bucket.sum).map(([k, v]) => [k, Number((v / bucket.n).toFixed(2))]));
+    const avg = Object.fromEntries(Object.entries(bucket.sum).map(([k, v]) => [k, Number((v / bucket.count[k]).toFixed(2))]));
     try { fs.appendFileSync(dayFile(dir, bucket.minute), `${JSON.stringify({ ts: new Date(bucket.minute).toISOString(), machine, samples: bucket.n, avg, max: bucket.max, min: bucket.min })}\n`); } catch (e) { log(`telemetry log write failed: ${e.message}`); }
   }
   function record(machine, metrics, t) {
     const minute = minuteOf(t);
     let b = buckets.get(machine);
-    if (!b || b.minute !== minute) { flush(machine, b); b = { minute, n: 0, sum: {}, max: {}, min: {} }; buckets.set(machine, b); }
+    if (!b || b.minute !== minute) { flush(machine, b); b = { minute, n: 0, count: {}, sum: {}, max: {}, min: {} }; buckets.set(machine, b); }
     b.n += 1;
     for (const [k, v] of Object.entries(metrics)) {
       if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      b.count[k] = (b.count[k] ?? 0) + 1; // a value can be missing from a sample
       b.sum[k] = (b.sum[k] ?? 0) + v;
       b.max[k] = Math.max(b.max[k] ?? v, v);
       b.min[k] = Math.min(b.min[k] ?? v, v);
