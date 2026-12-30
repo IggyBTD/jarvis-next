@@ -40,7 +40,7 @@ function service(routes) {
     seen.push({ method, url: u, body, type: init.headers?.['content-type'], match: init.headers?.['if-match'] });
     const hit = routes.find(([re]) => re.test(`${method} ${u}`));
     const [status, out] = !hit ? [404, { message: 'Not Found' }] : Array.isArray(hit[1]) && typeof hit[1][0] === 'number' ? hit[1] : [200, hit[1]];
-    return { ok: status < 400, status, json: async () => out, text: async () => out };
+    return { ok: status < 400, status, json: async () => out, text: async () => out, arrayBuffer: async () => Buffer.from(String(out)) };
   };
   return { fetchImpl, seen, changes: () => seen.filter((s) => s.method !== 'GET') };
 }
