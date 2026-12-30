@@ -12,7 +12,7 @@ import { meshIcon, feedMesh, feedMeshTotal, resetMeshFeed, restMesh } from './no
 import { renderBlocks, highlightCode, codeHead } from './markdown.js';
 import { setMathText } from './inline-math.js';
 import { parseReply, splitEnding, quietEnding } from './tool-router.js';
-import { upsertArtifact } from './artifacts.js';
+import { upsertArtifact, reserveKey, setArtifactContext } from './artifacts.js';
 import { runCommand, registerCommandHost, hasCommand } from './commands.js';
 import { getModelHealth } from './model-panel.js';
 import { estimateTokens, shouldCompact, trimToolResults, findCut, summaryRequest, applySummary } from './context-manager.js';
@@ -40,7 +40,7 @@ import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
 import { statsLine } from './reply-stats.js';
 import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, undoStep, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
-import { opening, keepPrivate } from './private-chat.js';
+import { opening, keepPrivate, isPrivateChat } from './private-chat.js';
 import { skeletonHtml } from './skeleton.js';
 
 const input = document.getElementById('hud-chat-input');
@@ -335,10 +335,12 @@ function renderAssistant(el, content, { done, quiet = false }) {
       if (blocks.length) parts.push({ kind: 'md', blocks });
       continue;
     }
+    if (p.id) p.id = reserveKey(p.id); // the card, its tab and the store go by the key of this chat
     parts.push({ kind: 'html', html: artifactCard(p, done) });
     // a part of its own: the card counts characters and is made again on every paint, the skeleton must not be
     if (!p.complete && !done) { parts.push({ kind: 'html', html: skeletonHtml(p.opening ? '' : p.type) }); if (!quiet) openSkeleton(p); }
     if (p.id && p.content && (p.complete || done)) {
+      // p.id is the key already, and the store knows a key of this chat as its own
       const { changed } = upsertArtifact({ ...p, partial: !p.complete, saved: quiet });
       // A source file has nothing to preview: it is already written out in the session, so it
       // gets no panel of its own unless the user clicks its card. Everything else opens beside it.
@@ -1122,6 +1124,8 @@ function saveNow(messages = history) {
   saving = saving.then(() => saveSession(meta, copy)).then(changed, (e) => { if (window.__TAURI_INTERNALS__) toast(`This chat could not be saved: ${e.message ?? e}`); }); // a plain browser cannot save
 }
 const flushSave = () => { if (saveTimer) saveNow(); }; // before the open chat is left
+// which chat an artifact belongs to, and which may be shown from outside it (artifacts.js)
+setArtifactContext({ chat: () => (serverMode() ? getConvId() : session.id), locked: () => chatLock.status !== 'open', isPrivate: isPrivateChat });
 const announceName = (animate) => document.dispatchEvent(new CustomEvent('jarvis:session-name', { detail: { id: session.id, name: session.name, animate } }));
 const startSession = (keep = {}) => { session = { id: newSessionId(), name: '', created: Date.now(), ...keep }; openDraft(null); announceName(false); };
 

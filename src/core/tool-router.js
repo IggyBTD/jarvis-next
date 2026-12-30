@@ -46,7 +46,8 @@ function unfence(content) {
   return c.replace(/\s+$/, '');
 }
 
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// letters and digits of any language: a title in another script is a name too
+const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 // A saved reply can carry the reason it ended in its own words: they are for the model. Shown, they are a note under the reply, as when it
 // happened: { text, ended }. The first is the server's (orchestrator.js), the others are local mode's (chat-ui.js).
@@ -65,6 +66,8 @@ export function parseReply(text) {
   const pushText = (t) => { if (t.trim()) parts.push({ kind: 'text', text: t }); };
   let pos = 0;
   let count = 0;
+  const named = new Set(); // ids this reply made up so far, for those the model gave none
+  const ownId = (id) => { let out = id; for (let n = 2; named.has(out); n++) out = `${id}-${n}`; named.add(out); return out; };
 
   while (pos < text.length) {
     const a = text.indexOf(OPEN, pos);
@@ -112,7 +115,7 @@ export function parseReply(text) {
     const title = attrs.title || 'Untitled';
     parts.push({
       kind: 'artifact',
-      id: attrs.id || slug(title) || `artifact-${count}`,
+      id: attrs.id || ownId(slug(attrs.title ?? '') || `artifact-${count}`),
       type: ARTIFACT_TYPES.includes(attrs.type) ? attrs.type : 'code',
       title,
       lang: attrs.lang || '',

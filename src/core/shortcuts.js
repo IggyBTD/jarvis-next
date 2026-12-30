@@ -3,7 +3,7 @@
 // They work while typing in the message field. /keys lists them in the app.
 import { isWhiteboardMode, enterWhiteboardMode, exitWhiteboardMode, toggleSettings } from './whiteboard-mode.js';
 import { toggleWidget, openWidget, openArtifact, closePanelById, openPanelIds } from './whiteboard.js';
-import { listArtifacts } from './artifacts.js';
+import { visibleArtifacts } from './artifacts.js';
 import { zoomBy, zoomReset } from './zoom.js';
 import { toggleLatexMode } from './latex-mode.js';
 
@@ -35,7 +35,7 @@ export const SHORTCUTS = [
   ];
 
 function togglePanelNumber(n) {
-  const artifact = listArtifacts()[n - 1];
+  const artifact = visibleArtifacts()[n - 1];
   if (!artifact) return;
   if (openPanelIds().includes(artifact.id)) closePanelById(artifact.id);
   else openArtifact(artifact.id);

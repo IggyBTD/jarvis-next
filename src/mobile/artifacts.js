@@ -2,16 +2,18 @@
 // and the list for the Artifacts tab, found by reading the artifact tags out of your recent chats on the server.
 import { skeletonHtml } from '../core/skeleton.js';
 import { parseReply } from '../core/tool-router.js';
-import { upsertArtifact, getArtifact, listArtifacts } from '../core/artifacts.js';
+import { upsertArtifact, getArtifact, listArtifacts, reserveKey, setArtifactContext, isVisible } from '../core/artifacts.js';
 import { buildSrcdoc } from '../core/artifact-renderer.js';
 import { icon, setIcon } from '../icons/index.js';
-import { listChats, getChat } from './link.js';
+import { listChats, getChat, state, chatLock } from './link.js';
 import { openSheet } from './sheets.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const KIND = { html: 'Page', svg: 'Image', mermaid: 'Diagram', chart: 'Chart', markdown: 'Document', code: 'Code', table: 'Table' };
 export const kindOf = (a) => KIND[a.type === 'code' && a.lang ? 'code' : a.type] ?? 'Artifact';
-const origin = new Map(); // artifact id -> { chat, at } for the list
+const origin = new Map(); // artifact key -> { chat, at } for the list
+// an artifact belongs to its chat (two chats often pick the same id), and one of a private chat is shown only there
+setArtifactContext({ chat: () => state.conv.id, locked: () => chatLock.status !== 'open' });
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // the card shown in the conversation where a reply made an artifact
@@ -22,7 +24,12 @@ function card(p, done) {
 export function cardHtml(p, done = false) { // done: nothing more is coming, so an artifact without its end stays that way
   return card(p, done) + (p.complete || done ? '' : skeletonHtml(p.opening ? '' : p.type));
 }
-export const register = (p, chat, saved = false) => { if (p.id && p.content && p.complete) { upsertArtifact({ ...p, saved }); if (!origin.has(p.id)) origin.set(p.id, { chat: chat ?? '', at: Date.now() }); } };
+// p: a part of a reply in the open chat; its id becomes the key the card opens
+export const register = (p, conv, saved = false) => {
+  if (!p.id) return;
+  p.id = reserveKey(p.id);
+  if (p.content && p.complete) { upsertArtifact({ ...p, saved, private: !!conv.private }); if (!origin.has(p.id)) origin.set(p.id, { chat: conv.title ?? '', at: Date.now() }); }
+};
 
 export async function openArtifact(id) {
   const a = getArtifact(id);
@@ -61,15 +68,19 @@ export async function scan(limit = 12) {
   try { chats = (await listChats()).slice(0, limit); } catch { return list(); }
   await Promise.all(chats.map(async (c) => {
     if (seen.get(c.id) === c.updatedAt) return;
-    seen.set(c.id, c.updatedAt);
     try {
       const { messages } = await getChat(c.id);
       for (const m of messages) {
         if (m.role !== 'assistant' || typeof m.content !== 'string' || !m.content.includes('<jarvis-artifact')) continue;
-        for (const p of parseReply(m.content)) if (p.kind === 'artifact') { upsertArtifact(p); if (p.complete && p.id) origin.set(p.id, { chat: c.title || 'New chat', at: Date.parse(c.updatedAt) }); }
+        for (const p of parseReply(m.content)) if (p.kind === 'artifact' && p.id && p.content) {
+          // saved: a changed chat is read whole again, and a version that is there is not added a second time
+          const { id } = upsertArtifact({ ...p, partial: !p.complete, saved: true, chat: c.id, private: !!c.private });
+          if (p.complete) origin.set(id, { chat: c.title || 'New chat', at: Date.parse(c.updatedAt) });
+        }
       }
+      seen.set(c.id, c.updatedAt); // only now: a chat that could not be read is tried again
     } catch { /* a chat that cannot be read is skipped */ }
   }));
   return list();
 }
-export const list = () => listArtifacts().filter((a) => a.versions.some((v) => !v.partial)).map((a) => ({ a, from: origin.get(a.id) })).sort((x, y) => (y.from?.at ?? 0) - (x.from?.at ?? 0));
+export const list = () => listArtifacts().filter((a) => isVisible(a) && a.versions.some((v) => !v.partial)).map((a) => ({ a, from: origin.get(a.id) })).sort((x, y) => (y.from?.at ?? 0) - (x.from?.at ?? 0));

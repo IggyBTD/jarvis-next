@@ -2,7 +2,8 @@
 // Files, Terminal, Background tasks, Overview, System, Server; an artifact opens as a tab too. Every tab closes with its x or the middle
 // button, is dragged to another place, and shrinks when there are many; closing the last one closes the panel. The panel's own tabs and
 // their order come back after a restart (a terminal does not: its shell is gone).
-import { getArtifact, onArtifactsChange } from './artifacts.js';
+import { getArtifact, keyOf, isVisible, onArtifactsChange } from './artifacts.js';
+import { chatLock } from './server-link.js';
 import { buildSrcdoc } from './artifact-renderer.js';
 import { renderMarkdown, highlightCode } from './markdown.js';
 import { currentPage, setPage, setWorkspaceShown, isWhiteboardMode } from './whiteboard-mode.js';
@@ -22,7 +23,7 @@ const SYSTEM = 'system';
 const isWidgetId = (id) => !!kindOf(id) && !getArtifact(id); // one of the panel's own tabs (panel-tabs.js), not an artifact
 
 export const fileNameFor = (a) => {
-  const base = (a.id || 'artifact').replace(/[^\w.-]+/g, '-');
+  const base = (a.id || 'artifact').replace(/[^\p{L}\p{N}_.-]+/gu, '-');
   return `${base}.${a.type === 'code' ? (a.lang || 'txt') : EXTENSIONS[a.type]}`;
 };
 
@@ -494,7 +495,7 @@ export function openArtifact(id, { auto = false } = {}) {
 // one layout); the order is kept and the first named tab is shown. Ids that name nothing are
 // ignored; artifact tabs not listed are closed (their artifacts stay in the chat).
 export function applyBoardSpec({ panels: ids = [] }) {
-  const wanted = [...new Set(ids)].filter((id) => getArtifact(id));
+  const wanted = [...new Set(ids.map((id) => keyOf(id) ?? id))].filter((id) => getArtifact(id));
   const wantSystem = ids.includes(SYSTEM);
   if (!wanted.length && !wantSystem) return;
   full?.leave();
@@ -512,6 +513,13 @@ export function applyBoardSpec({ panels: ids = [] }) {
     activate(wanted[0]);
   }
 }
+
+// Another chat was opened or the chats were locked: a tab of what may not be shown from here goes.
+function closeHidden() {
+  for (const id of [...tabs.keys()]) { const a = getArtifact(id); if (a && !isVisible(a)) closeTab(id); }
+}
+document.addEventListener('jarvis:session-name', closeHidden);
+chatLock.onChange(closeHidden);
 
 export const panelCount = () => [...tabs.keys()].filter((id) => !isWidgetId(id)).length;
 export function closePanelById(id) {

@@ -12,7 +12,7 @@ import { listModes, getMode, unloadAll } from './llm-client.js';
 import routinesConfig from '../../config/routines.json';
 import webConfig from '../../config/web.json';
 import { getSwitches, onSwitchChange } from './switches.js';
-import { upsertArtifact, getArtifact } from './artifacts.js';
+import { upsertArtifact, getArtifact, keyOf } from './artifacts.js';
 import { openArtifact, openWidget, closePanelById, openPanelIds } from './whiteboard.js';
 import { enterWhiteboardMode, exitWhiteboardMode, isWhiteboardMode } from './whiteboard-mode.js';
 import { createActionRunner } from './action-runner.js';
@@ -97,7 +97,7 @@ const actions = registry.actions.map((a) => (a.name === 'switch_model' ? withEnu
   : a.name === 'run_routine' ? withEnum(a, 'name', routines.map((r) => r.name))
   : a));
 
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // --- result text for the model, and the card data for the UI -----------------------------------
@@ -133,9 +133,9 @@ const handlers = {
 
   async open_panel({ title, id, type = 'markdown', content = '', lang = '' }) {
     let panelId = id ? slug(id) : slug(title) || 'panel';
-    if (!id) for (let n = 2; getArtifact(panelId); n++) panelId = `${slug(title) || 'panel'}-${n}`;
-    upsertArtifact({ id: panelId, type, title, lang, content });
-    openArtifact(panelId);
+    const there = (x) => getArtifact(keyOf(x)); // in this chat
+    if (!id) for (let n = 2; there(panelId); n++) panelId = `${slug(title) || 'panel'}-${n}`;
+    openArtifact(upsertArtifact({ id: panelId, type, title, lang, content }).id);
     return `Opened panel "${title}" (id ${panelId}).`;
   },
 
@@ -145,7 +145,7 @@ const handlers = {
   },
 
   async close_panel({ id }) {
-    const what = closePanelById(id);
+    const what = closePanelById(keyOf(id) ?? id);
     if (!what) return { content: `No open panel with id "${id}". Open: ${openPanelIds().join(', ') || 'none'}.`, display: null };
     return `Closed ${what} "${id}".`;
   },
