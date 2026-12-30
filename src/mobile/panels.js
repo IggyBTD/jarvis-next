@@ -211,10 +211,12 @@ export function openSettings() {
   const personal = el('textarea', 'm-personal'); Object.assign(personal, { rows: 5, placeholder: 'For example: I am a student. Keep answers short.', maxLength: 3000 }); personal.setAttribute('aria-label', 'Personalisation');
   const saveRow = el('div', 'm-pad m-saverow'); const saveNote = el('span', 'm-hint', ''); const save = el('button', 'm-text-btn', 'Save'); save.type = 'button';
   let savedText = '';
+  personal.disabled = save.disabled = true; // until the PC's text is here: an empty box saved would wipe it
   personal.addEventListener('input', () => { saveNote.textContent = personal.value === savedText ? '' : 'Unsaved'; });
   save.addEventListener('click', async () => { const r = await savePersonal(personal.value); if (r.ok) { savedText = r.personal; personal.value = savedText; saveNote.textContent = 'Saved. It applies to the next message.'; } else saveNote.textContent = r.error; });
   saveRow.append(saveNote, save);
-  getPrompt().then((p) => { sysText.textContent = p.system; savedText = p.personal ?? ''; personal.value = savedText; }).catch(() => { sysText.textContent = 'The server did not answer.'; });
+  getPrompt().then((p) => { sysText.textContent = p.system; savedText = p.personal ?? ''; personal.value = savedText; personal.disabled = save.disabled = false; })
+    .catch(() => { sysText.textContent = 'The server did not answer.'; saveNote.textContent = 'Your text could not be loaded, so it cannot be changed now.'; });
 
   content.append(
     group('Computer', comp),

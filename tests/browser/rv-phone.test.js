@@ -223,3 +223,55 @@ test('the desktop link keeps to the open chat too', async () => {
   hold = () => false;
   await ctx.close();
 });
+
+// ---- personalisation is not saved before it has been read -----------------------------------------------------------------------
+// /api/prompt is answered here: `answer(ok)` lets the waiting request through or fails it.
+async function promptRoutes(p) {
+  const saved = [];
+  const waiting = [];
+  await p.route(/\/api\/prompt$/, async (route) => {
+    const ok = await new Promise((done) => waiting.push(done));
+    return ok ? route.fulfill({ json: { target: 'pc', system: 'SYSTEM', personal: 'What I wrote earlier.', max: 3000, notes: 0 } }) : route.fulfill({ status: 500, json: {} });
+  });
+  await p.route(/\/api\/prompt\/personal$/, (route) => { saved.push(route.request().postDataJSON().text); return route.fulfill({ json: { personal: route.request().postDataJSON().text } }); });
+  return { saved, answer: async (ok) => { await waitFor(() => waiting.length > 0, { timeout: 8000 }); waiting.splice(0).forEach((done) => done(ok)); } };
+}
+
+test('phone: personalisation cannot be saved while it loads or after it failed to', async () => {
+  await reload();
+  const prompts = await promptRoutes(page);
+  const save = page.locator('.m-saverow button');
+  for (const ok of [false, true]) {
+    await page.dispatchEvent('#m-title', 'click');
+    await page.waitForSelector('.m-personal');
+    assert.equal(await save.isDisabled(), true);
+    assert.equal(await page.locator('.m-personal').isDisabled(), true);
+    await prompts.answer(ok);
+    if (!ok) {
+      await page.waitForFunction(() => /could not be loaded/i.test(document.querySelector('.m-saverow').textContent));
+      assert.equal(await save.isDisabled(), true);
+      await reload();
+    }
+  }
+  await page.waitForFunction(() => !document.querySelector('.m-saverow button').disabled);
+  assert.equal(await page.inputValue('.m-personal'), 'What I wrote earlier.');
+  assert.deepEqual(prompts.saved, []);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('desktop: personalisation cannot be saved while it loads or after it failed to', async () => {
+  const { ctx, desk } = await openDesktop();
+  const prompts = await promptRoutes(desk);
+  await desk.evaluate("import('/src/core/whiteboard-mode.js').then((m) => m.openSettings('prompts'))");
+  const off = () => desk.evaluate(() => [document.getElementById('prompt-save').disabled, document.getElementById('prompt-personal').disabled]);
+  assert.deepEqual(await off(), [true, true], 'while it loads');
+  await prompts.answer(false);
+  await desk.waitForFunction(() => /not reachable/i.test(document.getElementById('prompt-status').textContent));
+  assert.deepEqual(await off(), [true, true], 'after it failed');
+  await desk.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:page'))); // the page is shown again: it is asked again
+  await prompts.answer(true);
+  await desk.waitForFunction(() => !document.getElementById('prompt-save').disabled);
+  assert.equal(await desk.inputValue('#prompt-personal'), 'What I wrote earlier.');
+  assert.deepEqual(prompts.saved, []);
+  await ctx.close();
+});

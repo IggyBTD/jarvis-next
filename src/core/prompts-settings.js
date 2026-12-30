@@ -16,9 +16,14 @@ if (sys && area) {
   const say = (t) => { status.textContent = t; };
   const dirty = () => { const left = max - area.value.length; say(area.value === saved ? '' : left < 200 ? `Unsaved. ${left} characters left.` : 'Unsaved'); };
   area.addEventListener('input', dirty);
+  // Nothing can be saved until the box holds what was read from where it would be saved to: an empty or other text would overwrite it.
+  let from = ''; // 'server' or 'local'
+  const lock = () => { area.disabled = $('prompt-save').disabled = from !== (serverMode() ? 'server' : 'local'); };
+  lock();
 
   async function paint() {
     if (currentPage() !== 'settings') return;
+    lock();
     if (serverMode()) {
       try {
         const r = await serverFetch('/prompt');
@@ -31,6 +36,8 @@ if (sys && area) {
         saved = j.personal ?? '';
         if (document.activeElement !== area) area.value = saved;
         area.maxLength = max;
+        from = 'server';
+        lock();
         dirty();
         return;
       } catch { sys.textContent = 'The server did not answer.'; say('Not saved: the server is not reachable'); return; }
@@ -41,6 +48,8 @@ if (sys && area) {
     try { saved = localStorage.getItem(LOCAL_PERSONAL_KEY) ?? ''; } catch { saved = ''; }
     if (document.activeElement !== area) area.value = saved;
     area.maxLength = max;
+    from = 'local';
+    lock();
     dirty();
   }
 
