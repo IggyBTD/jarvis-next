@@ -7,7 +7,7 @@ import { cleanBody } from './google-tools.js';
 import { login, READ, WRITE } from '../accounts/microsoft-accounts.js';
 import { readJson, clip } from '../../shared/util.js';
 import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
-import { span } from './calendar-span.js';
+import { span, nearest, localIso } from './calendar-span.js';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const HINT = ' If it keeps happening, remove the account on the Accounts page and connect it again.';
@@ -51,7 +51,8 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
   return { api };
 }
 
-export function registerMicrosoftTools(router, { accounts, clientFile, create = createMicrosoft, now = Date.now }) {
+// timeZone: the user's; calendar times are given on that clock
+export function registerMicrosoftTools(router, { accounts, clientFile, create = createMicrosoft, now = Date.now, timeZone }) {
   const clients = new Map();
   const clientFor = (a) => { const k = `${a.id} ${a.can ?? ''} ${a.signed ?? ''}`; if (!clients.has(k)) clients.set(k, create({ clientFile, tokenFile: a.tokenFile, can: a.can })); return clients.get(k); }; // new rights or a new sign-in, new client
   const label = (a) => a.email || a.name;
@@ -86,8 +87,12 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     return gather(account, async (g, a) => {
       // ponytail: each account's default calendar only; add /me/calendars if shared or school calendars are needed
       const j = await g.api(`/me/calendarView?startDateTime=${q(from.toISOString())}&endDateTime=${q(to.toISOString())}&$orderby=start/dateTime&$top=250&$select=id,subject,start,end,location,isAllDay,isCancelled`, { prefer: 'outlook.timezone="UTC"' });
-      const iso = (t) => (t?.dateTime ? new Date(`${t.dateTime.slice(0, 19)}Z`).toISOString() : undefined);
-      return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: iso(e.start), end: iso(e.end), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
+      const when = (t, allDay) => {
+        if (!t?.dateTime) return undefined;
+        const utc = `${t.dateTime.slice(0, 19)}Z`;
+        return allDay ? nearest(utc) : timeZone ? localIso(Date.parse(utc), timeZone) : new Date(utc).toISOString();
+      };
+      return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: when(e.start, e.isAllDay), end: when(e.end, e.isAllDay), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
 

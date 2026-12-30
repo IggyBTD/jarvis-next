@@ -7,7 +7,7 @@ import { clip } from '../../shared/util.js';
 import { accountPicker } from './account-pick.js';
 import { cleanBody, stripHtml } from './google-tools.js';
 import { MAX_FILE } from '../../shared/doc-text.js';
-import { span } from './calendar-span.js';
+import { span, localIso } from './calendar-span.js';
 
 const IMAP = { host: 'imap.mail.me.com', port: 993, secure: true };
 const DAV = 'https://caldav.icloud.com/';
@@ -183,11 +183,12 @@ export function appleLogin(a, opts = {}) {
 }
 export const mailLogin = (l) => { if (!l.mailUser) throw new Error('this Apple Account has no iCloud Mail connected'); return { ...l, user: l.mailUser }; };
 
-export function registerAppleTools(router, { accounts, opts = {}, now = Date.now }) {
+export function registerAppleTools(router, { accounts, opts = {}, now = Date.now, timeZone }) {
   const { gather, firstOf } = accountPicker({ service: 'Apple', accounts, clientFor: (a) => appleLogin(a, opts) });
   const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
 
-  reg('apple_calendar_events', ({ account, days = 7, from }) => gather(account, async (l, who) => (await events(l, days, now(), from)).map((e) => ({ account: who, ...e })))
+  const local = (t, allDay) => (t && !allDay && timeZone ? localIso(Date.parse(t), timeZone) : t);
+  reg('apple_calendar_events', ({ account, days = 7, from }) => gather(account, async (l, who) => (await events(l, days, now(), from)).map((e) => ({ account: who, ...e, start: local(e.start, e.allDay), end: local(e.end, e.allDay) })))
     .then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)).slice(0, 100) })));
   reg('apple_mail_search', ({ account, query, max = 10, unread }) => gather(account, async (l, who) => (await searchMail(mailLogin(l), { query, unread, max })).map((m) => ({ account: who, ...m }))));
   reg('apple_mail_read', async ({ account, id, ids, full }) => {

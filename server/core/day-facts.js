@@ -5,6 +5,7 @@ import { createGoogle } from '../digest/google.js';
 import { createMicrosoft } from './microsoft-tools.js';
 import { appleLogin, events as appleEvents } from './apple-tools.js';
 import { localParts } from './scheduler.js';
+import { nearest } from './calendar-span.js';
 
 const BACK = 21, AHEAD = 22, DAY = 86_400_000, TTL = 15 * 60_000, AGAIN = 60_000;
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -76,7 +77,6 @@ export function findFacts(events, { now, timeZone, partial = false }) {
 
 // ---- the calendars -------------------------------------------------------------------------------------------------------------
 const q = encodeURIComponent;
-const nearest = (iso) => new Date(Date.parse(iso) + DAY / 2).toISOString().slice(0, 10); // Microsoft gives an all-day event as two midnights
 
 // All calendars of an account, a school's or a subscribed one too: that is where exams are. One that fails is left out; if all do, the account did not answer.
 const mine = (ids, fallback) => (ids.length ? ids.slice(0, 10) : [fallback]);

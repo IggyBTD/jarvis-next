@@ -203,11 +203,11 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const googleFiles = registerGoogleTools(router, { accounts, clientFile: resolveData(cfg, cfg.digest.google.clientFile) });
   const msClientFile = path.join(cfg.dataDir, 'tokens', 'microsoft-client.json');
   const msAccounts = createMicrosoftAccounts({ dataDir: cfg.dataDir, clientFile: msClientFile });
-  const msFiles = registerMicrosoftTools(router, { accounts: msAccounts, clientFile: msClientFile });
+  const msFiles = registerMicrosoftTools(router, { accounts: msAccounts, clientFile: msClientFile, timeZone: cfg.schedules.timezone });
   const tokenAccounts = Object.fromEntries([['github', checkGithub, tidyGithub], ['notion', checkNotion, tidyNotion], ['apple', checkApple, tidyApple]].map(([provider, check, tidy]) => [provider, createTokenAccounts({ provider, dataDir: cfg.dataDir, check, tidy })]));
   registerGithubTools(router, { accounts: tokenAccounts.github });
   registerNotionTools(router, { accounts: tokenAccounts.notion });
-  const appleFiles = registerAppleTools(router, { accounts: tokenAccounts.apple });
+  const appleFiles = registerAppleTools(router, { accounts: tokenAccounts.apple, timeZone: cfg.schedules.timezone });
   registerAttachmentTools(router, { services: { google: { accounts, ...googleFiles }, microsoft: { accounts: msAccounts, ...msFiles }, apple: { accounts: tokenAccounts.apple, ...appleFiles } } });
   registerComputerTools(router, bus, shownRoutines);
   registerTransfer(router, { machines: cfg.machines.machines });
