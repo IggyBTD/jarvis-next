@@ -101,7 +101,7 @@
         </div>
         <div id="chat-host">
           <div id="chat-stack">
-            <div id="chat-empty"><span class="logo logo-lg" data-mesh-logo="hero" aria-label="JARVIS"></span><h2><span id="greet">Hello</span><b>.</b></h2><p id="greet-sub">Running locally on this PC.</p></div>
+            <div id="chat-empty"><span class="logo logo-lg" data-mesh-logo="hero" aria-label="JARVIS"></span><h2><span id="greet">Hello</span><b>.</b></h2><p id="greet-sub"></p></div>
             <div id="chat-output" role="log" aria-live="polite" aria-label="Conversation"></div>
             <div id="composer-dock">
               <div id="link-banner" role="status"></div>
@@ -314,8 +314,7 @@
         </div>
         <div class="set-card" id="set-server" data-section="server">
           <h2>JARVIS server</h2>
-          <p>Run the model, the tools and the approvals on your PC, and use this app as a light client. Off keeps the original behaviour: this app talks to LM Studio directly and controls only this computer.</p>
-          <div class="set-row"><label for="srv-enabled">Use the JARVIS server</label><input type="checkbox" role="switch" id="srv-enabled"></div>
+          <p>The model, the tools, the approvals and your chats are on the PC, in the JARVIS server. This window connects to it.</p>
           <div class="set-row"><label for="srv-url">Server address</label><input type="text" id="srv-url" class="set-input" placeholder="ws://pc:7410" autocomplete="off" spellcheck="false"></div>
           <div class="set-row"><label for="srv-code">Pairing code</label><input type="text" id="srv-code" class="set-input" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" spellcheck="false" autocapitalize="characters"><button type="button" class="av-btn" id="srv-pair">Pair</button></div>
           <div class="set-row"><label for="srv-token">Device token</label><input type="password" id="srv-token" class="set-input" placeholder="filled in by pairing" autocomplete="off" spellcheck="false"></div>

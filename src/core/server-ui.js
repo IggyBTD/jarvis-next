@@ -5,7 +5,7 @@ import { isShown, shownOrder } from './models-shown.js';
 import { askWords } from '../../shared/steps.js';
 
 import { isPrivate } from './private-chat.js';
-import { onServerPc, setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, serverFetch, isOnline, fetchModels, chooseModel, retry } from './server-link.js';
+import { onServerPc, setCodeBackend, state, onLink, serverMode, setTarget, replyGate, getSettings, saveSettings, requestDigest, fetchAudit, wakePc, abortAgentTask, dismissReminder, newConversation, serverFetch, isOnline, fetchModels, chooseModel, retry, isSetUp, NOT_SET_UP } from './server-link.js';
 import './point-at.js'; // "Ask about this": what was pointed at on the PC's screen, into the message box
 import { reportService } from './service-status.js';
 import { renderMarkdown } from './markdown.js';
@@ -114,7 +114,7 @@ function paintModelChip(on) {
 $('model-chip').addEventListener('click', () => { if (serverMode()) renderModelList(); });
 
 function paintTarget() {
-  const on = serverMode();
+  const on = isSetUp();
   paintModelChip(on);
   sw.hidden = !on;
   if (navServer) navServer.hidden = !on; // classic only: the nodes design has a Server tab in the panel
@@ -131,8 +131,7 @@ function paintTarget() {
 sw.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setTarget(b.dataset.target)));
 
 function paintService() {
-  const s = getSettings();
-  if (!serverMode()) { reportService('server', 'idle', s.enabled ? 'add the address and token in Settings' : 'not in use'); return; }
+  if (!isSetUp()) { reportService('server', 'idle', 'add the address and token in Settings'); return; }
   if (state.status === 'online') {
     const pc = state.machines.pc?.online;
     const mac = state.machines.mac?.online;
@@ -149,27 +148,26 @@ let notSent = false;
 let bannerTimer = 0;
 function paintBanner() {
   clearTimeout(bannerTimer);
-  if (!serverMode() || isOnline()) { downSince = 0; notSent = false; banner.replaceChildren(); return; }
+  if (isOnline()) { downSince = 0; notSent = false; banner.replaceChildren(); return; }
   downSince ||= Date.now();
-  const wait = notSent ? 0 : downSince + GRACE_MS - Date.now();
+  const unpaired = !isSetUp();
+  const wait = notSent || unpaired ? 0 : downSince + GRACE_MS - Date.now();
   if (wait > 0) { bannerTimer = setTimeout(paintBanner, wait); return; }
   const refused = state.status === 'refused';
   const text = [notSent && 'Your message was not sent.',
-    refused ? state.lastError : state.status === 'connecting' ? 'Connecting to the JARVIS server...' : 'JARVIS server is offline. Trying to reconnect.'].filter(Boolean).join(' ');
-  const kind = refused ? 'refused' : 'offline';
+    unpaired ? NOT_SET_UP : refused ? state.lastError : state.status === 'connecting' ? 'Connecting to the JARVIS server...' : 'JARVIS server is offline. Trying to reconnect.'].filter(Boolean).join(' ');
+  const kind = unpaired ? 'unpaired' : refused ? 'refused' : 'offline';
   if (!banner.firstChild || banner.dataset.kind !== kind) {
     banner.dataset.kind = kind;
-    banner.replaceChildren(el('span', { className: 'srv-state', dataset: refused ? { state: 'bad' } : {} }), refused ? button('Open Settings', () => openSettings('server')) : button('Retry now', retry));
+    banner.replaceChildren(el('span', { className: 'srv-state', dataset: refused ? { state: 'bad' } : {} }), refused || unpaired ? button('Open Settings', () => openSettings('server')) : button('Retry now', retry));
   }
   if (banner.firstChild.textContent !== text) banner.firstChild.textContent = text; // said once, not on every paint; the button keeps its focus
 }
 document.addEventListener('jarvis:not-sent', () => { notSent = true; paintBanner(); });
 
 const greetSub = $('greet-sub');
-const greetLocal = greetSub.textContent; // each design has its own words for running without the server
 function paintWhere() {
-  greetSub.textContent = !serverMode() ? greetLocal
-    : isPrivate() ? 'JARVIS will not remember this chat.'
+  greetSub.textContent = isPrivate() ? 'JARVIS will not remember this chat.'
     : isOnline() || state.status === 'connecting' ? '' : 'Not connected to JARVIS on your PC.'; // said only when something is wrong
 }
 
@@ -291,7 +289,7 @@ function tabContent() {
     const mac = state.telemetry.mac;
     if (mac && !mac.offline) conn.push(row('Mac now', [mac.metrics.CPU_Load != null && `CPU ${Math.round(mac.metrics.CPU_Load)}%`, mac.metrics.Memory_Usage != null && `memory ${mac.metrics.Memory_Usage} of ${mac.metrics.Memory_Total} GB`, mac.metrics.Battery_Percent != null && `battery ${mac.metrics.Battery_Percent}%`].filter(Boolean).join(', ')));
     if (h.machines?.pc && !h.machines.pc.online) conn.push(button('Wake the PC', async () => toast((await wakePc()).message)));
-  } else if (!serverMode()) conn.push(el('div', { className: 'srv-empty', textContent: 'Turn on "Use the JARVIS server" in Settings.' }));
+  } else if (!isSetUp()) conn.push(el('div', { className: 'srv-empty', textContent: NOT_SET_UP }));
   out.push(card('Connection', '', ...conn));
 
   const waiting = state.pending;
@@ -366,10 +364,10 @@ function beep() {
 }
 
 // ---- settings card ---------------------------------------------------------------------------------------------------
-const f = { enabled: $('srv-enabled'), url: $('srv-url'), token: $('srv-token'), mac: $('srv-mac'), status: $('srv-status') };
-function fillSettings() { const s = getSettings(); f.enabled.checked = s.enabled; f.url.value = s.url; f.token.value = s.token; f.mac.value = s.pcMac; }
+const f = { url: $('srv-url'), token: $('srv-token'), mac: $('srv-mac'), status: $('srv-status') };
+function fillSettings() { const s = getSettings(); f.url.value = s.url; f.token.value = s.token; f.mac.value = s.pcMac; }
 function paintSettingsStatus() {
-  f.status.textContent = !getSettings().enabled ? 'Off' : state.status === 'online' ? 'Connected' : state.status === 'connecting' ? 'Connecting...' : state.status === 'refused' ? state.lastError : 'Not connected. Retrying.';
+  f.status.textContent = !isSetUp() ? 'Not connected to a server yet' : state.status === 'online' ? 'Connected' : state.status === 'connecting' ? 'Connecting...' : state.status === 'refused' ? state.lastError : 'Not connected. Retrying.';
 }
 const fullAddress = (v) => { const a = v.trim(); return !a || /^[a-z]+:\/\//i.test(a) ? a : `ws://${a}`; }; // "192.168.1.5:7410" is an address too
 // Pairing this window: the code from the PC (node scripts/devices.js pair desktop, or Add device on a paired desktop). The device token
@@ -389,13 +387,12 @@ $('srv-pair').addEventListener('click', async () => {
   $('srv-code').value = '';
   f.token.value = r.token;
   f.url.value = url;
-  saveSettings({ enabled: true, url, token: r.token, pcMac: f.mac.value.trim() });
-  f.enabled.checked = true;
+  saveSettings({ url, token: r.token, pcMac: f.mac.value.trim() });
   paint();
 });
 $('srv-save').addEventListener('click', () => {
   f.url.value = fullAddress(f.url.value);
-  saveSettings({ enabled: f.enabled.checked, url: f.url.value, token: f.token.value.trim(), pcMac: f.mac.value.trim() });
+  saveSettings({ url: f.url.value, token: f.token.value.trim(), pcMac: f.mac.value.trim() });
   paint();
 });
 fillSettings();
