@@ -576,6 +576,12 @@ fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Windows PowerShell 5.1 writes redirected output in the OEM code page, so é or ñ arrived as U+FFFD, and -Command turns
+/// every exit code into 0 or 1. Success is still judged by the last statement, as -Command does.
+fn powershell_script(command: &str) -> String {
+    format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8\n{command}\n$jarvisOk=$?\nif ($jarvisOk) {{ exit 0 }} elseif ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 1 }}")
+}
+
 pub fn run_command(root: &Path, command: &str, timeout_secs: Option<u64>) -> Result<CommandResult, String> {
     run_until(root, command, timeout_secs, &STOPS)
 }
@@ -592,7 +598,7 @@ fn run_until(root: &Path, command: &str, timeout_secs: Option<u64>, stops: &Atom
 
     let mut cmd = if cfg!(windows) {
         let mut c = Command::new("powershell.exe");
-        c.args(["-NoProfile", "-NonInteractive", "-Command", command]);
+        c.args(["-NoProfile", "-NonInteractive", "-Command"]).arg(powershell_script(command));
         c
     } else {
         let mut c = Command::new("sh");
@@ -1168,5 +1174,20 @@ mod review_path_tests {
         assert!(!glob_match("src/*.js", "src/deep/main.js"));
         assert!(!glob_match("src?main.js", "src/main.js"));
         assert!(!glob_match("**/*.js", "main.ts"));
+    }
+}
+
+#[cfg(test)]
+mod review_powershell_tests {
+    use super::*;
+
+    #[test]
+    fn powershell_writes_utf8_and_keeps_the_exit_code() {
+        let s = powershell_script("git status # note");
+        let lines: Vec<&str> = s.lines().collect();
+        assert_eq!(lines[0], "[Console]::OutputEncoding=[Text.Encoding]::UTF8");
+        assert_eq!(lines[1], "git status # note"); // on a line of its own, so a comment swallows nothing
+        assert_eq!(lines[2], "$jarvisOk=$?"); // read straight after the command
+        assert_eq!(lines[3], "if ($jarvisOk) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }");
     }
 }
