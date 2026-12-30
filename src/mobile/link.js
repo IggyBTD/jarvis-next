@@ -4,6 +4,7 @@
 //
 // iOS suspends a page's sockets when the app goes to the background, so the link reconnects the moment the app is visible again, and a reply
 // that was still being written comes back in the first `state` message (`conversation.streaming`).
+// A socket can also die without a close (Wi-Fi to cellular, a resumed page): it is asked for a sign of life (ping) and replaced without one.
 import { DEFAULT_EFFORT, EFFORTS } from '../../shared/effort.js';
 import { createOutbox } from '../core/outbox.js';
 import { createChatLock } from '../core/chat-lock.js';
@@ -123,6 +124,12 @@ let timer = 0;
 let attempts = 0;
 let wanted = false;
 let fresh = false; // a new connection whose first `state` has not come yet
+let unanswered = 0; // the timer of a ping nothing has come back for
+const heard = () => { clearTimeout(unanswered); unanswered = 0; }; // anything the server says is a sign of life
+function probe() {
+  if (unanswered || !send({ type: 'ping' })) return;
+  unanswered = setTimeout(() => { unanswered = 0; retry(); }, 4000);
+}
 
 export function connect() {
   if (!token) { setStatus('off'); return; }
@@ -142,11 +149,12 @@ export function connect() {
     fresh = true;
     socket.send(JSON.stringify({ type: 'hello', convId, clientId: `phone-${Math.random().toString(36).slice(2, 8)}`, version: '1' }));
   };
-  socket.onmessage = (ev) => { if (typeof ev.data === 'string') { try { handle(JSON.parse(ev.data)); } catch (e) { console.warn('[jarvis] bad message', e); } } };
+  socket.onmessage = (ev) => { heard(); if (typeof ev.data === 'string') { try { handle(JSON.parse(ev.data)); } catch (e) { console.warn('[jarvis] bad message', e); } } };
   socket.onerror = () => {};
   socket.onclose = () => {
     clearTimeout(stall);
     if (ws !== socket) return;
+    heard();
     ws = null;
     attempts += 1;
     state.attempts = attempts;
@@ -158,7 +166,7 @@ export function connect() {
 }
 const send = (obj) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; };
 export const isOnline = () => state.status === 'online';
-export function retry() { attempts = 0; clearTimeout(timer); try { ws?.close(); } catch { /* closed */ } ws = null; connect(); }
+export function retry() { attempts = 0; clearTimeout(timer); heard(); try { ws?.close(); } catch { /* closed */ } ws = null; connect(); }
 const reqId = () => Math.random().toString(36).slice(2, 10);
 
 function handle(m) {
@@ -174,6 +182,7 @@ function handle(m) {
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
       if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: () => {}, lost: (message, known) => giveBack(message, known, 'It did not reach the PC.') }); }
       return;
+    case 'pong': return;
     case 'chat.saved': outbox.take(m.id); return;
     case 'mode': state.permissionMode = m.mode; emit({ type: 'mode' }); return;
     case 'target.changed': state.target = m.to; emit({ type: 'target' }); return;
@@ -302,6 +311,13 @@ export const saveProjects = (projects) => api('/projects', { method: 'PUT', body
 export const deleteChat = async (id) => { await api(`/conversations/${id}`, { method: 'DELETE' }); setDraft(id, ''); };
 
 // iOS suspends sockets in the background: come back to a live link.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && wanted && !ws) { attempts = 0; connect(); } });
-window.addEventListener('online', () => { if (wanted && !ws) { attempts = 0; connect(); } });
-window.addEventListener('pageshow', (e) => { if (e.persisted && wanted && !ws) { attempts = 0; connect(); } }); // restored from the back-forward cache
+function comeBack() {
+  if (!wanted) return;
+  if (!ws || ws.readyState > 1) { attempts = 0; connect(); return; }
+  heard(); // a ping from before the page slept says nothing about now
+  probe();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) comeBack(); });
+window.addEventListener('online', comeBack);
+window.addEventListener('pageshow', (e) => { if (e.persisted) comeBack(); }); // restored from the back-forward cache
+setInterval(() => { if (!document.hidden) probe(); }, 25_000);

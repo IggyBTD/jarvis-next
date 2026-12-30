@@ -95,3 +95,61 @@ test('an answer lost on a dead connection leaves the approval there to answer ag
   assert.equal((await asked).approved, false);
   await sheetGone();
 });
+
+// ---- a dead connection is noticed -----------------------------------------------------------------------------------------------
+const wake = (event) => page.evaluate((e) => (e === 'online' ? window : document).dispatchEvent(new Event(e)), event);
+
+test('a socket that died without closing is replaced when the app is looked at again or the network is back', async () => {
+  for (const event of ['visibilitychange', 'online']) {
+    await reload();
+    const before = sockets.length;
+    wire().dead = true;
+    await wake(event);
+    await waitFor(() => sockets.length > before, { timeout: 8000 });
+    await online();
+  }
+});
+
+test('a live socket is kept: the ping is answered', async () => {
+  await reload();
+  const before = sockets.length;
+  await wake('visibilitychange');
+  await page.waitForTimeout(5000);
+  assert.ok(wire().sent.some((m) => m.includes('"ping"')), 'it asked');
+  assert.equal(sockets.length, before);
+});
+
+test('while the app stays open the connection is asked about now and then', async () => {
+  await page.clock.install();
+  await reload();
+  const before = sockets.length;
+  wire().dead = true;
+  await page.clock.runFor(26_000);
+  await page.clock.runFor(5_000);
+  await page.clock.resume();
+  await waitFor(() => sockets.length > before, { timeout: 8000 });
+});
+
+// ---- the desktop app's link, the same -------------------------------------------------------------------------------------------
+async function openDesktop() {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript((s) => localStorage.setItem('jarvis.server', s), JSON.stringify({ enabled: true, url: `ws://localhost:${VITE_PORT}`, token: api.uiToken }));
+  const desk = await ctx.newPage();
+  await tapWire(desk);
+  await desk.goto(`http://localhost:${VITE_PORT}/index.html`);
+  await desk.waitForFunction("import('/src/core/server-link.js').then((m) => m.state.status === 'online')", null, { timeout: 30000 });
+  return { ctx, desk };
+}
+
+test('the desktop app notices a dead connection too, and keeps a live one', async () => {
+  const { ctx, desk } = await openDesktop();
+  const before = sockets.length;
+  await desk.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await desk.waitForTimeout(5000);
+  assert.ok(wire().sent.some((m) => m.includes('"ping"')), 'it asked');
+  assert.equal(sockets.length, before, 'an answered ping changes nothing');
+  wire().dead = true;
+  await desk.evaluate(() => window.dispatchEvent(new Event('online')));
+  await waitFor(() => sockets.length > before, { timeout: 8000 });
+  await ctx.close();
+});

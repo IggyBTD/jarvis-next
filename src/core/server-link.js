@@ -103,6 +103,13 @@ let timer = 0;
 let attempts = 0;
 let wanted = false;
 let fresh = false; // a new connection whose first `state` has not come yet
+// A socket can die without a close (a Mac waking, another network): it is asked for a sign of life and replaced without one.
+let unanswered = 0; // the timer of a ping nothing has come back for
+const heard = () => { clearTimeout(unanswered); unanswered = 0; }; // anything the server says is a sign of life
+function probe() {
+  if (unanswered || !send({ type: 'ping' })) return;
+  unanswered = setTimeout(() => { unanswered = 0; retry(); }, 4000);
+}
 
 // The server usually runs on the PC this app runs on, and its LAN address changes (DHCP) while 127.0.0.1 does not. When the saved address
 // fails twice in the desktop app, the next tries go to the same port on this computer; if that fails twice too, back to the saved one.
@@ -148,11 +155,12 @@ export function connect() {
     fresh = true;
     socket.send(JSON.stringify({ type: 'hello', convId, clientId: `app-${Math.random().toString(36).slice(2, 8)}`, version: '1' }));
   };
-  socket.onmessage = (ev) => { if (typeof ev.data === 'string') handle(JSON.parse(ev.data)); else emit({ type: 'voice.audio', frame: new Uint8Array(ev.data) }); };
+  socket.onmessage = (ev) => { heard(); if (typeof ev.data === 'string') handle(JSON.parse(ev.data)); else emit({ type: 'voice.audio', frame: new Uint8Array(ev.data) }); };
   socket.onerror = () => {};
   socket.onclose = () => {
     clearTimeout(stall);
     if (ws !== socket) return;
+    heard();
     ws = null;
     attempts += 1;
     state.attempts = attempts;
@@ -173,8 +181,8 @@ async function checkToken() {
   else setStatus('offline');
 }
 // Retry now: the next try starts at once instead of when the wait is over.
-export function retry() { attempts = 0; clearTimeout(timer); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } connect(); }
-export function disconnect() { wanted = false; clearTimeout(timer); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } setStatus(serverMode() ? 'offline' : 'off'); }
+export function retry() { attempts = 0; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } connect(); }
+export function disconnect() { wanted = false; clearTimeout(timer); heard(); const s = ws; ws = null; try { s?.close(); } catch { /* closed */ } setStatus(serverMode() ? 'offline' : 'off'); }
 function reconnect() { disconnect(); attempts = 0; viaLoopback = !!window.__TAURI_INTERNALS__; if (serverMode()) { useTelemetrySource('server'); connect(); } else useTelemetrySource('local'); }
 
 const send = (obj) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; };
@@ -202,6 +210,7 @@ function handle(m) {
       if (m.conversation?.streaming && m.conversation.id === convId) emit({ type: 'resume', text: m.conversation.streaming.text });
       if (fresh) { fresh = false; outbox.settle({ load: loadMessages, arrived: (id) => emit({ type: 'chat.saved', id, late: true }), lost: (message, known) => emit({ type: 'chat.unsent', message, known, reason: 'Your message did not reach the server.' }) }); }
       return;
+    case 'pong': return;
     case 'chat.saved': outbox.take(m.id); emit(m); return;
     case 'screen.pointed': emit(m); return; // point-at.js
     case 'teach.state': answer(m.id, { ok: true }); emit(m); return; // teach.js
@@ -251,6 +260,17 @@ function handle(m) {
     default: emit(m);
   }
 }
+
+// Looked at again, or the network is back: a link that is down is tried at once, one that looks open is asked.
+function comeBack() {
+  if (!wanted || !serverMode()) return;
+  if (!ws || ws.readyState > 1) { attempts = 0; connect(); return; }
+  heard(); // a ping from before the computer slept says nothing about now
+  probe();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) comeBack(); });
+window.addEventListener('online', comeBack);
+setInterval(() => { if (!document.hidden) probe(); }, 25_000);
 
 // ---- actions ---------------------------------------------------------------------------------------------------------
 const notReachable = () => (state.status === 'connecting' ? 'Still connecting to the JARVIS server.' : 'The JARVIS server is not reachable. Nothing was sent, and nothing was run on this computer instead.');
