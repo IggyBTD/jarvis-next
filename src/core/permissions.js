@@ -9,9 +9,14 @@
 // the line is split at ; | || && and every part must be allowed on its own; anything that can run
 // more than it shows (a subshell, backticks, redirection, background &) is never allowed by a
 // rule and always falls back to asking.
+// The same line goes to sh or to PowerShell (agent.rs), and they read text differently: where the two could disagree about what
+// runs, the line asks. Rules match without case, as PowerShell does.
+
+import { destructiveCommand } from '../../shared/destructive.js';
+import { tokenize } from '../../shared/command-scope.js';
 
 const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-const globToRe = (pattern) => new RegExp(`^${pattern.split('*').map(escapeRe).join('.*')}$`, 's');
+const globToRe = (pattern) => new RegExp(`^${pattern.split('*').map(escapeRe).join('.*')}$`, 'si');
 
 export function parseRule(rule) {
   const m = String(rule).trim().match(/^([\w-]+)(?:\(([\s\S]*)\))?$/);
@@ -27,12 +32,19 @@ export function ruleMatches(rule, name, primary) {
 
 // --- shell command analysis ------------------------------------------------------------------
 
+// PowerShell takes curly quotes for quotes, long dashes for dashes and any Unicode space for a space, and reads nothing as
+// quoted after --%. None of that can be split here.
+const UNREADABLE = /[\u0085\u2013-\u2015\u2018-\u201e]|[^\S \t\r\n]|--%/;
+// A backslash escapes these in sh and is a plain letter in PowerShell (and in C:\Users), so the two read the line differently.
+const ESCAPABLE = /['"`$;|&<>(){}#\n\r]/;
+
 // Returns { segments, unsafe }. Quotes are respected: operators inside quotes are plain text, but
-// an expansion ($( or a backtick) is unsafe even inside double quotes.
+// an expansion ($ or a backtick) is unsafe even inside double quotes. A backslash is read as PowerShell
+// reads it, so what follows it still counts.
 export function splitCommand(command) {
   const segments = [];
   let current = '';
-  let unsafe = false;
+  let unsafe = UNREADABLE.test(command);
   let quote = null;
   const cut = () => { if (current.trim()) segments.push(current.trim()); current = ''; };
 
@@ -44,16 +56,17 @@ export function splitCommand(command) {
       if (c === "'") quote = null;
       continue;
     }
+    if (c === '\\' && ESCAPABLE.test(next ?? '')) unsafe = true;
     if (quote === '"') {
-      if (c === '\\' && next !== undefined) { current += c + next; i++; continue; }
-      if (c === '`' || (c === '$' && next === '(')) unsafe = true;
+      if (c === '`' || c === '$') unsafe = true;
       current += c;
       if (c === '"') quote = null;
       continue;
     }
     if (c === "'" || c === '"') { quote = c; current += c; continue; }
-    if (c === '\\' && next !== undefined) { current += c + next; i++; continue; }
-    if (c === '`' || c === '<' || c === '>' || (c === '$' && next === '(')) { unsafe = true; current += c; continue; }
+    if ('`<>(){}@$'.includes(c)) { unsafe = true; current += c; continue; }
+    // a quote inside a comment would otherwise swallow the lines after it
+    if (c === '#' && /^$|[\s;|&]/.test(command[i - 1] ?? '')) unsafe = true;
     if (c === '&' && next === '&') { cut(); i++; continue; }
     if (c === '&') { unsafe = true; current += c; continue; } // background job or call operator
     if (c === '|' && next === '|') { cut(); i++; continue; }
@@ -71,6 +84,15 @@ export const isBlockedCommand = (command, blocked = []) => blocked.some((re) => 
 export function compileBlocked(patterns) {
   return patterns.map((p) => new RegExp(p, 'i'));
 }
+
+// The program as it will run, whatever its spelling: no quotes, no folder, no .exe.
+const programName = (word) => word.replace(/["'\\](?=[\w.-])|["']/g, '').split(/[\\/]/).pop().replace(/\.exe$/i, '');
+const byName = (segment) => segment.replace(/^\S+/, programName);
+// The words of a part as each shell hands them over, so that r"m" file and /bin/rm file meet the rule for rm.
+const spellings = (segment) => [false, true].flatMap((posix) => {
+  const words = tokenize(segment, { posix })?.map((t) => t.word ?? t.op);
+  return words?.length ? [[programName(words[0]), ...words.slice(1)].join(' ')] : [];
+});
 
 // Commands whose first words are safe enough to offer "Always allow" as a prefix rule.
 const PREFIX_OK = {
@@ -105,15 +127,18 @@ export function decide({ name, primary, tier = 'ask', rules = {}, kind = null, b
   let parts = [primary];
   let analysis = null;
   if (kind === 'command' && primary != null) {
-    if (isBlockedCommand(String(primary), blocked)) return { decision: 'deny', reason: 'this command is on the blocked list' };
     analysis = splitCommand(String(primary));
-    parts = [primary, ...analysis.segments];
+    if ([String(primary), ...analysis.segments.map(byName)].some((c) => isBlockedCommand(c, blocked))) return { decision: 'deny', reason: 'this command is on the blocked list' };
+    parts = [primary, ...analysis.segments, ...analysis.segments.flatMap(spellings)];
   }
 
   if (anyMatch(rules.deny, name, parts)) return { decision: 'deny', reason: 'denied by a permission rule' };
   if (anyMatch(rules.ask, name, parts)) return { decision: 'ask', reason: 'a permission rule asks first' };
 
   if (analysis) {
+    // what deletes or publishes for good asks in every mode, whatever a rule or the tier says
+    const destructive = destructiveCommand(primary);
+    if (destructive) return { decision: 'ask', reason: destructive };
     // what can run more than it shows is never covered by a rule or by the action's own tier
     if (analysis.unsafe) return { decision: 'ask', reason: 'the command uses a subshell, redirection or background job' };
     const covered = analysis.segments.length > 0

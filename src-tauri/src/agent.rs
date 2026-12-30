@@ -901,3 +901,18 @@ mod tests {
         assert!(append_line(&dir, "audit.jsonl", "two\nlines").is_err());
     }
 }
+
+#[cfg(test)]
+mod review_blocklist_tests {
+    use super::*;
+
+    #[test]
+    fn the_blocked_list_catches_any_order_of_flags_and_quotes() {
+        for c in ["Remove-Item C:\\ -Recurse -Force", "Remove-Item -Recurse -Force \"C:\\\"", "ri C:\\ -r -fo", "rm -rf \"/\"", "rm -r -f '/'", "rm --recursive --force /", "rm -rf \"$HOME\""] {
+            assert!(blocked_reason(c).is_some(), "{c}");
+        }
+        for c in ["rm -rf node_modules", "rm -rf \"./build\"", "Remove-Item C:\\proj\\build -Recurse", "git commit -m \"do not rm -rf /\""] {
+            assert!(blocked_reason(c).is_none(), "{c}");
+        }
+    }
+}
