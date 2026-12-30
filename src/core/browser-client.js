@@ -49,13 +49,13 @@ export async function shot() {
   if (serverMode()) { // the active computer's browser, as a picture; unchanged pictures answer 304 and cost nothing
     const r = await osintFetch('/browser/shot', { headers: serverTag ? { 'if-none-match': serverTag } : {}, cache: 'no-store' });
     if (r.status === 304) return undefined;
-    if (r.status !== 200) return null;
+    if (r.status !== 200) { serverTag = ''; return null; } // the view goes blank: the next picture has to come again
     serverTag = r.headers.get('etag') ?? '';
     return { src: URL.createObjectURL(await r.blob()), url: decodeURIComponent(r.headers.get('x-url') ?? ''), title: '' };
   }
   const res = await fetch(`${BASE}/shot?since=${frame}`, { cache: 'no-store' });
   if (res.status === 204) return res.headers.get('X-Open') === '0' ? null : undefined;
-  if (!res.ok) return null;
+  if (!res.ok) { frame = -1; return null; }
   frame = Number(res.headers.get('X-Frame') ?? -1);
   return { src: URL.createObjectURL(await res.blob()), url: decodeURIComponent(res.headers.get('X-Url') ?? ''), title: decodeURIComponent(res.headers.get('X-Title') ?? '') };
 }

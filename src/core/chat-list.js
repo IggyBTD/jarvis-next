@@ -54,9 +54,12 @@ export function typeInto(el, text) {
 }
 
 // --- the list ---------------------------------------------------------------------
+let asked = 0; // of the lists under way only the newest is shown: an older one can arrive after it
 export async function refreshChats() {
+  const mine = ++asked;
   let all = sessions; // the server is away: the list stays as it was
   try { if (chatLock.status === 'open') all = (await listSessions()) ?? []; } catch { /* or a plain browser, which has no session store */ }
+  if (mine !== asked) return;
   if (chatLock.status !== 'open') all = []; // locked, or not known yet: no title is kept here
   sessions = Array.isArray(all) ? all.sort((a, b) => b.updated - a.updated) : [];
   knownPrivate(sessions.filter((s) => s.private).map((s) => s.id));

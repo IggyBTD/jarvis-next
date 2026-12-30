@@ -12,9 +12,13 @@ if (!Array.isArray(projects)) projects = [];
 let pushTimer = 0;
 let applying = false;   // a list that came from the server is not sent back
 let edits = 0;
-const touched = new Map(); // project id -> number of the edit: changed or deleted here and not on the server yet
+// project id -> number of the edit: changed or deleted here and not on the server yet. Kept, so that what was changed while the server was
+// away is not undone by its list after the app was started again.
+const TOUCHED = `${KEY}.unsent`;
+const touched = new Map((() => { try { return JSON.parse(localStorage.getItem(TOUCHED)).map((id) => [id, 0]); } catch { return []; } })());
+const keepTouched = () => { try { localStorage.setItem(TOUCHED, JSON.stringify([...touched.keys()])); } catch { /* storage blocked */ } };
 const save = (id) => {
-  if (id) touched.set(id, ++edits);
+  if (id) { touched.set(id, ++edits); keepTouched(); }
   try { localStorage.setItem(KEY, JSON.stringify(projects)); } catch { /* storage blocked */ }
   subscribers.forEach((cb) => cb());
   if (serverMode() && !applying) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 300); }
@@ -27,6 +31,7 @@ async function push() {
   try {
     const r = await serverFetch('/projects', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projects }) });
     if (r.ok) for (const [id, n] of sent) if (touched.get(id) === n) touched.delete(id);
+    keepTouched();
   } catch { /* offline: what was changed stays marked and goes along with the next sync */ }
 }
 // The server's list with what was changed here since the last answer: another device's save, or a connection that was away, must not undo it.

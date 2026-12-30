@@ -19,7 +19,7 @@ export const SHORTCUTS = [
   { keys: 'Ctrl+1 to 9', does: 'Open or close the tab of the 1st to 9th artifact of this session' },
   { keys: 'Ctrl+\\', does: 'Hide or show the sidebar' },
   { keys: 'Ctrl+Shift+O', does: 'Start a new chat' },
-  { keys: 'Ctrl+K', does: 'Search the chats in the sidebar' },
+  { keys: 'Ctrl+K', does: 'Search the chats' },
   { keys: 'Ctrl+,', does: 'Open or close Settings' },
   { keys: 'Ctrl+ + / Ctrl+ - / Ctrl+0', does: 'Zoom the app in, out, or back to 100% (Ctrl and the mouse wheel too)' },
   { keys: 'Ctrl+L', does: 'Type maths and get LaTeX (a pad: x^2/2, 6rt(x) for a 6th root, or words; Enter copies)' },
@@ -31,7 +31,7 @@ export const SHORTCUTS = [
   { keys: 'F8 (hold)', does: 'Talk while held, release to send (keys are in config/voice.json)' },
   { keys: 'F9', does: 'Press to start talking, press again to send' },
   { keys: 'Ctrl+Shift+1 to 3', does: 'Model: Bonsai 2.5, Qwen 3.8 Abliterated, Qwen 3' },
-  { keys: 'Shift+Tab (in the message field)', does: 'Permission mode: normal, careful (asks before every change), plan' },
+  { keys: 'Shift+Tab (in the message field)', does: 'On the Code page, the permission mode: Auto, Manual (asks before every change), Plan' },
   ];
 
 function togglePanelNumber(n) {

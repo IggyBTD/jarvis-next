@@ -61,7 +61,7 @@ async function paintProject() {
   const del = el('button', { type: 'button', className: 'av-btn danger', textContent: 'Delete project' });
   del.addEventListener('click', async () => { if (await sure(p)) { deleteProject(p.id); openId = null; paint(); } });
 
-  const notes = el('textarea', { className: 'proj-notes', value: p.instructions, placeholder: 'How should JARVIS behave in this project? Tone, conventions, what to remember. It is added to every chat that belongs to the project.', rows: 6, spellcheck: false });
+  const notes = el('textarea', { className: 'proj-notes', value: p.instructions, maxLength: 4000, placeholder: 'How should JARVIS behave in this project? Tone, conventions, what to remember. It is added to every chat that belongs to the project.', rows: 6, spellcheck: false });
   notes.setAttribute('aria-label', 'Project instructions');
   notes.addEventListener('input', () => updateProject(p.id, { instructions: notes.value }));
 

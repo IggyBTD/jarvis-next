@@ -168,3 +168,10 @@ test('maths marks leave code and shell variables alone, and the LaTeX editor kee
   assert.equal(await page.inputValue('#hud-chat-input'), '$a+b$');
   await page.context().close();
 });
+
+test('projects changed while the server was away stay marked through a restart', async () => {
+  const { page } = await open();
+  const marked = await page.evaluate(async () => { const p = await import('/src/core/projects.js'); const made = p.createProject('Boat'); return [made.id, localStorage.getItem('jarvis.projects.unsent') ?? localStorage.getItem(Object.keys(localStorage).find((k) => k.endsWith('.unsent')) ?? '')]; });
+  assert.match(marked[1], new RegExp(marked[0]));
+  await page.context().close();
+});
