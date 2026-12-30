@@ -23,6 +23,12 @@ function stripBlocks(text, final) {
   return t;
 }
 
+// A formula between dollar signs hugs them ($x$) or has a space inside both ($ x $), and no number follows: "$5, or $10" is money, and
+// so is "US$ 5".
+const FORMULA = /(?<![A-Za-z\\])\$(?:(?=\S)[^$\n]*?(?<=\S)\$(?!\d)|[ \t][^$\n]*?[ \t]\$(?![ \t]?\d))/g;
+// A star with a space on both sides, or a digit on both sides, is a times sign and stays; any other is emphasis.
+const STAR = /((?<=\s)\*(?=\s)|(?<=\d)\*(?=\d))|\*/g;
+
 // Inline markdown to plain words.
 function stripInline(line) {
   return line
@@ -30,10 +36,11 @@ function stripInline(line) {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')       // links keep their text
     .replace(/<\/?[a-z][^>]*>/gi, ' ')               // stray html
     .replace(/https?:\/\/\S+/g, '')                  // bare urls are not worth reading out
-    .replace(/\$[^$\n]+\$/g, ' ')                    // inline formulas
+    .replace(FORMULA, ' ')                           // inline formulas
     .replace(/\\\([\s\S]*?\\\)/g, ' ')
     .replace(/`([^`]*)`/g, '$1')                     // inline code: say the identifier
-    .replace(/(\*\*|__|\*|~~)/g, '')                 // emphasis markers
+    .replace(/\*\*|__|~~/g, '')                       // emphasis markers
+    .replace(STAR, (star, times) => (times ? star : ''))
     .replace(/&nbsp;/g, ' ');
 }
 
@@ -97,17 +104,20 @@ export function takeSentences(text, { final = false, maxLength = 260 } = {}) {
 }
 
 // Incremental form for a streamed reply: feed the growing visible content, get the new sentences.
+// Cleaning is not prefix-stable (a late closing marker changes earlier text), so no position in the cleaned text is kept: what was
+// handed out is remembered by its words, and how often. A sentence whose words change after it was said is said again, never skipped.
 export function createSentenceStream() {
-  let spoken = 0; // characters of the cleaned text already handed out
+  const said = new Map();
   return {
     push(content, { final = false } = {}) {
-      const clean = toSpeech(content, { final });
-      // Cleaning is not strictly prefix-stable (a late closing marker can change earlier text), so
-      // only the text after what was already handed out is considered, never earlier text.
-      if (clean.length <= spoken) return [];
-      const { sentences, consumed } = takeSentences(clean.slice(spoken), { final });
-      spoken += consumed;
-      return sentences;
+      const seen = new Map();
+      return takeSentences(toSpeech(content, { final }), { final }).sentences.filter((sentence) => {
+        const n = (seen.get(sentence) ?? 0) + 1;
+        seen.set(sentence, n);
+        if (n <= (said.get(sentence) ?? 0)) return false;
+        said.set(sentence, n);
+        return true;
+      });
     },
   };
 }
