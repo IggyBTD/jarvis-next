@@ -15,6 +15,7 @@ const ctx = canvas.getContext('2d');
 const samples = new Float32Array(1024);
 const POINTS = 96;
 const FRAME_MS = 1000 / 60;
+const IDLE_MS = 50; // nobody talking: the strip only shows that the microphone is alive
 const SILENT = 0.004; // a whole talk quieter than this (peak, 0..1) means the microphone heard nothing
 
 let listener = null; // anything with read(Float32Array)
@@ -39,16 +40,21 @@ window.addEventListener('resize', resize);
 function draw(now) {
   raf = requestAnimationFrame(draw);
   if (now < nextDraw) return;
-  nextDraw = Math.max(nextDraw + FRAME_MS, now - FRAME_MS);
+  const every = talking ? FRAME_MS : IDLE_MS;
+  nextDraw = Math.max(nextDraw + every, now - FRAME_MS);
+  // on a page without the strip there is nothing to draw; a talk is still measured, for the sphere
+  const seen = canvas.offsetParent !== null;
+  if (!seen && !talking) return;
   listener.read(samples);
 
   let peak = 0;
   let sum = 0;
   for (let i = 0; i < samples.length; i++) { const a = Math.abs(samples[i]); if (a > peak) peak = a; sum += samples[i] * samples[i]; }
   const rms = Math.sqrt(sum / samples.length);
-  env = Math.max(peak, env * 0.985, 0.02); // fast up, slow down; the floor keeps room noise from filling the strip
+  env = Math.max(peak, env * 0.985 ** (every / FRAME_MS), 0.02); // fast up, slow down; the floor keeps room noise from filling the strip
   level += (Math.min(1, rms * 7) - level) * 0.35;
   if (talking) { talkPeak = Math.max(talkPeak, peak); setSpeechLevel(level); }
+  if (!seen) return;
 
   const w = canvas.width;
   const h = canvas.height;
@@ -123,7 +129,7 @@ export function setTalking(on) {
   talking = on && !!listener;
   canvas.classList.toggle('on', talking);
   dockMic?.classList.toggle('recording', talking);
-  if (talking && !was) { talkPeak = 0; pulse(); }
+  if (talking && !was) { talkPeak = 0; nextDraw = 0; pulse(); }
   if (!talking && was) { setSpeechLevel(null); return talkPeak; }
   return null;
 }
