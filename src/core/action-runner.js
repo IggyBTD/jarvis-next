@@ -85,10 +85,15 @@ export function createActionRunner({ actions, handlers, getRules, blocked = [], 
     const outward = action.effect === 'publish' || action.effect === 'money';
     if (verdict.decision === 'ask' && userAsked && !outward) how = 'user';
     else if (verdict.decision === 'ask') {
-      const suggestedRule = suggestRule(action.name, primary, action.kind ?? null);
+      // "Always allow" is offered only if the rule would end the question: not over an ask rule, Manual mode or what always asks
+      const rule = suggestRule(action.name, primary, action.kind ?? null);
+      const rules = getRules();
+      const holds = effectFloor(action.effect, getMode()) !== 'ask'
+        && decide({ name: action.name, primary, tier: action.tier, kind: action.kind ?? null, rules: { ...rules, allow: [...(rules.allow ?? []), rule] }, blocked }).decision === 'allow';
+      const suggestedRule = holds ? rule : null;
       const answer = approve ? await approve({ name: action.name, args, primary, reason: verdict.reason, suggestedRule }) : 'deny';
       if (answer === 'deny') return finish(call, action, args, 'deny', false, 'The user did not approve this action.');
-      const always = answer === 'always' && action.effect !== 'money'; // money is never made automatic
+      const always = answer === 'always' && holds; // never for money, which always asks
       how = always ? 'always' : 'once';
       if (always) onAlways?.(suggestedRule);
     }

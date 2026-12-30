@@ -135,10 +135,10 @@ export function approvalCard(request) {
 
   const bar = el('div', 'tc-bar');
   const once = button('Allow once', '');
-  const rule = revealHidden(request.suggestedRule);
+  const rule = request.suggestedRule && revealHidden(request.suggestedRule); // none: a rule would not stop this from being asked
   const always = button('Always allow', '', `Adds the rule ${rule} to your permission list`);
   const deny = button('Deny', 'deny');
-  bar.append(choices(once, always, deny), el('span', 'tc-rule', rule));
+  bar.append(choices(...(rule ? [once, always, deny] : [once, deny])), ...(rule ? [el('span', 'tc-rule', rule)] : []));
   card.append(bar);
 
   return answerable(line, card, bar, [[once, 'once', 'Allowed this time.'], [always, 'always', `Always allowed: ${rule}`], [deny, 'deny', 'Denied.']], 'deny');
