@@ -23,7 +23,8 @@ export function runProgram(spec) {
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { env: envFor(env), cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: MAX_BUFFER, encoding: 'utf8' }, (err, stdout, stderr) => {
       if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return reject(new Error(`cannot start ${file}: ${err.code}`));
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: stdout ?? '', stderr: err?.killed ? `${stderr ?? ''}\n[timed out after ${timeoutMs} ms]` : stderr ?? '' });
+      const why = err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? `stopped: it printed more than ${MAX_BUFFER / 1024 / 1024} MB` : err?.killed ? `timed out after ${timeoutMs} ms` : null;
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: stdout ?? '', stderr: why ? `${stderr ?? ''}\n[${why}]` : stderr ?? '' });
     });
     if (stdin !== undefined) child.stdin.end(stdin); else child.stdin?.end();
   });
