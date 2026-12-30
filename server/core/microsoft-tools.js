@@ -29,7 +29,7 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
     let saved;
     try { saved = loadToken(tokenFile); } catch (e) { throw new AuthError(`the saved Microsoft token cannot be read (${e.message})`); }
     if (!c?.client_id || !saved?.refresh_token) throw new AuthError('Microsoft is not set up for this account.');
-    const res = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: saved.refresh_token, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }) });
+    const res = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: saved.refresh_token, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }), signal: AbortSignal.timeout(20_000) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 400 || res.status === 401) throw new AuthError(`Microsoft refused the sign-in (${j.error ?? res.status}${j.error_description ? `: ${j.error_description.split('\r')[0]}` : ''})`);

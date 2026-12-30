@@ -68,7 +68,7 @@ export function createGoogle({ clientFile, tokenFile, fetchImpl = fetch, endpoin
     let saved;
     try { saved = loadToken(tokenFile); } catch (e) { throw new AuthError(`the saved Google token cannot be read (${e.message})`); }
     if (!c || !saved?.refresh_token) throw new AuthError('Google is not set up: run node scripts/google-auth.js');
-    const res = await fetchImpl(endpoints.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: saved.refresh_token, grant_type: 'refresh_token' }) });
+    const res = await fetchImpl(endpoints.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: saved.refresh_token, grant_type: 'refresh_token' }), signal: AbortSignal.timeout(20_000) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 400 || res.status === 401) throw new AuthError(j.error === 'invalid_grant' ? 'Google sign-in expired or was revoked: run node scripts/google-auth.js again' : `Google refused the sign-in (${j.error ?? res.status})`);
