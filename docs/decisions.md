@@ -433,3 +433,10 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - RV-43 (owner, 2026-12-30) The app without the server is to be removed. The server gets what only it had (skills, web search and fetch). LM Studio stays: the server runs the model through it.
 - RV-44 The browser guard judges the button, link or label a click lands in, by every word on it, and a yes holds for that very element while it still says and does the same. The answer to a cookie notice is not asked about.
 - RV-45 `write_file`, `edit_file`, `make_document`, copy and move write nothing into hidden folders and none of the files that make programs run later (`shared/opencode-arming.js`: package.json, AGENTS.md, Makefile and the like); that is the coding agent's work, which asks. OpenCode takes another port (40960 to 40969) when an old one still holds 4096.
+
+## The server is the only brain (branch claude/server-only, 2026-12-30)
+
+- SO-01 (RV-43) What only the app without the server had is moved first, then that app goes. The inventory is docs/server-only.md. LM Studio stays: the server runs the model through it.
+- SO-02 Skills (`server/core/skills.js`): read from `skills/` of this install and from nowhere else; only the owner writes there, no tool may. Their names stand in the stable start of the prompt; `use_skill` is the one tool whose result is not wrapped as untrusted. A chat keeps what he typed ("/review the diff"), not the text of the skill.
+- SO-03 `web_search` and `web_fetch` (`server/core/web-tools.js`) follow the rules of the browser tools: T1, public addresses only, checked on every redirect and in the connection's own lookup, the result untrusted. In a tainted chat a search, its results and an address he named run; any other address asks, in every mode. The internet switch of the app takes both away; the browser tools do not look at it.
+- SO-04 The instructions of a project were kept by the server and never given to the model. Now they stand in the prompt of its chats.
