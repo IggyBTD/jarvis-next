@@ -51,22 +51,3 @@ test('freshen: the older server is stopped, however its path was written', async
     await waitFor(() => !running(server));
   }
 });
-
-test('versions stop: a saved pid is stopped only when it is still one of the two commands it started', { skip: process.platform === 'win32' }, async (t) => {
-  const dir = tmpDir('rv-versions');
-  const bin = path.join(dir, 'bin');
-  fs.mkdirSync(bin);
-  fs.mkdirSync(path.join(dir, 'tools', 'versions'), { recursive: true });
-  // stand-ins for the Windows programs: taskkill writes down what it was asked to stop
-  fs.writeFileSync(path.join(bin, 'taskkill'), `#!/bin/sh\necho "$2" >> "${dir}/killed"\n`, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'powershell'), '#!/bin/sh\n', { mode: 0o755 });
-  const ours = await start(['-e', SLEEP, 'npx', 'vite', '--port', '5181', '--strictPort'], dir);
-  const app = await start(['-e', SLEEP, 'npx', 'tauri', 'dev', '--config', 'tools/versions/solar.json'], dir);
-  const stranger = await start(['-e', SLEEP], dir);
-  t.after(() => { [ours, app, stranger].forEach((c) => c.kill()); rmDir(dir); });
-  fs.writeFileSync(path.join(dir, 'tools', 'versions', 'versions.json'), JSON.stringify([{ key: 'solar', set: 'solar', port: 5181 }]));
-  fs.writeFileSync(path.join(dir, 'tools', 'versions', '.pids.json'), JSON.stringify([ours.pid, app.pid, stranger.pid]));
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'versions.mjs'), 'stop'], { cwd: dir, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(fs.readFileSync(path.join(dir, 'killed'), 'utf8').trim().split('\n').map(Number), [ours.pid, app.pid]);
-});

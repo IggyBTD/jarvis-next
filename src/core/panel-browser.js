@@ -367,7 +367,7 @@ function create() {
     const w = stage.clientWidth, h = stage.clientHeight, dpr = Math.min(4, Math.max(0.5, (window.devicePixelRatio || 1) * pageZoom()));
     if (w < 40 || h < 40 || (!force && sized === `${w} ${h} ${dpr}`)) return;
     sized = `${w} ${h} ${dpr}`; ratio = dpr;
-    send({ t: 'size', w, h, dpr, near: /^(127\.0\.0\.1|localhost|tauri\.localhost)$/.test(location.hostname) });
+    send({ t: 'size', w, h, dpr, near: /^(127\.0\.0\.1|localhost)$/.test(location.hostname) });
   }
   let later = 0;
   const resized = () => { clearTimeout(later); later = setTimeout(size, 120); };
