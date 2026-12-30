@@ -60,14 +60,15 @@ test('a mode the server refuses is never shown, and the task of a refused /plan 
   } finally { api.devices.can = can; }
 });
 
-test('after a reply, /context and /export work on the chat that is on the page; commands the server cannot do say so', async () => {
+test('after a reply, /context and /export work on the chat that is on the page; /branch, /compact and /btw are done by the server', async () => {
   await open(true);
   rig.model.script({ content: 'The answer is forty-two.' });
   await say('what is the answer');
   await waitFor(async () => /forty-two/.test(await page.textContent('#chat-output')));
   await page.waitForTimeout(300);
   await say('/context'); await waitFor(async () => /Messages 2 /.test(await page.textContent('#chat-output')), { timeout: 4000 });
-  for (const [cmd, says] of [['/branch', /cannot copy one yet/], ['/compact', /leaves out the oldest messages itself/], ['/btw what', /needs local mode/]]) { await say(cmd); await waitFor(async () => says.test(await page.textContent('#chat-output'))); }
+  rig.model.script({ content: 'On the side.' });
+  for (const [cmd, says] of [['/compact', /Nothing to compact yet/], ['/btw what', /On the side\./], ['/branch', /Branched\. You are now in/]]) { await say(cmd); await waitFor(async () => says.test(await page.textContent('#chat-output'))); }
 });
 
 test('without the server: a new chat ends plan mode, and the chip says so, also after a reload', async () => {

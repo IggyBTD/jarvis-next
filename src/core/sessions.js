@@ -57,6 +57,20 @@ export async function patchSession(id, patch) {
   await saveSession({ ...meta, ...patch }, await loadSession(id));
 }
 
+// What the server can do to a chat besides adding to it (server/core/chat-edit.js). A refusal carries the server's own reason and its
+// status; a failure with no status means no answer came.
+async function edit(id, what, body, signal) {
+  const r = await serverFetch(`/conversations/${id}/${what}`, { method: 'POST', body: JSON.stringify(body), signal });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(r.status === 423 ? LOCKED_SAYS : out.error ?? `The server said ${r.status}.`), { status: r.status });
+  return out;
+}
+export const cutChat = (id, at) => edit(id, 'back', { at }); // -> { text, images } of the message it was cut before
+export const copyChat = (id, title) => edit(id, 'copy', { title }); // -> { id, title }
+export const askAside = (id, question, signal) => edit(id, 'ask', { question }, signal); // -> { text }
+export const compactChat = (id, focus) => edit(id, 'compact', { focus }); // -> { removed, summary? }
+export const chatImage = async (id, name) => (await api(`/conversations/${id}/images/${name}`)).url; // one attached picture, as a data: URL
+
 // A copy under a new id, for "Duplicate".
 export async function copySession(id) {
   const meta = (await listSessions()).find((s) => s.id === id);

@@ -1,5 +1,5 @@
 // The row under a message (Copy, Retry, Edit, the time and the numbers), the code box and the input card, in both designs; and that Edit and
-// Retry exist only in local mode, where this window holds the conversation. Run alone: node --test tests/browser/replies.test.js
+// Retry are there with the server too (so-chat-edit.test.js tries what they do). Run alone: node --test tests/browser/replies.test.js
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -37,7 +37,7 @@ async function open(ui, { server }) {
 }
 
 for (const [ui, file] of [['nodes', 'index.html'], ['classic', 'classic.html']]) {
-  test(`${ui}, server on: one row under a reply, no Edit or Retry anywhere, also in a chat opened again`, async () => {
+  test(`${ui}, server on: one row under a reply, Edit under each message and Retry under the newest reply, also in a chat opened again`, async () => {
     const page = await open(ui, { server: true });
     await page.goto(`http://localhost:${VITE_PORT}/${file}`);
     await page.waitForSelector('#target-switch:not([hidden])', { timeout: 15000 });
@@ -85,24 +85,17 @@ for (const [ui, file] of [['nodes', 'index.html'], ['classic', 'classic.html']])
     await page.keyboard.press('Enter');
     await waitFor(async () => /^npm install/.test(await page.evaluate(() => navigator.clipboard.readText())));
 
-    // no Edit, no Retry: buttons, right-click, slash commands
-    const none = async () => {
-      assert.equal(await page.locator('.chat-edit, .chat-regen').count(), 0);
-      assert.ok(!(await menuItems(page, '.chat-line.assistant .chat-text')).includes('Regenerate answer'));
-      assert.ok(!(await menuItems(page, '.chat-line.user .chat-text')).includes('Edit and resend'));
+    // Edit and Retry: buttons and right-click
+    const both = async () => {
+      await waitFor(async () => await page.locator('.chat-edit').count() === 2);
+      assert.equal(await page.locator('.chat-regen').count(), 1);
+      assert.ok((await menuItems(page, '.chat-line.assistant .chat-text')).includes('Regenerate answer'));
+      assert.ok((await menuItems(page, '.chat-line.user:has(.chat-edit) .chat-text')).includes('Edit and resend'));
     };
-    await none();
-    for (const cmd of ['/retry', '/rewind 1']) {
-      await page.fill('#hud-chat-input', cmd);
-      await page.keyboard.press('Escape'); // the "/" menu
-      await page.keyboard.press('Enter');
-      await waitFor(async () => /needs local mode/.test(await page.locator('.chat-line.system').last().textContent().catch(() => '')));
-      assert.equal(await page.locator('.chat-line.assistant').count(), 2, `${cmd} changed nothing`);
-      await page.evaluate(() => document.querySelectorAll('.chat-line.system').forEach((l) => l.remove()));
-    }
+    await both();
     await page.reload();
     await page.waitForSelector('.chat-line.assistant .chat-copy');
-    await none();
+    await both();
     await page.context().close();
   });
 }
@@ -167,10 +160,10 @@ test('local mode: Edit and Retry work, also after the server was switched off wi
   const mine = await menuItems(page, '.chat-line.user:has(.chat-edit) .chat-text');
   assert.ok(mine.includes('Edit and resend'), mine.join());
 
-  // the switch in Settings: the buttons go with the server on and come back with it off
+  // the switch in Settings: Edit is there with the server on and off
   const enable = (on) => page.evaluate(async (v) => (await import('/src/core/server-link.js')).saveSettings({ enabled: v }), on);
   await enable(true);
-  assert.equal(await page.locator('.chat-edit, .chat-regen').count(), 0);
+  assert.equal(await page.locator('.chat-edit').count(), 2);
   await enable(false);
   assert.equal(await page.locator('.chat-edit').count(), 2);
   await editLast();

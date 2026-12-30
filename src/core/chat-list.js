@@ -620,7 +620,7 @@ function chatMenu(s, el) {
   if (s.project) items.push(['Remove from project', () => op({ op: 'patch', id: s.id, patch: { project: null } }), true]);
   if (projects.length || s.project) items.push('sep');
   items.push(
-    ...(serverMode() ? [] : [['Duplicate', () => op({ op: 'duplicate', id: s.id }), true]]), // the server cannot copy a chat yet
+    ['Duplicate', () => op({ op: 'duplicate', id: s.id }), true],
     ['Export as Markdown', () => op({ op: 'export', id: s.id }), true],
     'sep',
     ['Delete', () => deleteChats([s.id]), true, 'danger'],

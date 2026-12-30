@@ -412,7 +412,7 @@ export const COMMANDS = [
   { group: 'Work', name: 'tasks', args: '[clear]', desc: 'Show the task checklist JARVIS keeps for a job' },
   { group: 'Work', name: 'context', desc: 'How full the context window of the model is' },
   { group: 'Work', name: 'compact', args: '[focus]', desc: 'Summarise the older conversation to free context' },
-  { group: 'Work', name: 'rewind', args: '[n] [chat]', desc: 'Go back to before one of your messages (files too), to edit it' },
+  { group: 'Work', name: 'rewind', args: '[n]', desc: 'Go back to before one of your messages, to edit it' },
   { group: 'Work', name: 'btw', args: '<question>', desc: 'A side question: sees the conversation, is not added to it' },
   { group: 'Work', name: 'skills', args: '[reload]', desc: 'List the skills in skills/ ; /<skill> <task> runs one' },
   { group: 'Work', name: 'hooks', desc: 'List the hooks from config/hooks.json' },

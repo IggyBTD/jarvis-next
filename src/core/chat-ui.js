@@ -21,9 +21,9 @@ import { workContext, setPlanMode, isPlanMode, getTasks, setTasks, formatTasks, 
 import { projectInstructionsContext } from './project-instructions.js';
 import { loadSkills, skillsContext, findSkill, skillPrompt, getSkills, setServerSkills } from './skills.js';
 import { nameDue, cleanName, isSmallTalk } from '../../shared/chat-name.js';
-import { newSessionId, sessionTitle, saveSession, slimHistory, listSessions, loadSession, deleteSession, patchSession, copySession, toMarkdown, exportSession, textOf as messageText } from './sessions.js';
+import { newSessionId, sessionTitle, saveSession, slimHistory, listSessions, loadSession, deleteSession, patchSession, copySession, toMarkdown, exportSession, textOf as messageText, cutChat, copyChat, askAside, compactChat, chatImage } from './sessions.js';
 import { projectContext } from './projects.js';
-import { currentPage } from './whiteboard-mode.js';
+import { currentPage, setPage } from './whiteboard-mode.js';
 import { handleCommandKey } from './command-palette.js';
 import { buildContext } from './memory-client.js';
 import { openArtifact, openSkeleton, closeSkeletons, applyBoardSpec, isArtifactOpen, syncCards } from './whiteboard.js';
@@ -452,13 +452,20 @@ async function sendViaServer(text) {
   const context = link.health?.model?.contextLength; // the loaded model's: more context, more of each attached file
   const { content, files, images, putBack } = takeAsContent(text, context ? textBudget(context) : TEXT_BUDGET);
   const body = typeof content === 'string' ? content : textOf(content);
-  const code = currentPage() === 'code';
-  const first = opening();
-  const id = holdMessage({ text, code, files: files.length, ...(first.private ? { private: true } : {}) });
+  const held = holdTurn(text, files.length);
   uploading = images.length > 0;
   const upload = uploading ? await uploadImages(images) : { ok: true, ids: [] };
   uploading = false;
-  const sent = upload.ok ? sendChat(body, { id, code, images: upload.ids, speak: currentPage() === 'jarvis', project: session.project, opening: { ...first, ...(getSwitches().internet ? {} : { web: false }) } }) : upload;
+  await launch(held, { text, body, files, ids: upload.ids, refused: upload.ok ? null : upload, putBack });
+}
+// The words are held before anything else is waited for, so that they cannot be lost on the way.
+function holdTurn(text, files) {
+  const code = currentPage() === 'code';
+  const first = opening();
+  return { code, first, id: holdMessage({ text, code, files, ...(first.private ? { private: true } : {}) }) };
+}
+async function launch({ id, code, first }, { text, body, files, ids, refused = null, putBack }) {
+  const sent = refused ?? sendChat(body, { id, code, images: ids, speak: currentPage() === 'jarvis', project: session.project, opening: { ...first, ...(getSwitches().internet ? {} : { web: false }) } });
   notSent?.remove();
   notSent = null;
   if (!sent.ok) {
@@ -482,7 +489,7 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
     lastSent = text;
     noteUserUrls(text); // an address you typed may be fetched without asking (actions.js)
     document.dispatchEvent(new CustomEvent('jarvis:message-sent'));
-    addLine('user', text, { files, meta: [clock(), target] });
+    markUser(addLine('user', text, { files, meta: [clock(), target] }), id ? { id } : {}); // said aloud: it has no name
   }
   workspace.classList.add('has-output');
   const work = live?.work ?? turnWork();
@@ -500,7 +507,7 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
     thought = null;
   };
   const stamp = (line, stats = null) => {
-    replyRow(line, latest, { facts: [clock(), target], stats });
+    replyRow(line, latest, { regen: true, facts: [clock(), target], stats });
   };
   if (!live) output.scrollTop = output.scrollHeight;
 
@@ -664,11 +671,11 @@ function readBack() {
   const id = getConvId();
   loadSession(id).then((saved) => { if (!busy && saved.length && getConvId() === id) history.splice(0, history.length, ...saved); }).catch(() => {}); // the next reply tries again
 }
-// The open chat as it is on the server.
-function redraw() {
+// The open chat as it is on the server. cut: it got shorter, and may be empty now.
+function redraw({ cut = false } = {}) {
   const id = getConvId();
   loadSession(id).then((saved) => {
-    if (busy || !saved.length || getConvId() !== id) return;
+    if ((busy && !cut) || serverTurn || (!saved.length && !cut) || getConvId() !== id) return;
     history.splice(0, history.length, ...saved);
     renderHistory();
   }).catch(() => {});
@@ -1001,6 +1008,18 @@ async function compactNow(focus, signal) {
   return '';
 }
 
+// The server keeps the chat: the oldest part becomes notes in what the model gets, and stays on screen.
+async function compactServer(focus) {
+  if (!isOnline()) return unreachable();
+  const note = addLine('system', 'Making notes of the older messages...', { meta: '' });
+  try {
+    const { removed } = await compactChat(getConvId(), focus);
+    return removed ? `${removed} message${removed === 1 ? '' : 's'} became notes, which JARVIS reads in their place. They are all still here to read.` : 'Nothing to compact yet: the conversation is still short.';
+  } catch (e) {
+    return e.status === 404 ? 'Nothing to compact yet.' : `Compact failed: ${e.message ?? e}`;
+  } finally { note.remove(); }
+}
+
 function contextReport() {
   const max = contextMax();
   const est = estimateTokens(history);
@@ -1045,7 +1064,7 @@ function replyRow(line, text, { regen = false, facts = [], stats = null, more = 
   if (stats && !Number.isFinite(stats.completionTokens)) stats = null; // an old chat with half the numbers
   if (stats?.tokensPerSec) Object.assign(line.dataset, { tokens: stats.completionTokens, tps: stats.tokensPerSec }); // panel-llm.js averages the open chat from these
   copyButton(line, text, 'Copy reply');
-  if (regen && !serverMode()) {
+  if (regen) {
     output.querySelectorAll('.chat-regen').forEach((b) => b.remove()); // only the newest reply can be asked again
     barOf(line).append(rowButton('chat-regen', 'refresh', 'Retry', 'Ask the last message again (same model; pick another in the model menu first to compare)'));
   }
@@ -1060,11 +1079,8 @@ function showCopied(btn, ok) {
   btn._back = setTimeout(() => { setIcon(btn.querySelector('[data-icon]'), 'copy'); btn.setAttribute('aria-label', btn.dataset.label); }, 1200);
 }
 
-// Edit and Retry cut the conversation this window holds. With the server on, the server holds it and only ever adds to it, so the
-// model would get the old question and the new one: both are left out there (their buttons too), and the commands say why.
-const needsLocal = (what) => (what === 'Branching a chat' ? `${what} needs local mode: with the JARVIS server on, the server keeps the chats and cannot copy one yet.` : `${what} needs local mode: with the JARVIS server on, the server keeps the chat and would answer both the old message and the new one.`);
 function retryLast() {
-  if (serverMode()) return needsLocal('Retry');
+  if (serverMode()) { if (working) return 'JARVIS is busy. Use /stop first.'; setTimeout(() => sayBack(lastMessage, { resend: true }), 0); return ''; } // after this command has ended
   if (working) return 'JARVIS is busy. Use /stop first.';
   if (!lastSent) return 'Nothing to retry yet.';
   const at = history.findLastIndex((m) => m.role === 'user' && !m.summary);
@@ -1089,18 +1105,92 @@ const lineMsgs = new WeakMap(); // line -> message
 function markUser(line, msg) {
   userLines.set(msg, line);
   lineMsgs.set(line, msg);
-  if (!serverMode()) addEdit(line);
+  line.dataset.msg = '1'; // a message of the chat, unlike a typed command
+  line.dataset.at = msg.id ?? msg.ts ?? '';
+  addEdit(line);
 }
-const addEdit = (line) => barOf(line).append(rowButton('chat-edit', 'edit', 'Edit message', 'Rewind to here and edit this message. The files JARVIS changed since are put back; Shift+click leaves them.'));
+const EDIT_SAYS = () => (serverMode() ? 'Go back to here and edit this message. What JARVIS or a coding task changed on the computer stays as it is.' : 'Rewind to here and edit this message. The files JARVIS changed since are put back; Shift+click leaves them.');
+const addEdit = (line) => barOf(line).append(rowButton('chat-edit', 'edit', 'Edit message', EDIT_SAYS()));
 // The server was turned on or off in Settings with a chat on screen.
 onLink((e) => {
   if (e.type !== 'settings') return;
   output.querySelectorAll('.chat-edit, .chat-regen').forEach((b) => b.remove());
-  if (!serverMode()) userLines.forEach((line) => addEdit(line));
+  userLines.forEach((line) => addEdit(line));
+});
+
+// --- going back, with the server: it cuts the chat before a message and gives its words and pictures back (Retry, Edit, /rewind) ------
+let cutting = false;
+let ownCut = null; // the chat this window just cut: the server's news of it is not for this window
+const unreachable = () => 'The JARVIS server is not reachable. Nothing was changed.';
+const usersOf = (saved) => saved.filter((m) => m.role === 'user');
+// The message of a line, as the server has it now. A line without a name (said aloud) is found by counting from the end.
+function messageOf(saved, line) {
+  const users = usersOf(saved);
+  const lines = [...output.querySelectorAll('.chat-line.user[data-msg]')];
+  const msg = line.dataset.at ? users.find((m) => (m.id ?? m.ts) === line.dataset.at) : users.at(lines.indexOf(line) - lines.length);
+  return msg && sentText(msg) === (lineTexts.get(line) ?? '') ? msg : null;
+}
+// resend: Retry, the same words and pictures go out again. Otherwise Edit: they go into the message field and nothing is sent.
+// Returns what to say, '' when there is nothing to say.
+async function goBack(pick, { resend = false } = {}) {
+  if (working || cutting) return 'JARVIS is busy. Use /stop first.';
+  if (!isOnline()) return unreachable();
+  const id = getConvId();
+  cutting = busy = true;
+  let held = null;
+  try {
+    const saved = await loadSession(id);
+    const msg = pick(saved);
+    if (!msg) { redraw(); return resend && !usersOf(saved).length ? 'Nothing to retry yet.' : 'That message is not in this chat any more.'; }
+    const at = msg.id ?? msg.ts;
+    // the pictures first: once the chat is cut they are needed, and if they cannot be fetched nothing is changed
+    const pictures = await Promise.all((msg.images ?? []).map((name) => chatImage(id, name)));
+    let cut;
+    ownCut = id;
+    try { cut = await cutChat(id, at); } catch (e) {
+      ownCut = null;
+      if (e.status) throw e; // refused: nothing changed
+      // no answer at all: it may have been cut. Unless the message can be seen to be there, its words are kept here.
+      if (await loadSession(id).then((now) => now.some((m) => (m.id ?? m.ts) === at), () => false)) throw e;
+      returnDraft(id, sentText(msg));
+      return 'The server did not answer, so it is not known whether the chat was cut. The message is in the message field.';
+    }
+    const here = getConvId() === id;
+    const content = [{ type: 'text', text: cut.text }, ...pictures.map((url) => ({ type: 'image_url', image_url: { url } }))];
+    const { text, files } = splitAttached(cut.text);
+    if (here) {
+      history.splice(0, history.length, ...saved.slice(0, saved.indexOf(msg)));
+      turn = null;
+      lastSent = '';
+      renderHistory();
+    }
+    if (!resend || !here) { // Edit, or another chat was opened meanwhile: nothing is sent
+      returnDraft(id, text);
+      if (here) { putBackSent(content); input.focus(); return ''; }
+      return pictures.length || files.length ? 'The message is in the field of its chat. Attach the files again.' : '';
+    }
+    held = holdTurn(text, pictures.length + files.length);
+    const putBack = () => putBackSent([{ type: 'text', text: files.length ? cut.text : '' }, ...content.slice(1)]);
+    launch(held, { text, body: cut.text, files: sentParts(msg).files, ids: cut.images, putBack }).catch((e) => toast(`Could not send that again: ${e.message ?? e}`));
+    return '';
+  } catch (e) {
+    return `${resend ? 'Could not retry' : 'Could not go back'}: ${e.message ?? e}`;
+  } finally {
+    cutting = false;
+    if (!held) busy = false; // the turn that goes out now holds it
+  }
+}
+const sayBack = async (pick, how) => { const why = await goBack(pick, how); if (why) { addLine('system', why, { meta: '' }); follow(true); } };
+const lastMessage = (saved) => usersOf(saved).at(-1);
+// Another window cut the chat on this screen: it is read again.
+onLink((e) => {
+  if (e.type === 'status' && link.status !== 'online') ownCut = null;
+  if (e.type !== 'chat.cut' || !serverMode()) return;
+  if (ownCut === e.convId) { ownCut = null; return; }
+  if (e.convId === getConvId() && !working && !cutting) redraw({ cut: true });
 });
 
 async function rewindTo(msg, { code = true } = {}) {
-  if (serverMode()) return needsLocal('Going back to a message');
   if (working) return 'JARVIS is busy. Use /stop first.';
   const at = history.indexOf(msg);
   if (at < 0) return 'That message was summarised by /compact, so it cannot be rewound to.';
@@ -1135,16 +1225,20 @@ async function rewindTo(msg, { code = true } = {}) {
 
 // /rewind lists your messages; /rewind <n> [chat] rewinds to message n.
 async function rewindCommand(args) {
-  if (serverMode()) return needsLocal('Going back to a message');
-  const users = history.filter((m) => m.role === 'user' && !m.summary);
+  if (serverMode() && !isOnline()) return unreachable();
+  const users = (serverMode() ? await loadSession(getConvId()).catch((e) => { if (/404/.test(e.message)) return []; throw e; }) : history).filter((m) => m.role === 'user' && !m.summary);
   const [n, flag] = args.trim().split(/\s+/);
   if (!n) {
     if (!users.length) return 'Nothing to rewind to yet.';
-    return `${users.map((m, i) => `${i + 1}  ${(m.shown ?? splitAttached(messageText(m.content)).text).split('\n')[0].slice(0, 80)}`).join('\n')}\n/rewind <n> goes back to just before that message (add "chat" to leave the files alone). The Edit button under a message does the same.`;
+    const help = serverMode() ? '/rewind <n> goes back to just before that message and puts it in the message field. The Edit button under a message does the same.' : '/rewind <n> goes back to just before that message (add "chat" to leave the files alone). The Edit button under a message does the same.';
+    return `${users.map((m, i) => `${i + 1}  ${sentText(m).split('\n')[0].slice(0, 80)}`).join('\n')}\n${help}`;
   }
   const msg = users[Number(n) - 1];
   if (!msg) return `No message ${n}. Type /rewind to list them.`;
-  return rewindTo(msg, { code: flag !== 'chat' });
+  if (!serverMode()) return rewindTo(msg, { code: flag !== 'chat' });
+  const at = msg.id ?? msg.ts;
+  setTimeout(() => sayBack((saved) => usersOf(saved).find((m) => (m.id ?? m.ts) === at)), 0); // after this command has ended
+  return '';
 }
 
 // --- saved sessions ------------------------------------------------------
@@ -1233,7 +1327,7 @@ function drawHistory({ live = false } = {}) {
     }
     else if (m.role === 'assistant') {
       const { text, ended } = splitEnding(messageText(m.content));
-      if (text) { const line = addLine('assistant', '', { meta: '' }); renderAssistant(line, text, { done: true, quiet: true }); replyRow(line, text, { facts: when(m), stats: m.stats ?? null }); }
+      if (text) { const line = addLine('assistant', '', { meta: '' }); renderAssistant(line, text, { done: true, quiet: true }); replyRow(line, text, { regen: serverMode(), facts: when(m), stats: m.stats ?? null }); }
       if (m.tool_calls) {
         work ??= turnWork({ still: i < now });
         for (const c of m.tool_calls) {
@@ -1348,7 +1442,7 @@ async function exportCommand() {
 
 // --- /btw: a side question that sees the conversation but is not part of it -------
 function btw(question) {
-  if (serverMode()) { addLine('system', '/btw needs local mode: with the JARVIS server on, ask it as a message.', { meta: '' }); return; }
+  if (serverMode() && !isOnline()) { addLine('system', 'The JARVIS server is not reachable, so the question was not asked.', { meta: '' }); giveBack(`/btw ${question}`); return; }
   if (!question) { addLine('system', 'Usage: /btw <question>. It sees this conversation, answers briefly, and is not added to it.', { meta: '' }); return; }
   const line = addLine('system', '', { meta: '' });
   line.classList.add('btw');
@@ -1361,15 +1455,31 @@ function btw(question) {
   body.classList.add('is-working');
   const answered = (text) => { body.classList.remove('is-working'); body.textContent = text; };
   const close = rowButton('btw-x', 'close', 'Dismiss this answer');
-  close.addEventListener('click', () => line.remove());
+  const gone = new AbortController();
+  close.addEventListener('click', () => { gone.abort(); line.remove(); });
   line.replaceChildren(head, body, close);
   follow(following);
+  if (serverMode()) { // the server has the chat: no tools, and nothing of it is kept there
+    askAside(getConvId(), question, gone.signal)
+      .then(({ text }) => answered(text || '(no answer)'))
+      .catch((e) => answered(e.status === 404 ? 'Nothing has been said in this chat yet, so there is nothing to ask about.' : `Could not answer: ${e.message ?? e}`));
+    return;
+  }
   // Only the spoken text of the conversation: no tool traffic, so a turn in progress cannot leave a dangling call.
   const talk = history.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.tool_calls && messageText(m.content)).slice(-24);
   const messages = [...talk, { role: 'user', content: `(A side question. Answer briefly from the conversation so far. Do not use tools. It is not part of the conversation.)\n${question}` }];
   chat(messages, { tools: null, think: false, onDelta: ({ content }) => { if (content) answered(content); } })
     .then(({ reply }) => { answered(reply || '(no answer)'); })
     .catch((e) => { answered(`Could not answer: ${e.message ?? e}`); });
+}
+
+// A copy of a chat, made by the server and opened here.
+async function openCopy(id, title) {
+  const copy = await copyChat(id, title);
+  await resumeCommand(copy.id);
+  setPage(session.mode === 'code' ? 'code' : 'chat');
+  changed();
+  return copy;
 }
 
 // --- actions on saved chats, asked for by the sidebar and the Projects page --------------------------
@@ -1418,7 +1528,12 @@ document.addEventListener('jarvis:session-op', async (e) => {
       await deleteChat(id);
       changed();
     } else if (op === 'duplicate') {
-      if (serverMode()) { toast('A chat cannot be duplicated while the JARVIS server keeps the chats.'); return; }
+      if (serverMode()) {
+        const meta = (await listSessions()).find((s) => s.id === id);
+        await openCopy(id, `${meta?.name ?? 'Chat'} (copy)`);
+        toast('Chat duplicated');
+        return;
+      }
       if (mine && history.length) await saveSession({ ...session, updated: Date.now(), messages: history.length }, history);
       await copySession(id);
       changed();
@@ -1451,9 +1566,14 @@ output.addEventListener('click', async (e) => {
   if (copyReply) { showCopied(copyReply, await copyText(lineTexts.get(copyReply.closest('.chat-line')) ?? '')); return; }
   const facts = e.target.closest('button.chat-facts');
   if (facts) { facts.setAttribute('aria-expanded', String(facts.getAttribute('aria-expanded') !== 'true')); return; }
-  if (e.target.closest('.chat-regen')) { const why = retryLast(); if (why !== 'Asking again.') addLine('system', why, { meta: '' }); return; }
+  if (e.target.closest('.chat-regen')) {
+    if (serverMode()) { sayBack(lastMessage, { resend: true }); return; }
+    const why = retryLast(); if (why !== 'Asking again.') addLine('system', why, { meta: '' });
+    return;
+  }
   const edit = e.target.closest('.chat-edit');
   if (edit) {
+    if (serverMode()) { const line = edit.closest('.chat-line'); sayBack((saved) => messageOf(saved, line)); return; }
     const msg = lineMsgs.get(edit.closest('.chat-line'));
     if (msg) rewindTo(msg, { code: !e.shiftKey });
     return;
@@ -1536,7 +1656,7 @@ registerCommandHost({
     return 'Conversation cleared. Memories, habits and open panels are untouched. The old one is still saved: /sessions.';
   },
   context: contextReport,
-  compact: (focus) => (serverMode() ? 'Nothing to do: with the JARVIS server on, the server leaves out the oldest messages itself when a chat gets long.' : working ? 'JARVIS is busy. Use /stop first.' : compactNow(focus)),
+  compact: (focus) => (working ? 'JARVIS is busy. Use /stop first.' : serverMode() ? compactServer(focus) : compactNow(focus)),
   rewind: rewindCommand,
   sessions: sessionsCommand,
   resume: resumeCommand,
@@ -1550,14 +1670,19 @@ registerCommandHost({
     return `Renamed to "${session.name}".`;
   },
   branch: async (name) => {
-    if (serverMode()) return needsLocal('Branching a chat');
     if (working) return 'JARVIS is busy. Use /stop first.';
+    if (serverMode()) {
+      if (!isOnline()) return unreachable();
+      if (!history.length) return 'Nothing to branch yet.';
+      const original = session.name || sessionTitle(history);
+      try { const copy = await openCopy(getConvId(), name); return `Branched. You are now in "${copy.title}"; "${original}" is saved as it was (/resume to go back).`; } catch (e) { return `Could not branch: ${e.message ?? e}`; }
+    }
     if (!history.length) return 'Nothing to branch yet.';
     session.name ||= sessionTitle(history);
     await saveSession({ ...session, updated: Date.now(), messages: history.length }, history); // keep the original as it is
     const original = session.name;
     session = { id: newSessionId(), name: name || `${original} (branch)`, created: Date.now(), project: session.project, manual: !!name };
-    if (!serverMode()) renameDraft(session.id);
+    renameDraft(session.id);
     announceName(false);
     saveSoon();
     return `Branched. You are now in "${session.name}"; "${original}" is saved as it was (/resume to go back).`;
