@@ -41,7 +41,7 @@ export function commandOf(pid) {
   return String(spawnSync(file, args, { encoding: 'utf8', timeout: 10_000, windowsHide: true }).stdout ?? '').trim();
 }
 // Our server: started with its full path (background below) or by hand in this folder (npm run server).
-function isServer(command, root) {
+export function isServer(command, root) {
   const plain = (s) => { const p = s.replace(/\\/g, '/').replace(/"/g, ''); return process.platform === 'win32' ? p.toLowerCase() : p; };
   const line = ` ${plain(command)} `;
   return [`${plain(root)}/server/index.js`, 'server/index.js', './server/index.js'].some((s) => line.includes(` ${s} `));
@@ -65,10 +65,18 @@ export async function freshen({ probe = reachable, port = 7410, root = ROOT } = 
   }
 }
 
+// The key to the saved logins goes where jarvis.ps1 gives it: to the server, and to the starter that starts the server. Never to the agent,
+// which runs what the model asks for.
+export function envFor(script, env = process.env) {
+  if (['server/index.js', 'scripts/pc-starter.js'].includes(script)) return env;
+  const { JARVIS_TOKEN_KEY, ...rest } = env;
+  return rest;
+}
+
 export function background(script, args, logFile) {
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const out = fs.openSync(logFile, 'a');
-  spawn(process.execPath, [path.join(ROOT, script), ...args], { cwd: ROOT, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+  spawn(process.execPath, [path.join(ROOT, script), ...args], { cwd: ROOT, env: envFor(script), detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
 }
 
 // Our own window, when it has been built.

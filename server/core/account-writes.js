@@ -5,6 +5,7 @@
 // event or file and the account instead of a code.
 import { pickOne } from './account-pick.js';
 import { localToMs } from './reminders.js';
+import { unknownWhen } from './writes/outcome.js';
 import { clip } from '../../shared/util.js';
 
 const NAMES = { google: 'Google', microsoft: 'Microsoft', apple: 'Apple' };
@@ -28,7 +29,9 @@ export function eventTimes({ start, end }, timezone, old = null) {
   if (end && isDay(end) !== allDay) throw new Error('Give start and end both as dates, or both with a time.');
   const at = (s) => {
     const ms = isDay(s) ? Date.parse(`${s}T00:00:00Z`) : /(Z|[+-]\d{2}:\d{2})$/.test(s) ? Date.parse(s) : localToMs(s.slice(0, 16), timezone);
-    if (!Number.isFinite(ms) || (isDay(s) && new Date(ms).toISOString().slice(0, 10) !== s)) throw new Error(`"${s}" is not a real date or time.`);
+    // Date.parse takes 30 February as 2 March: the day itself is checked, whatever time and offset follow it
+    const day = s.slice(0, 10), real = isDay(day) && Number.isFinite(Date.parse(`${day}T00:00:00Z`)) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+    if (!Number.isFinite(ms) || !real) throw new Error(`"${s}" is not a real date or time.`);
     return ms;
   };
   const from = at(start);
@@ -73,7 +76,7 @@ export function registerAccountWrites(router, { services, timezone }) {
     return { from: account, to: message.to.join(', '), ...(message.cc.length ? { cc: message.cc.join(', ') } : {}), ...(message.bcc.length ? { bcc: message.bcc.join(', ') } : {}), subject: message.subject, ...(about ? { answers: `${about.subject} (${about.from})` } : {}), then: args.draft ? 'saved as a draft, not sent' : 'sent' };
   }, async (args) => {
     const { api, c, account, about, message } = await mailOf(args);
-    const r = await api.send(c, message, { about, draft: args.draft === true });
+    const r = await api.send(c, message, { about, draft: args.draft === true }).catch(unknownWhen(args.draft ? 'the draft was saved' : 'the mail was sent', args.draft ? 'in Drafts' : 'in Sent'));
     return { status: args.draft ? 'Saved as a draft' : 'Sent', account, to: message.to, subject: message.subject, ...r };
   });
 
@@ -105,7 +108,7 @@ export function registerAccountWrites(router, { services, timezone }) {
   }, async (args) => {
     const { api, c, account, old, change } = await eventOf(args);
     const notify = args.notify === true || !!args.guests?.length;
-    const r = args.do === 'create' ? await api.create(c, change) : args.do === 'update' ? await api.update(c, args.id, change, old, notify) : await api.remove(c, args.id, old, notify);
+    const r = args.do === 'create' ? await api.create(c, change).catch(unknownWhen('the event was made', 'in the calendar')) : args.do === 'update' ? await api.update(c, args.id, change, old, notify) : await api.remove(c, args.id, old, notify);
     return { status: { create: 'Created', update: 'Changed', delete: 'Deleted' }[args.do], account, title: change.title ?? old?.title, ...(change.times ?? old ? { when: when(change.times ?? old, timezone) } : {}), ...r };
   });
 
@@ -123,7 +126,8 @@ export function registerAccountWrites(router, { services, timezone }) {
     return { account, ...(old ? { file: old.name, type: old.type, ...(old.size ? { bytesNow: Number(old.size) } : {}) } : {}), then: { create: `a new ${args.kind ?? 'text'} file called ${args.name}`, replace: 'its whole content is replaced', append: 'text is added at the end', rename: `it is called ${args.name}`, trash: 'moved to the trash' }[args.do] };
   }, async (args) => {
     const { api, c, account, old } = await fileOf(args);
-    const r = await api[args.do](c, args, old);
-    return { status: { create: 'Created', replace: 'Replaced', append: 'Added to', rename: 'Renamed', trash: 'Moved to the trash:' }[args.do] + ` ${args.name ?? old.name}`, account, ...r };
+    const done = api[args.do](c, args, old);
+    const r = await (['create', 'append'].includes(args.do) ? done.catch(unknownWhen(args.do === 'create' ? 'the file was made' : 'the text was added', 'at the file')) : done); // the others do no harm done twice
+    return { status: { create: 'Created', replace: 'Replaced', append: 'Added to', rename: 'Renamed', trash: 'Moved to the trash:' }[args.do] + ` ${['create', 'rename'].includes(args.do) ? args.name : old.name}`, account, ...r };
   });
 }

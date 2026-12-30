@@ -158,3 +158,8 @@ Restart the server and the agents first. Update the Mac too.
 8. Scripts, on the PC: open VS Code on this folder and run `npm run dev` in another project, then `Stop-Jarvis`: both must stay, and JARVIS must be gone. Then `Start-Jarvis` again.
 9. Phone: ask for something that needs the PIN and type a wrong one: the question must stay with the reason under it. Switch from Wi-Fi to mobile data while the app is open: it must connect again within some seconds.
 10. Run `npm install` on both computers: packages with known holes were updated.
+11. Google: sign in again once (Settings, Accounts), so that JARVIS may list all your calendars. The old sign-in keeps working but shows fewer.
+12. Windows: ask him to open a folder with a space in its name in VS Code and in the terminal, to put the PC to sleep (it must sleep, not hibernate), and which program uses port 7410. Stop a Claude Code task: no program it started may stay in the Task Manager.
+13. Mac: play and pause, next, previous, and brightness.
+14. Browse for ten minutes with him. He now asks before Save, Share, Follow and Log out, not for cookie notices. If he asks too often, write down which button.
+15. Backup: `node scripts/backup-data.js`, stop JARVIS, then `node scripts/backup-data.js <name of the folder it made>`. Reminders, memory and accounts must be there afterwards, and your phone must still be paired.

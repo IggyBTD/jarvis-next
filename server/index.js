@@ -127,7 +127,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 
   const backend = createCodeBackend({ dataDir: cfg.dataDir, bus });
-  const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
+  const tasks = createAgentTasks({ router, bus, audit, conversations, dataDir: cfg.dataDir, taskTimeoutMs: cfg.policy.opencode.taskTimeoutMs, modes, backend, busy: (convId) => orchestrator.isBusy(convId), onNote: (convId, note) => { reportBack({ orchestrator, conversations, convId, note, log }).catch((e) => log(`report back failed: ${e.message}`)); } });
   registerAgentTaskTool(router, tasks);
   registerBrowserTools(router, { notify: (m) => bus.publish(m.type, m) });
   const pointAt = createScreenPoint({ router, machines, windows: { hasLocal: () => !!wsApi?.hasLocal(), toLocal: (m) => !!wsApi?.toLocal(m) }, log });
@@ -155,7 +155,9 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     if (name === 'log-rotate') return telemetry.prune();
     return undefined; // telemetry-rollup: the telemetry service already writes minute rows; this job exists so the schedule shows it
   };
-  const scheduler = createScheduler({ schedules: cfg.schedules, dataDir: cfg.dataDir, run: jobRun, log });
+  // digest.json "enabled": false switches the scheduled digest off too
+  const schedules = cfg.digest.enabled === false ? { ...cfg.schedules, jobs: { ...cfg.schedules.jobs, digest: { ...cfg.schedules.jobs.digest, enabled: false } } } : cfg.schedules;
+  const scheduler = createScheduler({ schedules, dataDir: cfg.dataDir, run: jobRun, log });
   registerMemoryTools(router, { mind, conversations, bus });
   registerTaskList(router);
   registerTimeTools(router, { reminders, scheduler, timezone: cfg.schedules.timezone });
@@ -244,11 +246,11 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     select: async (key, opts = {}) => {
       if (queue.active() + queue.depth() > 0) throw Object.assign(new Error('The model is answering right now. Try again when it has finished.'), { status: 409 });
       const r = await queue.run('interactive', () => llm.selectModel(key, opts)); // a message sent meanwhile waits for the load
-      choice.save(key, r.models.find((m) => m.key === r.active));
+      choice.save(key, r.models.find((m) => m.key === r.active), Number.isFinite(opts.context) ? opts.context : undefined);
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
-  }, project: projectView, health, audit, conversations, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: (convId, w) => wsApi.buildState(convId, w), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
+  }, project: projectView, health, audit, conversations, stopChat: (id) => { orchestrator.abort(id); tasks.abortConv?.(id); }, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: (convId, w) => wsApi.buildState(convId, w), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
 
   // F3-7: a Host allowlist in front of every request and socket, here and on the loopback twin below (DNS rebinding)
   guardHost(server);

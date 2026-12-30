@@ -11,9 +11,28 @@ export class LlmError extends Error {
 }
 
 // Splits streamed text into content, reasoning (<think>) and inline tool calls (<tool_call>), holding back any
-// partial tag at the end of a chunk so it never flashes in the visible text.
+// partial tag at the end of a chunk so it never flashes in the visible text. A tag the reply only writes about is content:
+// one in backticks or a code block, a <think> set apart by a space in the middle of a line, a <tool_call> no call follows.
+const inCode = (before) => (before.match(/^[ \t]*(```|~~~)/gm)?.length ?? 0) % 2 === 1 || before.slice(before.lastIndexOf('\n') + 1).replace(/```|~~~/g, '').split('`').length % 2 === 0;
+const spoken = (before) => { const line = before.slice(before.lastIndexOf('\n') + 1); return line.trim() !== '' && /[\s"'“‘«([{/*_-]$/.test(line); };
 export class StreamSplitter {
-  constructor({ toolCalls = false } = {}) { this.buf = ''; this.mode = 'content'; this.tools = toolCalls; this.dropped = 0; }
+  constructor({ toolCalls = false } = {}) { this.buf = ''; this.mode = 'content'; this.tools = toolCalls; this.dropped = 0; this.said = ''; }
+  // The first tag in the buffer that opens a block. wait: a <tool_call> with nothing after it yet, so it cannot be told what it is.
+  #opening(opens) {
+    let best = null;
+    for (const [tag, mode] of opens) {
+      for (let i = this.buf.indexOf(tag); i !== -1; i = this.buf.indexOf(tag, i + 1)) {
+        if (best && i > best.i) break;
+        const before = this.said + this.buf.slice(0, i);
+        if (inCode(before) || (mode === 'reasoning' && spoken(before))) continue;
+        const next = mode === 'toolcall' ? this.buf.slice(i + tag.length).trimStart()[0] : '';
+        if (next !== undefined && next !== '' && next !== '{' && next !== '<') continue;
+        best = { i, tag, mode, wait: next === undefined };
+        break;
+      }
+    }
+    return best;
+  }
   static #hold(text, tags) {
     let n = 0;
     for (const tag of tags) for (let k = Math.min(tag.length - 1, text.length); k > n; k--) if (tag.startsWith(text.slice(-k))) { n = k; break; }
@@ -25,18 +44,16 @@ export class StreamSplitter {
     for (;;) {
       if (this.mode === 'content') {
         const opens = [['<think>', 'reasoning'], ...(this.tools ? [['<tool_call>', 'toolcall']] : [])];
-        let best = null;
-        for (const [tag, mode] of opens) { const i = this.buf.indexOf(tag); if (i !== -1 && (!best || i < best.i)) best = { i, tag, mode }; }
-        if (best) {
-          if (best.i) out.push({ kind: 'content', text: this.buf.slice(0, best.i) });
+        const best = this.#opening(opens);
+        const upTo = best ? best.i : this.buf.length - StreamSplitter.#hold(this.buf, opens.map(([t]) => t));
+        const emit = this.buf.slice(0, upTo);
+        if (emit) { out.push({ kind: 'content', text: emit }); this.said += emit; }
+        if (best && !best.wait) {
           this.buf = this.buf.slice(best.i + best.tag.length);
           this.mode = best.mode;
           continue;
         }
-        const keep = StreamSplitter.#hold(this.buf, opens.map(([t]) => t));
-        const emit = this.buf.slice(0, this.buf.length - keep);
-        if (emit) out.push({ kind: 'content', text: emit });
-        this.buf = this.buf.slice(this.buf.length - keep);
+        this.buf = this.buf.slice(upTo);
         return out;
       }
       const close = this.mode === 'reasoning' ? '</think>' : '</tool_call>';
@@ -60,7 +77,7 @@ export class StreamSplitter {
     const out = [];
     if (this.mode === 'content' && this.buf) out.push({ kind: 'content', text: this.buf });
     else if (this.mode === 'reasoning' && this.buf) out.push({ kind: 'reasoning', text: this.buf });
-    else if (this.mode === 'toolcall') this.dropped += 1;
+    else if (this.mode === 'toolcall') out.push({ kind: 'content', text: `<tool_call>${this.buf}` }); // never closed: shown as it was written
     this.buf = '';
     this.mode = 'content';
     return out;
@@ -87,7 +104,8 @@ export class SseParser {
 }
 
 const parseJson = (s) => { try { return JSON.parse(s); } catch { return undefined; } };
-const stripThink = (t) => String(t ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
+// the same reading as of a reply as it streams, so a tag it only wrote about stays in the history
+const stripThink = (t) => { const s = new StreamSplitter(); return [...s.push(String(t ?? '')), ...s.flush()].filter((p) => p.kind === 'content').map((p) => p.text).join(''); };
 const abortError = (signal) => (signal.reason instanceof Error ? signal.reason : Object.assign(new Error('aborted'), { name: 'AbortError' }));
 // Stops waiting when the signal aborts; the work itself carries on (LM Studio finishes a load it has started).
 const abortable = (promise, signal) => (!signal ? promise : new Promise((ok, no) => {
@@ -99,11 +117,14 @@ const abortable = (promise, signal) => (!signal ? promise : new Promise((ok, no)
 export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, now = () => performance.now() }) {
   const base = config.baseUrl.replace(/\/$/, '');
   let last = null;
-  // Once this backend has answered with structured tool calls, it is never read for <tool_call> text again: from then on such text in
-  // a reply can only be something the model copied (a quoted mail, a page), not a call it meant to make.
-  let structured = false;
+  // Once a model has answered with structured tool calls, it is never read for <tool_call> text again: from then on such text in its
+  // replies can only be something it copied (a quoted mail, a page), not a call it meant to make. Another model may write them inline.
+  const structured = new Set();
   // The context to load the current model with. config.contextLength is what the history budget uses, and follows what is loaded.
   let wanted = config.contextLength;
+  // A model loaded by LM Studio itself or another program is taken with its context, unless that is too small to hold a conversation
+  // (the default there is 4096): then it is loaded again with the app's.
+  const usable = (size) => size >= Math.min(16_384, wanted);
   const flags = (use) => ({ thinking: config.thinking?.[use] ?? false });
   // A profile with contextSteps loads only as much as the request needs: LM Studio reserves the whole context at load, about 1.3 GB of video
   // memory for every 32K on the 27B (decision L-09). config.contextLength stays the most it may grow to, which is what the history is cut to.
@@ -218,10 +239,14 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
    * @returns {Promise<{content: string, reasoning: string, toolCalls: {id: string, name: string, arguments: string, args: object|null, error?: string}[],
    *   finishReason: string|null, truncated: boolean, usage: object|null, stats: object}>}
    */
+  // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
+  const outputFor = (use, plan) => (plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens);
+  // the most a request of this kind asks to have written, for the history budget (orchestrator.js)
+  const maxTokensFor = ({ use = 'chat', effort = DEFAULT_EFFORT } = {}) => outputFor(use, thinkPlan(use, effort));
+
   async function chat({ messages, tools = null, signal, use = 'chat', effort = DEFAULT_EFFORT, think = true, forceLevel = null, notes = null, maxTokens, onDelta, quiet = false, format = null, fresh = false }) { // format: the JSON schema the answer must follow; quiet: not the last reply's numbers (the app shows those)
     const plan = thinkPlan(use, effort, forceLevel, think);
-    // thinking counts against max_tokens: a model that may think gets its budget on top of room for the answer
-    maxTokens ??= plan ? (plan.level === 'none' ? config.maxOutputTokens : plan.budget + 8192) : flags(use).thinking === 'auto' ? Math.max(config.maxOutputTokens ?? 0, 16384) : config.maxOutputTokens;
+    maxTokens ??= outputFor(use, plan);
     if (notes) { const i = messages.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string'); if (i !== -1) messages = messages.map((m, k) => (k === i ? { ...m, content: `${m.content}\n\n${notes}` } : m)); } // thinking counts against max_tokens, so a model that may think gets room for the answer too
     const body = applyThinking({
       model: config.requestModel ?? config.modelId, messages: cleanMessages(messages), stream: true, stream_options: { include_usage: true },
@@ -237,7 +262,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const t0 = now();
     let writing = ''; // the tool whose call is being written
     const { res, ctl, arm, done } = await open(body, { signal });
-    const splitter = new StreamSplitter({ toolCalls: !!tools?.length && !structured });
+    const splitter = new StreamSplitter({ toolCalls: !!tools?.length && !structured.has(body.model) });
     // An inline call whose text is already in a tool result or an untrusted block of this request is an echo of that content, not a call.
     const flat = (s) => String(s ?? '').replace(/[\s\\]/g, '');
     let quoted = null;
@@ -268,6 +293,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       }
     };
     const handle = (data) => {
+      if (overBudget) return; // the thought was cut: what came in the same piece belongs to the reply that is being dropped
       if (data === '[DONE]') { sawDone = true; return; }
       const j = parseJson(data);
       if (!j) { bad += 1; return; }
@@ -313,7 +339,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       return { ...second, reasoning: `${reasoning}\n\n[Thinking cut off at the budget.]` };
     }
     emit(splitter.flush());
-    if (acc.size) structured = true;
+    if (acc.size) structured.add(body.model);
 
     const toolCalls = [...acc.values(), ...inline].filter((c) => c.name).map((c, i) => {
       const args = c.arguments.trim() === '' ? {} : parseJson(c.arguments);
@@ -394,7 +420,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   async function listModels() {
     const models = logical(await rawModels());
     const mine = models.find((m) => sameModel(m.key, config.modelId));
-    if (mine?.loadedContext && !stepsFor()) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
+    if (mine?.loadedContext && usable(mine.loadedContext) && !stepsFor()) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
     return { active: mine?.key ?? config.modelId, models };
   }
   // A model without a profile gets the safe request side: thinking off by the template switch, LM Studio's own sampling.
@@ -402,7 +428,8 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   const sameModel = (a, b) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
   const profileFor = (key) => config.profiles?.[key] ?? Object.entries(config.profiles ?? {}).find(([k]) => sameModel(k, key))?.[1] ?? { thinkingMethod: 'chat_template_kwargs', thinking: { chat: false, tools: false, digest: false, agent: false } };
   // vision false on a model with a twin sends the requests to the twin; context is the budget the app plans history by
-  function applyProfile(key, { vision, context } = {}) {
+  function applyProfile(key, { vision, context, picked } = {}) {
+    if (picked !== undefined) pinned = picked; // a size the person chose stays, also for a profile that would grow by need
     const p = profileFor(key);
     config.modelId = key;
     config.requestModel = vision === false && p.vision?.textOnly ? p.vision.textOnly : key;
@@ -431,7 +458,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const live = all.find((m) => m.loaded && sameModel(m.key, key));
     const steps = stepsFor();
     const size = steps ? steps.find((c) => c >= need) ?? steps.at(-1) : wanted;
-    if (live && !steps) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
+    if (live && !steps && (!live.loadedContext || usable(live.loadedContext))) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
     if (live && live.loadedContext >= size && !(fresh && live.loadedContext > size)) return;
     onLoading?.(config.modelId);
     loading ??= load(all, key, size).finally(() => { loading = null; });
@@ -467,5 +494,5 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     try { return (await rawModels()).find((m) => sameModel(m.key, key))?.hasVision ?? null; } catch { return null; }
   }
 
-  return { chat, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
+  return { chat, maxTokensFor, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
 }

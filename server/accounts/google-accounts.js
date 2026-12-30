@@ -12,7 +12,8 @@ import { sameAddress } from './same-address.js';
 const G = 'https://www.googleapis.com/auth/';
 const READ = `${G}gmail.readonly ${G}calendar.readonly ${G}drive.readonly`;
 // gmail.modify: read, send, label and trash, but never delete for good
-const WRITE = `${G}gmail.modify ${G}calendar.events ${G}drive`;
+// calendarlist: which calendars there are (day-facts.js); calendar.events alone may not list them
+const WRITE = `${G}gmail.modify ${G}calendar.events ${G}calendar.calendarlist.readonly ${G}drive`;
 // Google lets the person untick parts on its consent page, so what a login may change is what Google says it gave
 const PARTS = { [`${G}gmail.modify`]: 'mail', [`${G}calendar.events`]: 'calendar', [`${G}drive`]: 'files' };
 const canOf = (scope) => String(scope ?? '').split(' ').map((s) => PARTS[s]).filter(Boolean);
@@ -53,7 +54,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
     const c = readJson(clientFile)?.installed;
     if (!c) return null;
     try {
-      const r = await fetchImpl(endpoints.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: refreshToken, grant_type: 'refresh_token' }) });
+      const r = await fetchImpl(endpoints.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, refresh_token: refreshToken, grant_type: 'refresh_token' }), signal: AbortSignal.timeout(20_000) });
       if (r.ok) return '';
       return (await r.json()).error === 'invalid_grant' ? 'Google no longer accepts this login. Connect again.' : null;
     } catch { return null; }
@@ -100,10 +101,10 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
         if (!code) { finish(id, { status: 'error', error: 'Sign-in was cancelled.' }); return reply(200, 'Sign-in was cancelled. You can close this tab.'); }
         try {
           const redirect = `http://127.0.0.1:${server.address().port}`;
-          const t = await fetchImpl(endpoints.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: c.client_id, client_secret: c.client_secret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }) });
+          const t = await fetchImpl(endpoints.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: c.client_id, client_secret: c.client_secret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }), signal: AbortSignal.timeout(20_000) });
           const j = await t.json();
           if (!j.refresh_token) throw new Error('Google gave no refresh token. Remove JARVIS at myaccount.google.com/permissions and try again.');
-          const p = await (await fetchImpl(endpoints.profile, { headers: { authorization: `Bearer ${j.access_token}` } })).json();
+          const p = await (await fetchImpl(endpoints.profile, { headers: { authorization: `Bearer ${j.access_token}` }, signal: AbortSignal.timeout(20_000) })).json();
           const email = p.emailAddress ?? '';
           // an entry stays the account it is: "School" must not quietly become the Personal one picked on Google's page
           if (old?.email && !sameAddress(email, old.email)) {
@@ -154,7 +155,7 @@ export function createGoogleAccounts({ dataDir, clientFile, fetchImpl = fetch, e
       const shared = list().some((x) => x.id !== id && sameAddress(x.email, a.email) && (x.status === 'connected' || x.was));
       try {
         const t = fs.existsSync(tokenFor(id)) && loadToken(tokenFor(id));
-        if (t?.refresh_token && !shared) await fetchImpl(`${endpoints.revoke}?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST' }).catch(() => {});
+        if (t?.refresh_token && !shared) await fetchImpl(`${endpoints.revoke}?token=${encodeURIComponent(t.refresh_token)}`, { method: 'POST', signal: AbortSignal.timeout(10_000) }).catch(() => {});
       } catch { /* unreadable token: still remove the account */ }
       fs.rmSync(tokenFor(id), { force: true });
       write(readListToChange(listFile).filter((x) => x.id !== id));

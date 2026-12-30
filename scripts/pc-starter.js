@@ -13,7 +13,7 @@ import { ipAllowed, resolveBind, hostAllowed } from '../shared/net.js';
 import { createLimiter } from '../server/core/auth.js';
 import { reachable } from './wake.js';
 import { background, freshen } from './launch-app.js';
-import { isMain } from '../shared/util.js';
+import { isMain, safeEqual } from '../shared/util.js';
 import { launcherHtml } from './phone-launcher.js';
 
 // check(header, ip) -> true when the caller may start things: deviceCheck(devices) in use (a revoked or rotated token fails at once);
@@ -26,7 +26,6 @@ export const starterBind = (interfaces) => resolveBind('tailscale', interfaces);
 export const deviceCheck = (devices) => (header, ip) => { const p = devices.authenticate(String(header ?? '').replace(/^Bearer /, ''), { ip }); return !!p && devices.can(p, 'start', { ip }).ok; };
 
 export function createStarter({ token, check = null, allowed, ports, limiter = createLimiter(), probe = reachable, start = background, refresh = freshen, logs = path.join(ROOT, 'data', 'logs') }) {
-  const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
   const state = async () => ({ server: await probe('127.0.0.1', ports.server), agent: await probe('127.0.0.1', ports.agent) });
   let starting = false;
   return async (req, res) => {
@@ -47,7 +46,7 @@ export function createStarter({ token, check = null, allowed, ports, limiter = c
     }
     const given = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
     if (limiter.blocked(ip)) return out(429, { error: 'too many attempts' });
-    if (check ? !check(req.headers.authorization, ip) : !given || !same(given, token)) { limiter.fail(ip); return out(401, { error: 'unauthorized' }); }
+    if (check ? !check(req.headers.authorization, ip) : !given || !safeEqual(given, token)) { limiter.fail(ip); return out(401, { error: 'unauthorized' }); }
     if (req.method === 'GET' && req.url === '/health') return out(200, await state());
     if (req.method !== 'POST' || req.url !== '/start') return out(404, { error: 'not found' });
     const s = await state();
@@ -62,6 +61,27 @@ export function createStarter({ token, check = null, allowed, ports, limiter = c
   };
 }
 
+// Listens where resolve() says. Windows starts this at logon, before Tailscale is up: on loopback it looks again until the address is
+// there and answers on that too (as server/index.js does), or the phone and the Mac could not start JARVIS until the next logon.
+export async function listenStarter(handler, port, { resolve = () => starterBind(), lookAgainMs = 15_000, log = console.log } = {}) {
+  const bind = resolve();
+  const server = http.createServer(handler), late = http.createServer(handler);
+  await new Promise((ok, no) => { server.once('error', no); server.listen(port, bind.host, ok); });
+  const at = server.address().port;
+  log(`JARVIS starter on ${bind.host}:${at} (${bind.reason})`);
+  let timer = null;
+  if (bind.host === '127.0.0.1') {
+    timer = setInterval(() => {
+      const now = resolve();
+      if (now.host === '127.0.0.1' || late.listening) return;
+      late.removeAllListeners('error');
+      late.once('error', (e) => log(`not yet on ${now.host}: ${e.message}`));
+      late.listen(at, now.host, () => { clearInterval(timer); log(`JARVIS starter now also on ${now.host}:${at} (${now.reason})`); });
+    }, lookAgainMs);
+  }
+  return { port: at, late, close: () => { clearInterval(timer); for (const s of [server, late]) { s.closeAllConnections(); s.close(); } } };
+}
+
 if (isMain(import.meta.url)) {
   const cfg = loadConfig({ only: ['machines.json'] });
   const m = cfg.machines;
@@ -69,6 +89,5 @@ if (isMain(import.meta.url)) {
   const devices = createDevices({ dataDir: cfg.dataDir, legacyToken: () => currentUiToken(cfg) });
   const port = (m.server.port ?? 7410) + 1;
   const handler = createStarter({ check: deviceCheck(devices), allowed: m.server.starterCallers ?? STARTER_CALLERS, ports: { server: m.server.port ?? 7410, agent: m.machines.pc.agentPort } });
-  const bind = starterBind();
-  http.createServer(handler).listen(port, bind.host, () => console.log(`JARVIS starter on ${bind.host}:${port} (${bind.reason})`));
+  await listenStarter(handler, port);
 }

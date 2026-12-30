@@ -52,7 +52,7 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
     const c = readJson(clientFile);
     if (!c?.client_id) return null;
     try {
-      const r = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: refreshToken, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }) });
+      const r = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: refreshToken, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }), signal: AbortSignal.timeout(20_000) });
       const j = await r.json();
       if (r.ok) { if (j.refresh_token) saveToken(tokenFor(id), { refresh_token: j.refresh_token }); return ''; }
       return ['invalid_grant', 'interaction_required'].includes(j.error) ? 'Microsoft no longer accepts this login. Connect again.' : null;
@@ -102,10 +102,10 @@ export function createMicrosoftAccounts({ dataDir, clientFile, fetchImpl = fetch
           return reply(200, `${why} You can close this tab.`);
         }
         try {
-          const t = await fetchImpl(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: c.client_id, redirect_uri: `http://localhost:${server.address().port}`, grant_type: 'authorization_code', code_verifier: verifier, scope: wants ? WRITE : READ }) });
+          const t = await fetchImpl(`${base}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: c.client_id, redirect_uri: `http://localhost:${server.address().port}`, grant_type: 'authorization_code', code_verifier: verifier, scope: wants ? WRITE : READ }), signal: AbortSignal.timeout(20_000) });
           const j = await t.json();
           if (!j.refresh_token) throw new Error(j.error_description?.split('\r')[0] ?? 'Microsoft gave no refresh token.');
-          const p = await (await fetchImpl(endpoints.profile, { headers: { authorization: `Bearer ${j.access_token}` } })).json();
+          const p = await (await fetchImpl(endpoints.profile, { headers: { authorization: `Bearer ${j.access_token}` }, signal: AbortSignal.timeout(20_000) })).json();
           const email = p.mail ?? p.userPrincipalName ?? '';
           // an entry stays the account it is: "School" must not quietly become the Personal one picked on Microsoft's page
           if (old?.email && !sameAddress(email, old.email)) {

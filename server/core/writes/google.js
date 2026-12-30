@@ -1,5 +1,6 @@
 // Changes in Gmail, Google Calendar and Google Drive (account-writes.js decides, asks and calls these).
 import { mime } from './mime.js';
+import { utf8 } from './text.js';
 
 const q = encodeURIComponent;
 const DOC = 'application/vnd.google-apps.';
@@ -68,7 +69,7 @@ export const files = {
       await g.api(g.endpoints.sheets, `/spreadsheets/${q(id)}/values/A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, 'json', { method: 'POST', body: { values: rows } });
     } else if (content === undefined) throw new Error('Rows are for a sheet; give content for this file.');
     else if (old.type === `${DOC}document`) await g.api(g.endpoints.docs, `/documents/${q(id)}:batchUpdate`, 'json', { method: 'POST', body: { requests: [{ insertText: { endOfSegmentLocation: {}, text: `\n${content}` } }] } });
-    else if (isText(old.type) && Number(old.size ?? 0) <= 2_000_000) { const now = await g.api(g.endpoints.drive, `/files/${q(id)}?alt=media&supportsAllDrives=true`, 'text'); await put(g, id, `${now}${now && !now.endsWith('\n') ? '\n' : ''}${content}`, `${old.type}; charset=UTF-8`); }
+    else if (isText(old.type) && Number(old.size ?? 0) <= 2_000_000) { const now = utf8(await g.api(g.endpoints.drive, `/files/${q(id)}?alt=media&supportsAllDrives=true`, 'bytes')); await put(g, id, `${now}${now && !now.endsWith('\n') ? '\n' : ''}${content}`, `${old.type}; charset=UTF-8`); }
     else throw new Error('Text can only be added to a Google Doc, a sheet or a plain text file under 2 MB.');
   },
   async rename(g, { id, name }) { await g.api(g.endpoints.drive, `/files/${q(id)}?supportsAllDrives=true&fields=id`, 'json', { method: 'PATCH', body: { name } }); },

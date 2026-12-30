@@ -2,6 +2,7 @@
 // definitions (names, parameters, tier) are in config/server/actions.json; this file holds the handlers. Each call goes through
 // the router like any other tool (policy, audit, untrusted wrapping) and uses the account's own encrypted refresh token. These only
 // read; changes are in account-writes.js. Without an `account` argument a call covers every connected account.
+import { cut } from './account-pick.js';
 import { createGoogle, AuthError } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
 import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
@@ -64,7 +65,8 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
     const runs = await Promise.all(pick(account).map(async (a) => { try { return { items: await fn(clientFor(a), a) }; } catch (e) { return { error: `${label(a)}: ${why(e)}` }; } }));
     const errors = runs.filter((r) => r.error).map((r) => r.error);
     if (errors.length === runs.length) throw new Error(errors.join('; '));
-    return { items: runs.flatMap((r) => r.items ?? []), ...(errors.length ? { errors } : {}) };
+    // errors and more come before the items: a long result is cut at its end. more: a service had more than it gave (cut() marks its list)
+      return { ...(errors.length ? { errors } : {}), ...(runs.some((r) => r.items?.more) ? { more: true } : {}), items: runs.flatMap((r) => r.items ?? []) };
   }
 
   // For an id: asks each chosen account until one has it.
@@ -83,17 +85,17 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
     return gather(account, async (g, a) => {
       // ponytail: each account's primary calendar only; add calendarList if shared or school calendars are needed
       const j = await g.api(g.endpoints.calendar, `/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${q(from.toISOString())}&timeMax=${q(to.toISOString())}`);
-      return (j.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({ account: label(a), id: e.id, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, allDay: !e.start?.dateTime, title: e.summary ?? '(no title)', location: e.location ?? '' }));
+      return cut((j.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({ account: label(a), id: e.id, start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, allDay: !e.start?.dateTime, title: e.summary ?? '(no title)', location: e.location ?? '' })), j.nextPageToken);
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
 
   reg('google_gmail_search', ({ account, query = 'in:inbox', max = 10 }) => gather(account, async (g, a) => {
     const list = await g.api(g.endpoints.gmail, `/users/me/messages?q=${q(query)}&maxResults=${max}`);
-    return Promise.all((list.messages ?? []).map(async (m) => {
+    return cut(await Promise.all((list.messages ?? []).map(async (m) => {
       const d = await g.api(g.endpoints.gmail, `/users/me/messages/${q(m.id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`);
       const h = (n) => d.payload?.headers?.find((x) => x.name === n)?.value ?? '';
       return { account: label(a), id: m.id, from: h('From'), subject: h('Subject'), date: h('Date'), unread: (d.labelIds ?? []).includes('UNREAD'), snippet: d.snippet ?? '' };
-    }));
+    })), list.nextPageToken);
   }));
 
   const readMail = (account, id, limit) => firstOf(account, async (g, a) => {
@@ -112,9 +114,9 @@ export function registerGoogleTools(router, { accounts, clientFile, create = cre
   reg('google_drive_search', ({ account, query, max = 10 }) => gather(account, async (g, a) => {
     const t = query.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     // no orderBy: Drive refuses it together with fullText, so the newest of what it found are put first here
-    const params = `q=${q(`trashed = false and (name contains '${t}' or fullText contains '${t}')`)}&pageSize=${max}&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${q('files(id,name,mimeType,modifiedTime,owners(displayName))')}`;
+    const params = `q=${q(`trashed = false and (name contains '${t}' or fullText contains '${t}')`)}&pageSize=${max}&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${q('nextPageToken,files(id,name,mimeType,modifiedTime,owners(displayName))')}`;
     const j = await g.api(g.endpoints.drive, `/files?${params}`);
-    return (j.files ?? []).sort((x, y) => String(y.modifiedTime).localeCompare(String(x.modifiedTime))).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.mimeType.startsWith(DOC) ? f.mimeType.slice(DOC.length) : f.mimeType, modified: f.modifiedTime, owner: f.owners?.[0]?.displayName ?? '' }));
+    return cut((j.files ?? []).sort((x, y) => String(y.modifiedTime).localeCompare(String(x.modifiedTime))).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.mimeType.startsWith(DOC) ? f.mimeType.slice(DOC.length) : f.mimeType, modified: f.modifiedTime, owner: f.owners?.[0]?.displayName ?? '' })), j.nextPageToken);
   }));
 
   reg('google_drive_read', ({ account, id, full, part, from_page: fromPage }) => firstOf(account, async (g, a) => {

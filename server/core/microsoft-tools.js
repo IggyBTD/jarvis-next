@@ -2,10 +2,11 @@
 // the Accounts page, through Microsoft Graph. Same rules as google-tools.js (definitions in config/server/actions.json, category
 // `google`, one encrypted refresh token per account; changes are in account-writes.js). Without an `account` argument a call covers every
 // connected account.
-import { AuthError, saveToken, loadToken } from '../digest/google.js';
+import { cut } from './account-pick.js';
+import { AuthError, ask, saveToken, loadToken } from '../digest/google.js';
 import { cleanBody } from './google-tools.js';
 import { login, READ, WRITE } from '../accounts/microsoft-accounts.js';
-import { readJson, clip } from '../../shared/util.js';
+import { readJson, clip, sleep as pause } from '../../shared/util.js';
 import { onePart, readable, textFromBytes } from '../../shared/doc-text.js';
 import { span, nearest, localIso } from './calendar-span.js';
 
@@ -14,10 +15,12 @@ const HINT = ' If it keeps happening, remove the account on the Accounts page an
 const BODY = 1200;
 const BODY_FULL = 5000;
 const q = encodeURIComponent;
+// Graph says these of a right the login was not given; a file or folder the user may not open is "accessDenied"
+const scopeError = (e) => /^(ErrorAccessDenied|Authorization_RequestDenied)$/.test(e?.code ?? '') || /insufficient (privileges|scopes?)/i.test(e?.message ?? '');
 const who = (r) => (r?.emailAddress ? `${r.emailAddress.name ?? ''} <${r.emailAddress.address ?? ''}>`.trim() : '');
 
 // can: what this login may change; a login made for reading only must go on asking for the reading scopes
-export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = fetch, now = Date.now, loginBase = login }) {
+export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = fetch, now = Date.now, loginBase = login, sleep = pause }) {
   let access = null, asking = null;
   // several calls at once share one request for a new access token
   const accessToken = async () => (access && access.exp > now() + 60_000 ? access.token : (asking ??= newToken().finally(() => { asking = null; })));
@@ -26,7 +29,7 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
     let saved;
     try { saved = loadToken(tokenFile); } catch (e) { throw new AuthError(`the saved Microsoft token cannot be read (${e.message})`); }
     if (!c?.client_id || !saved?.refresh_token) throw new AuthError('Microsoft is not set up for this account.');
-    const res = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: saved.refresh_token, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }) });
+    const res = await fetchImpl(`${loginBase(c.tenant)}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.client_id, refresh_token: saved.refresh_token, grant_type: 'refresh_token', scope: can.length ? WRITE : READ }), signal: AbortSignal.timeout(20_000) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 400 || res.status === 401) throw new AuthError(`Microsoft refused the sign-in (${j.error ?? res.status}${j.error_description ? `: ${j.error_description.split('\r')[0]}` : ''})`);
@@ -38,14 +41,10 @@ export function createMicrosoft({ clientFile, tokenFile, can = [], fetchImpl = f
   }
   // send: { method, body, type, as }: an object goes as JSON, text as it is; as 'text' gives the answer as text
   async function api(path, headers = {}, { method = 'GET', body, type, as } = {}) {
-    const res = await fetchImpl(`${GRAPH}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, ...(body === undefined ? {} : { 'content-type': type ?? 'application/json' }), ...headers }, body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
-    if (res.status === 401 || res.status === 403) {
-      access = null;
-      let why = '';
-      try { why = (await res.json())?.error?.message ?? ''; } catch { /* no body */ }
-      throw new AuthError(`Microsoft refused the request (${res.status}${why ? `: ${why}` : ''})`);
-    }
-    if (!res.ok) throw Object.assign(new Error(`Microsoft answered ${res.status}`), { status: res.status });
+    const res = await ask('Microsoft', {
+      send: async () => fetchImpl(`${GRAPH}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, ...(body === undefined ? {} : { 'content-type': type ?? 'application/json' }), ...headers }, body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }),
+      renew: () => { access = null; }, scope: scopeError, limited: () => false, sleep,
+    });
     return [202, 204].includes(res.status) ? null : as === 'bytes' ? Buffer.from(await res.arrayBuffer()) : as === 'text' ? res.text() : res.json();
   }
   return { api };
@@ -71,7 +70,8 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     const runs = await Promise.all(pick(account).map(async (a) => { try { return { items: await fn(clientFor(a), a) }; } catch (e) { return { error: `${label(a)}: ${why(e)}` }; } }));
     const errors = runs.filter((r) => r.error).map((r) => r.error);
     if (errors.length === runs.length) throw new Error(errors.join('; '));
-    return { items: runs.flatMap((r) => r.items ?? []), ...(errors.length ? { errors } : {}) };
+    // errors and more come before the items: a long result is cut at its end. more: a service had more than it gave (cut() marks its list)
+      return { ...(errors.length ? { errors } : {}), ...(runs.some((r) => r.items?.more) ? { more: true } : {}), items: runs.flatMap((r) => r.items ?? []) };
   }
   async function firstOf(account, fn) {
     const errors = [];
@@ -92,7 +92,7 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
         const utc = `${t.dateTime.slice(0, 19)}Z`;
         return allDay ? nearest(utc) : timeZone ? localIso(Date.parse(utc), timeZone) : new Date(utc).toISOString();
       };
-      return (j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: when(e.start, e.isAllDay), end: when(e.end, e.isAllDay), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' }));
+      return cut((j.value ?? []).filter((e) => !e.isCancelled).map((e) => ({ account: label(a), id: e.id, start: when(e.start, e.isAllDay), end: when(e.end, e.isAllDay), allDay: !!e.isAllDay, title: e.subject ?? '(no title)', location: e.location?.displayName ?? '' })), j['@odata.nextLink']);
     }).then((r) => ({ ...r, items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)) }));
   });
 
@@ -101,9 +101,9 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
     // Graph cannot sort a $search, so a query is ranked by relevance; no query lists the inbox newest first.
     const path = query
       ? `/me/messages?$search=${q(`"${query.replace(/"/g, '')}"`)}&$top=${max}&${sel}`
-      : `/me/mailFolders/inbox/messages?$top=${max}&$orderby=receivedDateTime desc${unread ? `&$filter=${q('isRead eq false')}` : ''}&${sel}`;
+      : `/me/mailFolders/inbox/messages?$top=${max}&$orderby=receivedDateTime desc${unread ? `&$filter=${q('receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false')}` /* Graph wants what it sorts by first in the filter */ : ''}&${sel}`;
     const j = await g.api(path);
-    return (j.value ?? []).map((m) => ({ account: label(a), id: m.id, from: who(m.from), subject: m.subject ?? '', date: m.receivedDateTime, unread: m.isRead === false, snippet: m.bodyPreview ?? '' }));
+    return cut((j.value ?? []).map((m) => ({ account: label(a), id: m.id, from: who(m.from), subject: m.subject ?? '', date: m.receivedDateTime, unread: m.isRead === false, snippet: m.bodyPreview ?? '' })), j['@odata.nextLink']);
   }));
 
   const readMail = (account, id, limit) => firstOf(account, async (g, a) => {
@@ -118,7 +118,7 @@ export function registerMicrosoftTools(router, { accounts, clientFile, create = 
 
   reg('microsoft_onedrive_search', ({ account, query, max = 10 }) => gather(account, async (g, a) => {
     const j = await g.api(`/me/drive/root/search(q='${q(query.replace(/'/g, "''"))}')?$top=${max}&$select=id,name,file,folder,lastModifiedDateTime,createdBy,webUrl`);
-    return (j.value ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.folder ? 'folder' : f.file?.mimeType ?? '', modified: f.lastModifiedDateTime, owner: f.createdBy?.user?.displayName ?? '', link: f.webUrl }));
+    return cut((j.value ?? []).map((f) => ({ account: label(a), id: f.id, name: f.name, type: f.folder ? 'folder' : f.file?.mimeType ?? '', modified: f.lastModifiedDateTime, owner: f.createdBy?.user?.displayName ?? '', link: f.webUrl })), j['@odata.nextLink']);
   }));
   reg('microsoft_onedrive_read', ({ account, id, part, from_page: fromPage }) => firstOf(account, async (g, a) => {
     const f = await g.api(`/me/drive/items/${q(id)}?$select=id,name,size,file,folder,lastModifiedDateTime`);

@@ -16,10 +16,12 @@ export function createOpensky({ dataDir, watchFile, fetchImpl = fetch, now = Dat
   let authed = false;
   let cache = { at: 0, time: 0, credits: null, list: [], error: '' };
 
-  async function bearer() {
-    if (!creds?.clientId || !creds?.clientSecret) return '';
-    if (token.value && now() < token.until) return token.value;
-    const res = await fetchImpl(authUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: creds.clientId, client_secret: creds.clientSecret }), signal: AbortSignal.timeout(15_000) });
+  let tried = 0, wait = 0, loading = null; // the last request and how long after it none is made
+
+  async function bearer(use = creds) {
+    if (!use?.clientId || !use?.clientSecret) return '';
+    if (use === creds && token.value && now() < token.until) return token.value;
+    const res = await fetchImpl(authUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: use.clientId, client_secret: use.clientSecret }), signal: AbortSignal.timeout(15_000) });
     if (!res.ok) { authed = false; throw new Error(res.status === 400 || res.status === 401 ? 'OpenSky refused the login (check the client id and secret)' : `OpenSky login answered ${res.status}`); }
     const body = await res.json();
     token = { value: body.access_token, until: now() + Math.max(60, (body.expires_in ?? 1800) - 60) * 1000 };
@@ -32,12 +34,20 @@ export function createOpensky({ dataDir, watchFile, fetchImpl = fetch, now = Dat
     const gap = authed ? 30_000 : 60_000;
     const age = now() - cache.at;
     if (cache.list.length && ((age < ttl && !force) || age < gap)) return cache;
+    // also when there is no list yet: a failure is not asked about again at once, and "used up" not for a quarter of an hour
+    if (tried && now() - tried < wait) return cache;
+    return (loading ??= fetchList().finally(() => { loading = null; }));
+  }
+
+  async function fetchList() {
+    tried = now();
+    wait = authed ? 30_000 : 60_000;
     try {
       let bear = '';
       try { bear = await bearer(); } catch (e) { cache = { ...cache, error: String(e.message) }; }
       const res = await fetchImpl(apiUrl, { headers: bear ? { authorization: `Bearer ${bear}` } : {}, signal: AbortSignal.timeout(25_000) });
       if (res.status === 401 && bear) { token = { value: '', until: 0 }; authed = false; throw new Error('OpenSky refused the saved login'); }
-      if (res.status === 429) throw new Error('OpenSky says the daily limit is used up');
+      if (res.status === 429) { wait = 900_000; throw new Error('OpenSky says the daily limit is used up'); }
       if (!res.ok) throw new Error(`OpenSky answered ${res.status}`);
       const body = await res.json();
       // [lat, lon, altitude m, track deg, icao24, callsign, country, speed m/s, seconds since the position was taken], airborne only
@@ -72,11 +82,12 @@ export function createOpensky({ dataDir, watchFile, fetchImpl = fetch, now = Dat
     async login(clientId = '', clientSecret = '') {
       const ok = (v) => typeof v === 'string' && v.length <= 200 && /^[\w@.\-~+=]*$/.test(v);
       if (!ok(clientId) || !ok(clientSecret)) throw Object.assign(new Error('That is not a client id and secret.'), { status: 400 });
-      token = { value: '', until: 0 };
-      authed = false;
-      if (!clientId && !clientSecret) { creds = null; fs.rmSync(credFile, { force: true }); return { configured: false, authed: false }; }
-      creds = { clientId, clientSecret };
-      try { await bearer(); } catch (e) { creds = null; throw Object.assign(e, { status: 400 }); }
+      if (!clientId && !clientSecret) { token = { value: '', until: 0 }; authed = false; creds = null; tried = 0; fs.rmSync(credFile, { force: true }); return { configured: false, authed: false }; }
+      // tried on its own first: a mistyped pair must not throw away the one that works
+      const next = { clientId, clientSecret }, before = { token, authed };
+      try { await bearer(next); } catch (e) { ({ token, authed } = before); throw Object.assign(e, { status: 400 }); }
+      creds = next;
+      tried = 0;
       fs.mkdirSync(dataDir, { recursive: true });
       fs.writeFileSync(credFile, JSON.stringify(creds), { mode: 0o600 });
       cache.at = 0;

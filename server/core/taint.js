@@ -84,6 +84,8 @@ export function isSearchPage(address) {
   const all = [...u.searchParams];
   return all.length ? e[1].test(u.pathname) && all.length === 1 && all[0][0] === e[2] && lookup(all[0][1]) : u.pathname === '/';
 }
+// The name of a page and nothing else: no fields, no anchor, short, and nothing that looks encoded.
+const bare = (address) => { const u = parseUrl(address); return !!u && !u.username && !u.password && !u.search && !u.hash && u.hostname.length + u.pathname.length <= 120 && !/[A-Za-z0-9+_=]{32,}/.test(u.pathname); };
 // A site the person named in this chat's newest messages, in his own words: the address he typed, or the front page of the site ("open reddit").
 export function namedByPerson(address, said) {
   const u = parseUrl(address);
@@ -121,7 +123,8 @@ export function taintOf(name, result) {
 // found: the addresses the searches of this chat listed (web-tools.js).
 // computes: a ready-made script that scripts.json marks as computing only (tool-router.js): what goes in reaches no file, no network and nobody else.
 // webOnly: the chat holds nothing but web pages the model opened, and the person's mode runs everything that is not T3 (tool-router.js).
-export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, page = null, said = '', computes = false, found = null } = {}) {
+// memory: what he knows of the person is in the prompt, so an address the model writes by itself may carry only the name of a page.
+export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, memory = false, page = null, said = '', computes = false, found = null } = {}) {
   try {
     if (!plain(args)) return { reason: REASON.other, show: visible(json(args)) };
     if (name === 'run_user_script' && computes === true) return null;
@@ -132,7 +135,7 @@ export function askWhenTainted(name, args, { allowDomains = [], webOnly = false,
     if (name === 'web_fetch' && (found?.has(String(args.url).trim()) || isSearchPage(args.url) || namedByPerson(args.url, said))) return null;
     if (page && onSearchSite(page) && ((name === 'browser_click' && typeof args.ref === 'string' && args.text === undefined && args.selector === undefined)
       || (name === 'browser_type' && lookup(args.text)) || (name === 'browser_press' && args.key === 'Enter'))) return null;
-    if (webOnly === true && typeof name === 'string' && /^browser_[a-z_]+$/.test(name) && (name !== 'browser_navigate' || /^https?:$/.test(parseUrl(args.url)?.protocol ?? ''))) return null;
+    if (webOnly === true && typeof name === 'string' && /^browser_[a-z_]+$/.test(name) && (name !== 'browser_navigate' || (/^https?:$/.test(parseUrl(args.url)?.protocol ?? '') && (!memory || bare(args.url))))) return null;
     if (ADDRESS.has(name)) {
       const u = parseUrl(args.url);
       const host = u?.hostname.toLowerCase() || null;

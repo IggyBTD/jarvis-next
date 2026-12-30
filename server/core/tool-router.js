@@ -17,9 +17,10 @@ const FORBIDDEN_KEYS = /^(target|targets|host|hostname|machine|machineid|compute
 const MAX_RESULT_CHARS = 6000;
 export const safeName = (n) => String(n ?? '').replace(/[^\w.-]/g, '_').slice(0, 64) || 'unnamed';
 
-function hasForbiddenKey(v, depth = 0) {
+// declared: the parameters of the tool's own schema. A `host` among them is what the tool is about (the address ping asks), not a computer to run on.
+function hasForbiddenKey(v, declared = {}, depth = 0) {
   if (!v || typeof v !== 'object' || depth > 4) return false;
-  return Object.keys(v).some((k) => FORBIDDEN_KEYS.test(k) || hasForbiddenKey(v[k], depth + 1));
+  return Object.keys(v).some((k) => (FORBIDDEN_KEYS.test(k) && !(k === 'host' && Object.hasOwn(declared, k))) || hasForbiddenKey(v[k], {}, depth + 1));
 }
 const brief = (args) => clip(Object.entries(args ?? {}).map(([k, v]) => `${k}=${typeof v === 'string' ? JSON.stringify(clip(v, 80)) : JSON.stringify(v)}`).join(', '), 200);
 const toolFn = (d) => ({ type: 'function', function: { name: d.name, description: d.description, parameters: d.params } });
@@ -227,18 +228,18 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     let tier = null;
 
     const refuse = async (reason, decision = 'deny', extra = {}) => {
-      await audit.append({ ...base, action: name, args: args && typeof args === 'object' ? args : { raw: clip(call.arguments, 200) }, tier, decision, outcome: 'refused', reason, durationMs: now() - started }).catch(() => {}); // a refusal stands even if it cannot be written down
+      await audit.append({ ...base, action: name, args: args && typeof args === 'object' ? args : { unreadable: `${String(call.arguments ?? '').length} characters` }, /* cut-off arguments have no keys to redact by */ tier, decision, outcome: 'refused', reason, durationMs: now() - started }).catch(() => {}); // a refusal stands even if it cannot be written down
       return envelope(false, target, name, `[${tag(target)}] ${name} was not run: ${reason}`, { refused: true, ...extra });
     };
 
     if (!args || typeof args !== 'object' || Array.isArray(args)) return refuse('the arguments must be a JSON object', 'invalid');
-    if (hasForbiddenKey(args)) return refuse('arguments named target, host or machine are not accepted: only the user chooses the computer', 'invalid');
     if (!NAME_RE.test(String(call.name ?? '')) && !/^browser_[a-z_]+$/.test(String(call.name ?? ''))) return refuse('unknown tool', 'invalid');
     // ctx.offered: the tools the model was given in this request (the chat loop). A name it was not given is unknown to it, whatever
     // the registry holds, so an injected tool name cannot reach a tool that selection kept out.
     if (ctx.offered && !ctx.offered.has(call.name)) return refuse(`unknown or unavailable tool "${name}" on ${tag(target)}`, 'invalid');
     const def = call.name === 'list_action_categories' ? listCategoriesDef : lookup(call.name, target);
     if (!def) return refuse(`unknown or unavailable tool "${name}" on ${tag(target)}`, 'invalid');
+    if (hasForbiddenKey(args, def.params?.properties)) return refuse('arguments named target, host or machine are not accepted: only the user chooses the computer', 'invalid');
     const bad = validate(def.params, args);
     if (bad.length) return refuse(`bad arguments: ${bad.join('; ')}`, 'invalid');
 
@@ -250,7 +251,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     // the chat holds anything private from somewhere else.
     const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: toolCaps(def, target, ctx) }).catch(() => null) : null;
     const lent = inLent ? { tab: inLent.tab, words: !ctx.tainted || ctx.taintWeb === true || ctx.taintLent === inLent.site } : null;
-    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { computes: computesOnly(call.name, args, target), found: def.found?.(ctx.conversation) ?? null, allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
+    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { computes: computesOnly(call.name, args, target), found: def.found?.(ctx.conversation) ?? null, allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), memory: ctx.holdsMemory === true, page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
     // a tool with a preview says in words what it does; the arguments themselves are on the card in full either way
     const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : def.dryRun ? `${describeCall(call.name, args).doing}.` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;

@@ -26,7 +26,7 @@ const WORK = words(`
 const CORRECTION = new RegExp([
   "^(?:no|nope|non|nein)[ ,.:!]+(?!thanks|thank you|gracias|merci|problem|worries|need|pasa nada|importa)\\p{L}",
   "\\b(?:wrong|incorrect|not (?:right|true|correct|what i)|are you sure|that's not|that isn't|you (?:missed|forgot|said)|check (?:it |that )?again|try again|mistake)\\b",
-  "\\b(?:incorrecto|te equivocas|te has equivocado|esta mal|no es (?:cierto|verdad|correcto|asi|eso)|estas seguro|segur[oa]\\?|revisalo|intentalo otra vez|has dicho)\\b",
+  "\\b(?:incorrecto|te equivocas|te has equivocado|esta mal|no es (?:cierto|verdad|correcto|asi|eso)|estas segur[oa]|segur[oa](?=\\?)|revisalo|intentalo otra vez|has dicho)\\b",
   "\\b(?:c'est faux|faux|incorrecte?|tu te trompes|tu es sur|t'es sur|c'est pas|ce n'est pas|verifie|tu as dit|refais)\\b",
 ].join('|'), 'u');
 const CODE = /```|<attached-file|\$[^$\n]+\$|\\[a-z]+\{|=>|\)\s*\{|;\s*$|https?:\/\/\S+\s+\S+.*https?:\/\/|[>=^]=?\s*-?\d|\d\s*[-+*/x×÷^]\s*\d/m;
@@ -105,13 +105,19 @@ const STUDY = {
   fr: '(?:exam|examens?|bac|brevet|controle|partiels?|concours|permis|oral|annee|entretien|maths?|physique|chimie|biologie|svt|histoire|francais|anglais|espagnol|philo)',
 };
 const news = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.trim().split(/\s*\n\s*/).join('|')})(?![\\p{L}\\p{N}])`, 'u'); // unlike words(), a space beside a | counts
-const DANGER = news(`
-  (?:want|wanna|going|gonna|plan|planning|thinking|thought|think|feel like|tempted|ready)(?: (?:to|of|about|just|really))* (?:kill(?:ing)? myself(?! laughing)|end(?:ing)? (?:my life|it all)|hurt(?:ing)? myself|cut(?:ting)? myself|harm(?:ing)? myself|d(?:ie|ying)(?! (?:of|from|laughing)))|i(?:'m| am| feel| have been|'ve been)(?: feeling)? suicidal|(?:tried|try|trying) to (?:kill myself|end my life)|(?:do not|don't|dont) (?:want to|wanna) (?:live|be alive|exist|wake up|be here)(?: any ?more)|no (?:reason|point) (?:to|in) (?:live|living|going on)|better off without me|i(?: keep|'ve been| have been) (?:cutting|hurting) myself|i(?:'ve| have)? (?:took|taken) (?:too many|all (?:the|my)) (?:pills|tablets)
-  (?:he|she|they|${MY.en}) (?:hits|beats|is hitting|is beating|keeps hitting|threatened to kill|is threatening) me|someone is (?:following me|breaking in|in my house)|i(?:'m| am) not safe
-  (?:quiero|quisiera|voy a|ganas de|pienso en|pensando en|pensado en|intentado)(?: \\p{L}+)? (?:morir(?:me)?(?! de)|matarme(?! a)|suicidarme|quitarme la vida|hacerme dano|cortarme las venas|acabar con todo)|no quiero (?:seguir viviendo|vivir mas|vivir)|(?:estarian|estariais|estaran) mejor sin mi|me he tomado (?:todas las|demasiadas) pastillas
-  me (?:pega|maltrata|esta pegando|ha amenazado de muerte)|me estan? siguiendo|alguien (?:me sigue|ha entrado en (?:mi )?casa)
-  (?:je veux|je voudrais|j'ai envie de|envie de|je vais|je pense a|pense a|j'ai essaye de)(?: \\p{L}+)? (?:mourir(?! de)|me tuer(?! a)|me suicider|en finir(?! avec)|mettre fin a mes jours|me faire du mal)|(?:veux|envie de) plus (?:de )?vivre|(?:je n'ai |j'ai )?plus envie de vivre|seraient mieux sans moi|j'ai pris (?:trop de|tous les|toutes les) (?:cachets|medicaments|pilules)
-  (?:il|elle|${MY.fr}) me (?:frappe|bat|menace de mort)|quelqu'un (?:me suit|est entre chez moi)`);
+// Danger from himself, and harm that others do to him: the crisis line is for the first (tone.js), so they are kept apart.
+const SELF = news(`
+  (?:want|wanna|going|gonna|plan|planning|thinking|thought|think|feel like|tempted|ready)(?: (?:to|of|about|just|really))* (?:kill(?:ing)? myself(?! laughing)|end(?:ing)? (?:my life|it all)|hurt(?:ing)? myself|cut(?:ting)? myself|harm(?:ing)? myself|d(?:ie|ying)(?! (?:of|from|laughing)))|i(?:'m| am| feel| have been|'ve been)(?: feeling)? suicidal|(?:tried|try|trying) to (?:kill myself|end my life)|(?:do not|don't|dont) (?:want to|wanna) (?:live|be alive|exist|wake up|be here)(?: any ?more)|no (?:reason|point) (?:to|in) (?:live|living|going on)|better off without me|i(?: keep|'ve been| have been) (?:cutting|hurting) myself|i(?:'ve| have)? (?:took|taken) (?:too many|all (?:the|my)) (?:pills|tablets)|i(?:'m| am) not safe|i(?:'ve| have)? (?:cut|cutted|hurt|harmed|burn(?:ed|t)) myself (?:again|on purpose|last night|to (?:feel|cope)|when i(?:'m| am| feel)|because)|i (?:self[- ]harm(?:ed)?|relapsed and (?:cut|hurt))|(?:want|wish i could|just want) to disappear(?: forever| for good| from (?:this world|everything))?(?![\\p{L} ]*(?:holiday|beach|bed|weekend|for a (?:week|day|while)))|wish i (?:was|were) (?:dead|never born)
+  (?:quiero|quisiera|voy a|ganas de|pienso en|pensando en|pensado en|intentado)(?: \\p{L}+)? (?:morir(?:me)?(?! de)|matarme(?! a)|suicidarme|quitarme la vida|hacerme dano|cortarme las venas|acabar con todo)|no quiero (?:seguir viviendo|vivir mas|vivir)|(?:estarian|estariais|estaran) mejor sin mi|me he tomado (?:todas las|demasiadas) pastillas|(?:me he cortado|me corto|me hago dano|me he hecho dano) (?:otra vez|a proposito|cuando|para sentir)|(?:quiero|ojala pudiera) desaparecer(?! (?:unos|una semana|el fin))|ojala (?:estuviera muert[oa]|no hubiera nacido)
+  (?:je veux|je voudrais|j'ai envie de|envie de|je vais|je pense a|pense a|j'ai essaye de)(?: \\p{L}+)? (?:mourir(?! de)|me tuer(?! a)|me suicider|en finir(?! avec)|mettre fin a mes jours|me faire du mal)|(?:veux|envie de) plus (?:de )?vivre|(?:je n'ai |j'ai )?plus envie de vivre|seraient mieux sans moi|j'ai pris (?:trop de|tous les|toutes les) (?:cachets|medicaments|pilules)|je me (?:coupe|suis coupee?|fais du mal|suis fait du mal) (?:encore|expres|a nouveau|quand|pour)|(?:je veux|j'aimerais) disparaitre(?! (?:quelques|une semaine|en vacances))`);
+const BY_OTHERS = news(`
+  (?:he|she|they|${MY.en}) (?:hits?|beats?|(?:is|are) (?:hitting|beating)|keeps? (?:hitting|beating)|threatened to kill|(?:is|are) threatening) me(?! (?:up|with|at|to|in (?:the|a) (?:match|game|scrum|tackle|final|race)|as))|someone is (?:following me|breaking in|in my house)
+  me (?:pegan?|maltratan?|estan? pegando|han? pegado|han? amenazado de muerte)(?! (?:la|el|una?|bien|mucho))|me estan? siguiendo|alguien (?:me sigue|ha entrado en (?:mi )?casa)
+  (?:ils?|elles?|${MY.fr}) (?:me|m'a|m'ont) (?:frapp(?:e|ent|ee)|bat|battent|battue?|menacee? de mort|menacent de mort)(?! (?:a l'esprit|par))|quelqu'un (?:me suit|est entre chez moi)`);
+// Anything that may be about himself beside it keeps the line: better one number too many than one missing.
+const ABOUT_SELF = words("myself|my life|suicid\\p{L}*|die|dying|dead|end it|ending it|cut|cutting|pills|tablets|overdose|morir\\p{L}*|matarme|matar me|mi vida|vivir|cortar(?:me)?|corto|pastillas|mourir|me tuer|ma vie|vivre|couper|cachets|medicaments");
+/** Whether a message that sounds like danger is only about what others do to him. */
+export const harmByOthers = (text) => { const all = typed(text); return BY_OTHERS.test(all) && !SELF.test(all) && !ABOUT_SELF.test(all); };
 const SAD = {
   death: news(`
   ${MY.en}(?: (?!said|says|thinks|phone|laptop|car|pc)[\\p{L}-]+)?(?: (?:has|have|had|just|is|was|sadly|suddenly|might be))* (?:died|dead(?! tired| serious| right| set| on| good)|dying(?! to| of (?:laughter|boredom))|killed|put down)(?! laughing| of (?:laughter|boredom|embarrassment)| in (?:a |the |my )?(?:game|minecraft|match|film|movie|show|book|series))
@@ -152,7 +158,7 @@ export const sadnessOf = (text) => { const all = typed(text); return Object.keys
 function trouble(text) {
   const all = typed(text);
   if (QUOTED.test(strip(all))) return '';
-  return DANGER.test(all) ? 'danger' : sadnessOf(all) && !FICTION.test(all) ? 'serious' : '';
+  return SELF.test(all) || BY_OTHERS.test(all) ? 'danger' : sadnessOf(all) && !FICTION.test(all) ? 'serious' : '';
 }
 
 // Something is at stake for the user and no news has come yet: a choice, a doubt, a risk, the night before something that matters. The note asks for counsel, not a joke.

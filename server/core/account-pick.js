@@ -16,6 +16,9 @@ export function pickOne({ service, accounts, account, part = null }) {
   return may[0];
 }
 
+// marks a list of which a service has more (gather)
+export const cut = (list, more) => Object.assign(list, { more: !!more });
+
 export function accountPicker({ service, accounts, clientFor }) {
   const label = (a) => a.email || a.name;
   const why = (e) => e.message + (e instanceof AuthError ? ' Connect it again under Settings, Accounts.' : '');
@@ -33,7 +36,8 @@ export function accountPicker({ service, accounts, clientFor }) {
       const runs = await Promise.all(pick(account).map(async (a) => { try { return { items: await fn(clientFor(a), label(a)) }; } catch (e) { return { error: `${label(a)}: ${why(e)}` }; } }));
       const errors = runs.filter((r) => r.error).map((r) => r.error);
       if (errors.length === runs.length) throw new Error(errors.join('; '));
-      return { items: runs.flatMap((r) => r.items ?? []), ...(errors.length ? { errors } : {}) };
+      // errors and more come before the items: a long result is cut at its end. more: a service had more than it gave (cut() marks its list)
+      return { ...(errors.length ? { errors } : {}), ...(runs.some((r) => r.items?.more) ? { more: true } : {}), items: runs.flatMap((r) => r.items ?? []) };
     },
     async firstOf(account, fn) {
       const errors = [];

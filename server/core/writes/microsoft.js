@@ -1,4 +1,7 @@
 // Changes in Outlook mail, the Outlook calendar and OneDrive through Microsoft Graph (account-writes.js decides, asks and calls these).
+import { utf8 } from './text.js';
+import { noAnswer } from './outcome.js';
+
 const q = encodeURIComponent;
 const people = (l) => (l ?? []).map((address) => ({ emailAddress: { address } }));
 const from = (m) => (m.from?.emailAddress ? `${m.from.emailAddress.name ?? ''} <${m.from.emailAddress.address ?? ''}>`.trim() : '');
@@ -16,7 +19,7 @@ export const mail = {
     try {
       if (about) await patch(g, `/me/messages/${q(d.id)}`, body);
       if (!draft) await post(g, `/me/messages/${q(d.id)}/send`);
-    } catch (e) { throw new Error(`It was not sent and is still in Drafts: ${e.message}`); }
+    } catch (e) { if (noAnswer(e) && !draft) throw e; throw new Error(`It was not sent and is still in Drafts: ${e.message}`); } // a send that got no answer may be out (account-writes.js says so)
   },
   look: (g, ids) => Promise.all(ids.map((id) => look(g, id))),
   async change(g, ids, what) {
@@ -65,7 +68,7 @@ export const files = {
     onlyText(old);
     if (content === undefined) throw new Error('Rows are for a Google sheet; give content for this file.');
     if (Number(old.size ?? 0) > 2_000_000) throw new Error('This file is over 2 MB.');
-    const now = await g.api(`/me/drive/items/${q(id)}/content`, {}, { as: 'text' });
+    const now = utf8(await g.api(`/me/drive/items/${q(id)}/content`, {}, { as: 'bytes' }));
     await put(g, `/me/drive/items/${q(id)}/content`, `${now}${now && !now.endsWith('\n') ? '\n' : ''}${content}`, old.tag ? { 'if-match': old.tag } : {});
   },
   async rename(g, { id, name }) { await patch(g, `/me/drive/items/${q(id)}`, { name }); },

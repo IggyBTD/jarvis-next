@@ -433,6 +433,12 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - RV-43 (owner, 2026-12-30) The app without the server is to be removed. The server gets what only it had (skills, web search and fetch). LM Studio stays: the server runs the model through it.
 - RV-44 The browser guard judges the button, link or label a click lands in, by every word on it, and a yes holds for that very element while it still says and does the same. The answer to a cookie notice is not asked about.
 - RV-45 `write_file`, `edit_file`, `make_document`, copy and move write nothing into hidden folders and none of the files that make programs run later (`shared/opencode-arming.js`: package.json, AGENTS.md, Makefile and the like); that is the coding agent's work, which asks. OpenCode takes another port (40960 to 40969) when an old one still holds 4096.
+- RV-46 A device that may only start JARVIS (the home-screen launcher) gets nothing else: no socket, no health, no app bundle. Only a window that said hello hears what is broadcast or counts as somebody who can be asked.
+- RV-47 In a chat that has read web pages while his memory is in the prompt, an address the model writes by itself is opened without asking only when it is the plain name of a page: no query, no anchor, at most 120 characters, nothing that looks encoded. Searches, clicks and sites he named are as before (docs/security/taint-design.md).
+- RV-48 A chat over its budget is cut to 70 % and the cut is kept until it overflows again, so the model server does not read the whole chat anew at every step. The time note is made once per turn for the same reason.
+- RV-49 Harm by others and danger from himself are told apart: the crisis line is left out only when the words are about others and nothing in them may be about himself. More ways of saying both are heard ("they hit me", "me corto cuando", "je veux disparaitre").
+- RV-50 A backup holds everything he would miss (memory, profile, projects, accounts). Restore refuses while the server runs, and never brings back an older list of devices or an older PIN.
+
 
 ## The server is the only brain (branch claude/server-only, 2026-12-30)
 

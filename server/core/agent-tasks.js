@@ -12,7 +12,7 @@ import { markTainted, stateOf } from './taint.js';
 const ACTIVE = new Set(['queued', 'running']);
 const WORKSPACE_RE = /^(?!.*\.\.)[\w .-]+(\/[\w .-]+)*$/;
 
-export function createAgentTasks({ router, bus, audit, conversations, dataDir, taskTimeoutMs, modes, backend, onNote = null, now = () => new Date(), setTimer = setTimeout, haltMs = 5000, pauseMs = 60_000 }) {
+export function createAgentTasks({ router, bus, audit, conversations, dataDir, taskTimeoutMs, modes, backend, onNote = null, busy = () => false, now = () => new Date(), setTimer = setTimeout, haltMs = 5000, pauseMs = 60_000 }) {
   const file = path.join(dataDir, 'agent-tasks.json');
   let tasks = readJson(file, []).map((t) => (ACTIVE.has(t.state) ? { ...t, state: 'failed', error: 'the server restarted while this task was running', endedAt: now().toISOString() } : t));
   const timers = new Map();   // task id -> timeout handle
@@ -38,29 +38,14 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
     return discoverRoutes(doc.json ?? JSON.parse(doc.text));
   }
 
-  async function finish(t, state, { error = null } = {}) {
-    if (!ACTIVE.has(t.state) || finishing.has(t.id)) return;
-    finishing.add(t.id); // the state changes last, so anyone who sees "done" also sees the file list
-    clearTimeout(timers.get(t.id));
-    timers.delete(t.id);
-    t.error = error;
-    t.endedAt = now().toISOString();
-    t.summary = lastText.get(t.id) ? clip(lastText.get(t.id), 1500) : null;
-    lastText.delete(t.id);
-    if (running.get(t.target) === t.id) running.delete(t.target);
-    if (t.snapshot) {
-      try {
-        const r = await router.tasks.changes(t.target, { path: t.workspace ?? '.', taskId: t.id });
-        if (r.ok) t.files = r.data.files;
-      } catch { /* the list is a courtesy */ }
-    }
-    // on record before anyone is told it ended; a failed write does not keep a finished task running
-    await audit.append({ component: 'agent-tasks', target: t.target, source: 'agent', action: 'agent_task', args: { taskId: t.id, state }, tier: 'T1', decision: 'auto', outcome: state, reason: error ?? undefined, taskId: t.id }).catch(() => {});
-    t.state = state;
-    finishing.delete(t.id);
-    halting.delete(t.id);
-    save();
-    publish(t);
+  const held = []; // results of tasks that ended while their chat was being answered
+  bus.subscribe?.((m) => {
+    if (m.type !== 'chat.state' || m.running) return;
+    for (const h of held.filter((x) => x.t.convId === m.convId)) { held.splice(held.indexOf(h), 1); tell(h.t, h.state, h.error); }
+  });
+
+  // What a finished task puts into its chat.
+  function tell(t, state, error) {
     const conv = t.convId ? conversations?.get(t.convId) : null;
     // what the coding agent reports is someone else's text (the repository, the tools it ran): the chat is tainted from here on
     if (conv) conv.taint = markTainted(stateOf(conv), 'agent task note', t.endedAt);
@@ -84,6 +69,34 @@ export function createAgentTasks({ router, bus, audit, conversations, dataDir, t
       bus.publish('chat.note', { convId: t.convId, target: t.target, text: `Agent task ${state}${t.summary ? `: ${clip(t.summary, 200)}` : error ? `: ${error}` : ''}` });
       onNote?.(t.convId, note); // lets the model report back, instead of waiting for the user to ask
     }
+  }
+
+  async function finish(t, state, { error = null } = {}) {
+    if (!ACTIVE.has(t.state) || finishing.has(t.id)) return;
+    finishing.add(t.id); // the state changes last, so anyone who sees "done" also sees the file list
+    clearTimeout(timers.get(t.id));
+    timers.delete(t.id);
+    t.error = error;
+    t.endedAt = now().toISOString();
+    t.summary = lastText.get(t.id) ? clip(lastText.get(t.id), 1500) : null;
+    lastText.delete(t.id);
+    if (running.get(t.target) === t.id) running.delete(t.target);
+    if (t.snapshot) {
+      try {
+        const r = await router.tasks.changes(t.target, { path: t.workspace ?? '.', taskId: t.id });
+        if (r.ok) t.files = r.data.files;
+      } catch { /* the list is a courtesy */ }
+    }
+    // on record before anyone is told it ended; a failed write does not keep a finished task running
+    await audit.append({ component: 'agent-tasks', target: t.target, source: 'agent', action: 'agent_task', args: { taskId: t.id, state }, tier: 'T1', decision: 'auto', outcome: state, reason: error ?? undefined, taskId: t.id }).catch(() => {});
+    t.state = state;
+    finishing.delete(t.id);
+    halting.delete(t.id);
+    save();
+    publish(t);
+    // a chat that is being answered gets it when that turn is over: in the middle it could land between a call and its result
+    if (t.convId && busy(t.convId)) held.push({ t, state, error });
+    else tell(t, state, error);
     next(t.target);
   }
 

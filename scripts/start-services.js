@@ -8,7 +8,8 @@ import { reachable } from './wake.js';
 import { background, freshen } from './launch-app.js';
 import { isMain } from '../shared/util.js';
 
-const VOICE_PORT = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'voice.json'), 'utf8')).port;
+// read when it starts, not at import: a damaged file would stop this hidden starter before it can write down why
+const voicePort = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'voice.json'), 'utf8')).port; } catch (e) { console.error(`config/voice.json: ${e.message}`); return null; } };
 
 export async function startServices({ probe = reachable, start = background, refresh = freshen, platform = process.platform } = {}) {
   const cfg = loadConfig({ only: ['machines.json'] });
@@ -16,7 +17,7 @@ export async function startServices({ probe = reachable, start = background, ref
   const port = cfg.machines.server.port ?? 7410;
   const tailHost = new URL(cfg.machines.server.url ?? `http://127.0.0.1:${port}`).hostname; // the starter listens on the tailnet address only
   const logs = path.join(ROOT, 'data', 'logs');
-  const voice = me === 'pc' && fs.existsSync(path.join(ROOT, 'models', 'voice')) ? VOICE_PORT : null; // the models are on the PC only
+  const voice = me === 'pc' && fs.existsSync(path.join(ROOT, 'models', 'voice')) ? voicePort() : null; // the models are on the PC only
   fs.mkdirSync(logs, { recursive: true });
   const started = [];
   await refresh({ probe, port }); // a newer build of the UI, and a server older than its code is stopped first

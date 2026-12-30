@@ -5,8 +5,10 @@
 import path from 'node:path';
 import { readJson, writeJsonAtomic } from '../../shared/util.js';
 
+const formats = new Map(); // one formatter per time zone: making one costs far more than using it, and reminders.js asks hundreds of times
 export function localParts(ms, timeZone) {
-  const f = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  let f = formats.get(timeZone);
+  if (!f) formats.set(timeZone, f = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
   const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
 }
@@ -43,12 +45,15 @@ export function createScheduler({ schedules, dataDir, run, now = Date.now, tickM
       const s = state[name] ?? (state[name] = {});
       if (job.at) {
         const due = atMin(job.at);
-        if (s.date === date) { if (s.nextTry && t >= s.nextTry) { s.nextTry = null; runJob(name, false); } continue; }
-        if (minutes < due) continue;
+        // the last time it was due: today's, or yesterday's before that (a 23:00 job with the server off until 01:00)
+        const before = minutes < due;
+        const day = before ? new Date(Date.parse(`${date}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : date;
+        if (s.date >= day) { if (s.nextTry && t >= s.nextTry) { s.nextTry = null; runJob(name, false); } continue; }
+        const late = minutes - due + (before ? 1440 : 0);
+        if (before && late > schedules.catchUpWindowMinutes) continue;
         s.attempts = 0; s.nextTry = null; // a new day has its own retries, however yesterday ended
-        s.date = date; // mark the day first: even a run that is skipped as too old is not retried all day
+        s.date = day; // mark the day first: even a run that is skipped as too old is not retried all day
         save();
-        const late = minutes - due;
         if (late <= schedules.catchUpWindowMinutes) runJob(name, late > 2);
         else log(`job ${name}: today's ${job.at} run was missed by ${late} minutes, beyond the catch-up window`);
       } else if (job.everyMinutes && (!s.at || t - s.at >= job.everyMinutes * 60_000)) {
