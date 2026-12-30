@@ -15,7 +15,11 @@ const GONE = 'That is not there any more.';
 const FIELDS = { text: isText, pinned: (v) => typeof v === 'boolean', sensitive: (v) => typeof v === 'boolean', state: (v) => STATES.includes(v) };
 
 // The switches and wiping everything need the settings right; the rest is as open as the chats themselves.
-export const memoryScope = (method, p) => (p === '/api/memory/settings' || (p === '/api/memory' && method === 'DELETE') ? 'settings' : 'chat');
+// The router below takes an address with a slash at its end for the same one, so the right is asked for without it.
+export const memoryScope = (method, p) => {
+  const at = p.replace(/\/+$/, '');
+  return at === '/api/memory/settings' || (at === '/api/memory' && method === 'DELETE') ? 'settings' : 'chat';
+};
 
 export function createMemoryRoutes({ mind, bus = null, now = () => new Date() }) {
   const { store, recall, keeper } = mind;
