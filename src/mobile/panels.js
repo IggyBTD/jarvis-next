@@ -190,13 +190,19 @@ export function openSettings() {
       const admin = m === 'bypass' || m === 'accept-edits';
       pin.hidden = !admin;
       if (admin && !pin.value) { pin.focus(); modeHint.textContent = 'Enter your PIN, then tap this mode again.'; return; }
-      setMode(m, admin ? pin.value : '');
-      state.permissionMode = m; paintModes();
+      // only the server's `mode` message moves the mark: it can refuse (a wrong PIN), and offline nothing is sent
+      paintModes();
+      if (!setMode(m, admin ? pin.value : '')) modeHint.textContent = 'Not connected, so the mode was not changed.';
     });
     modeSeg.append(b);
   }
   paintModes();
   modeBox.append(modeSeg, pin, modeHint);
+  const offMode = onLink((e) => {
+    if (!modeBox.isConnected) { offMode(); return; }
+    if (e.type === 'mode' || e.type === 'state') paintModes();
+    else if (e.type === 'server-error' && !e.id) modeHint.textContent = `The mode was not changed: ${e.reason}`;
+  });
 
   // the two texts that go to the model before a chat: the app's own (read only) and yours (kept on the PC, used on every device)
   const sysBox = el('details', 'm-sysprompt');

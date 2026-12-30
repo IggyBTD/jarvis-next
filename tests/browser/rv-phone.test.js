@@ -153,3 +153,29 @@ test('the desktop app notices a dead connection too, and keeps a live one', asyn
   await waitFor(() => sockets.length > before, { timeout: 8000 });
   await ctx.close();
 });
+
+// ---- the permission mode shown is the server's ----------------------------------------------------------------------------------
+const checkedMode = () => page.locator('.m-mode[aria-checked="true"]').textContent();
+const modeSays = (re) => page.waitForFunction((s) => new RegExp(s, 'i').test(document.querySelector('.m-modes')?.parentElement.textContent ?? ''), re, { timeout: 6000 });
+
+test('a mode the server refuses, or that never reached it, is not shown as chosen', async () => {
+  await reload();
+  await page.dispatchEvent('#m-title', 'click'); // hidden on an empty chat
+  await page.waitForSelector('.m-mode');
+  assert.equal(await checkedMode(), 'Auto');
+  await page.click('.m-mode[data-mode="bypass"]'); // asks for the PIN first
+  await page.fill('.m-pin', '000000');
+  await page.click('.m-mode[data-mode="bypass"]');
+  await modeSays('not changed');
+  assert.equal(await checkedMode(), 'Auto');
+  wire().client.close(); // offline for a moment
+  await page.waitForSelector('#m-app:not([data-state="online"])');
+  await page.click('.m-mode[data-mode="manual"]');
+  await modeSays('not changed');
+  assert.equal(await checkedMode(), 'Auto');
+  await online();
+  await page.click('.m-mode[data-mode="manual"]');
+  await page.waitForFunction(() => document.querySelector('.m-mode[data-mode="manual"]').getAttribute('aria-checked') === 'true');
+  await page.click('.m-mode[data-mode="auto"]');
+  await page.waitForFunction(() => document.querySelector('.m-mode[data-mode="auto"]').getAttribute('aria-checked') === 'true');
+});
