@@ -122,7 +122,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   registerWebTools(router, createWeb({ sites: cfg.policy.browser, searxng }));
   const skills = createSkills({ dir: path.join(cfg.root, 'skills') });
   registerSkillTools(router, skills);
-  const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models, mind, skills });
+  const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models, mind, skills, projects });
   createNamer({ llm, queue, conversations, bus, log }); // names chats after their replies, only while nobody waits
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 

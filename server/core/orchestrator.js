@@ -82,7 +82,7 @@ export function moodOf(text, need, before, at) {
 export const kindOf = (...a) => moodOf(...a).kind;
 
 // mind (server/memory/index.js): what he remembers; without it he remembers nothing
-export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, mind = null, skills = null, now = () => new Date() }) {
+export function createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models, mind = null, skills = null, projects = null, now = () => new Date() }) {
   const turnToolChars = () => models.turnToolChars ?? 24_000;
   const active = new Map(); // convId -> AbortController
 
@@ -131,7 +131,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
       const [built, lent] = await Promise.all([prompts.build(target, { now: now() }), source === 'agent' ? null : lentNote(router, target)]);
       if (lent) { conv.unlocked.add('browser'); conv.taint = markTainted(stateOf(conv), lent.why, now().toISOString()); } // a tab of the person's is his to use: he knows of it, has the tools, and has read its title
       // what he always has in mind: the same text on every turn of this chat, or the model server reads all of it again (L-08)
-      const system = [built, skills?.prompt(conv), mind?.prompt(conv, { locked: chatsLocked }), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
+      const system = [built, projects?.prompt(conv.project), skills?.prompt(conv), mind?.prompt(conv, { locked: chatsLocked }), voiceMode ? prompts.spoken : ''].filter(Boolean).join('\n\n');
       // whether this message needs a think, from its own words (a finished background task is no message: a short one)
       const asked = conv.messages.filter((m) => m.role === 'user').slice(-2);
       const own = resume || !mind || !['user', 'voice'].includes(source) ? null : mind.phrase({ conv, text }); // a phrase of his own: "lock me in"
