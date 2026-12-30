@@ -136,8 +136,8 @@ function release() {
 export function stopTalk() { if (release()) { turn = 'transcribing'; voiceStop(); } tell({ type: 'phase' }); }
 // Silence: what is being said by either side is dropped. The written reply is not touched.
 export function hush() {
-  const heard = release();
-  if (heard || ticket) closeMic();
+  release();
+  closeMic(); // also the moment it is kept open after a talk; one still opening is closed by startTalk
   flush();
   if (serverMode()) voiceStop(true); // also when nothing plays yet: an answer still being written is then not spoken
   turn = 'idle';

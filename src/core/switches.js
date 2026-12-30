@@ -73,17 +73,35 @@ export const micProblem = (e) => ({
   InsecureContext: 'This address may not use the microphone. Open the app on the PC itself or over https, or type instead.',
 }[e?.name] ?? `The microphone did not open: ${e?.message || e}`);
 
-export async function setMic(on) {
-  if (on === state.mic) return;
-  if (on) {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true }); // throws if denied
-    state.mic = true;
-  } else {
-    micStream?.getTracks().forEach((t) => t.stop());
-    micStream = null;
-    state.mic = false;
+// Opening takes a while (the permission prompt), so what was asked last is kept: one request at a time, and "off" while it is opening
+// means the tracks are stopped the moment they arrive. A second request would leave a stream nobody can stop.
+let wanted = false;
+let opening = null;
+export function setMic(on) {
+  wanted = on;
+  if (!on) {
+    if (state.mic) {
+      micStream?.getTracks().forEach((t) => t.stop());
+      micStream = null;
+      state.mic = false;
+      notify();
+    }
+    return Promise.resolve();
   }
-  notify();
+  if (state.mic) return Promise.resolve();
+  return opening ??= (async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); // throws if denied
+      if (!wanted) { stream.getTracks().forEach((t) => t.stop()); return; }
+      micStream = stream;
+      state.mic = true;
+      notify();
+    } catch (e) {
+      if (wanted) throw e; // switched off meanwhile: there is nothing to tell
+    } finally {
+      opening = null;
+    }
+  })();
 }
 
 // Future STT reads the live stream from here; null while the mic is off.

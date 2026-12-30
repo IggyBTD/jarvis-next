@@ -286,6 +286,6 @@ document.addEventListener('jarvis:page', () => { // however the page was reached
     quiet();
     activity.mood(working() ? 'thinking' : 'idle'); // paint() is over: the sphere in the chat must not go on listening
     stopTalking();
-    if (!serverMode()) setMic(false);
+    setMic(false); // with the server too: F8 here opens the local microphone
   }
 });

@@ -1,0 +1,154 @@
+// From the review of 2026-12-29 (docs/decisions.md, RV).
+// The microphone: after "off", a released talk key or leaving, no track stays live and nothing starts recording later.
+// The front-end modules run here on a stand-in window, with what they talk to replaced.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
+
+const stub = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
+const log = globalThis.rvLog = [];
+const STUBS = {
+  './llm-client.js': 'export const onEvent = () => {}; export const getPreset = () => ({ model: "m" });',
+  '@tauri-apps/api/core': 'export const invoke = async () => {};',
+  './thinking-tone.js': 'export const createThinkingTone = () => ({ start() {}, stop() {}, running: false });',
+  './mesh-state.js': 'export const setSpeechLevel = () => {};',
+  './service-status.js': 'export const reportService = () => {}; export const getServices = () => []; export const servicesLine = () => ({ text: "" });',
+  './voice-wave.js': 'export const attach = () => {}; export const detach = () => {}; export const setTalking = () => 1; export const isSilent = () => false;',
+  './voice-client.js': `export const ensureSidecar = async () => ({ asr: { state: 'ready' } }); export const listVoices = async () => ({ voices: [] });
+    export const createSpeaker = () => ({ busy: false, speak() {}, cancel() {}, prime() {} });
+    export const createListener = async () => ({ close() {}, pause() {}, resume() {}, flush() { rvLog.push('flush'); }, setSending(on) { rvLog.push('sending ' + on); }, setLanguage() {} });`,
+  './private-chat.js': 'export const opening = () => ({}); export const isPrivate = () => false;',
+  './server-link.js': `export const onLink = () => {}; export const serverMode = () => globalThis.rvServer === true; export const isOnline = () => true;
+    export const state = { voice: { enabled: true }, machines: {}, target: 'pc' };
+    export const voiceStart = () => {}; export const voiceStop = () => {}; export const voiceBargeIn = () => {}; export const sendBinary = () => {};`,
+  // for jarvis-mode.js only (see the resolve hook)
+  './wave-transition.js': 'export const waveTo = async (f) => f();',
+  './whiteboard-mode.js': 'export const setPage = () => {}; export const currentPage = () => globalThis.rvPage ?? "chat";',
+  '../icons/index.js': 'export const hydrateIcons = () => {}; export const setIcon = () => {};',
+  './node-mesh.js': 'export const mountLogos = () => {};',
+  './telemetry-view.js': 'export const getTelemetry = () => ({ data: {}, offline: true });',
+  './tool-router.js': 'export const quietEnding = () => false;',
+  './chat-ui.js': 'export const sendText = () => {};',
+  './panel-ui.js': 'export const levelOf = () => "";',
+  './jarvis-activity.js': 'export const mountActivity = () => ({ word: () => null, mood() {} });',
+  './greet.js': 'export const greet = () => "Hello"; export const greetingSeen = () => {};',
+};
+const JARVIS_ONLY = {
+  './voice.js': `export const startTalking = () => rvLog.push('talk'); export const stopTalking = () => rvLog.push('stop'); export const stopSpeaking = () => {};
+    export const isSpeaking = () => false; export const voicePhase = () => globalThis.rvPhase ?? 'off'; export const onVoiceChange = () => {};`,
+  './switches.js': 'export const setMic = async (on) => { rvLog.push("mic " + on); };',
+  './server-voice.js': `export const startTalk = () => rvLog.push('server talk'); export const stopTalk = () => rvLog.push('server stop'); export const hush = () => rvLog.push('hush');
+    export const onServerVoice = () => {}; export const serverVoicePhase = () => 'idle';`,
+};
+registerHooks({
+  resolve(specifier, context, next) {
+    const own = context.parentURL?.endsWith('/jarvis-mode.js') ? JARVIS_ONLY[specifier] : undefined;
+    const code = own ?? STUBS[specifier];
+    return code === undefined ? next(specifier, context) : { url: stub(code), shortCircuit: true };
+  },
+  load(url, context, next) {
+    if (url.endsWith('.json')) return { format: 'module', source: `export default ${fs.readFileSync(new URL(url), 'utf8')}`, shortCircuit: true };
+    return next(url, context);
+  },
+});
+
+// ---- a window: events, elements that take anything, a microphone that opens when the test says so ----
+class Target {
+  constructor() { this.listeners = {}; this.dataset = {}; this.hidden = true; this.textContent = ''; this.value = ''; this.style = { setProperty() {} }; }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  fire(type, over = {}) { for (const fn of this.listeners[type] ?? []) fn({ type, preventDefault() {}, button: 0, detail: 1, ...over }); }
+  setAttribute() {} removeAttribute() {} toggleAttribute() {} hasAttribute() { return false; } getAttribute() { return null; }
+  append() {} replaceChildren() {} setPointerCapture() {} focus() {} animate() {} querySelectorAll() { return []; } dispatchEvent() {}
+  get firstElementChild() { return (this.child ??= new Target()); }
+  get parentElement() { return (this.parent ??= new Target()); }
+}
+const byId = new Map();
+const win = new Target(); const doc = new Target();
+doc.body = new Target(); doc.activeElement = null;
+doc.getElementById = (id) => byId.get(id) ?? byId.set(id, new Target()).get(id);
+doc.createElement = () => new Target();
+doc.querySelector = () => null;
+const asked = []; // every microphone asked for, with its one track
+const getUserMedia = () => new Promise((open) => {
+  const track = { live: false, stop() { this.live = false; } };
+  asked.push({ track, open: () => { track.live = true; open({ getTracks: () => [track] }); } });
+});
+class Audio {
+  constructor() { this.destination = {}; this.state = 'running'; this.currentTime = 0; }
+  createMediaStreamSource() { return { connect() {} }; }
+  createScriptProcessor() { return { connect() {}, disconnect() {} }; }
+  createAnalyser() { return { connect() {} }; }
+  close() {} resume() { return Promise.resolve(); }
+}
+Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia } }, configurable: true });
+Object.assign(globalThis, {
+  window: globalThis, document: doc, location: new URL('http://localhost/'), localStorage: { getItem: () => null, setItem() {} },
+  addEventListener: win.addEventListener.bind(win), AudioContext: Audio, matchMedia: () => ({ matches: true }),
+  MutationObserver: class { observe() {} }, requestAnimationFrame: () => 0,
+});
+
+const tick = () => new Promise((ok) => setImmediate(ok));
+const openAll = async () => { for (const a of asked) a.open(); for (let i = 0; i < 5; i++) await tick(); };
+const live = () => asked.filter((a) => a.track.live).length;
+
+const switches = await import('../../src/core/switches.js');
+const voice = await import('../../src/core/voice.js');
+voice.bindChat({ input: { value: '', placeholder: '', dispatchEvent() {} }, submit() {}, notify() {} });
+
+const reset = async () => { await switches.setMic(false); voice.stopTalking(); await openAll(); await switches.setMic(false); asked.length = 0; log.length = 0; };
+const key = (type, k) => doc.fire(type, { key: k, repeat: false });
+
+test('two presses before the microphone is open ask for it once', async () => {
+  await reset();
+  switches.setMic(true); switches.setMic(true);
+  await openAll();
+  assert.equal(asked.length, 1);
+  assert.equal(live(), 1);
+  await switches.setMic(false);
+  assert.equal(live(), 0);
+});
+
+test('off while the microphone is still opening holds: the track is stopped when it arrives', async () => {
+  await reset();
+  switches.setMic(true); switches.setMic(false);
+  await openAll();
+  assert.equal(live(), 0);
+  assert.equal(switches.getSwitches().mic, false);
+  assert.equal(switches.getMicStream(), null);
+});
+
+test('off and on again while it opens: one stream, and it is on', async () => {
+  await reset();
+  switches.setMic(true); switches.setMic(false); switches.setMic(true);
+  await openAll();
+  assert.equal(live(), 1);
+  assert.equal(switches.getSwitches().mic, true);
+});
+
+test('server voice: silence right after a talk, or while the microphone opens, leaves no track live', async () => {
+  await reset();
+  globalThis.rvServer = true;
+  try {
+    const server = await import('../../src/core/server-voice.js');
+    server.startTalk(); await openAll(); server.stopTalk();
+    assert.equal(live(), 1, 'kept a moment for a second sentence');
+    server.hush();
+    assert.equal(live(), 0);
+    asked.length = 0;
+    server.startTalk(); server.hush(); await openAll();
+    assert.equal(live(), 0);
+  } finally { globalThis.rvServer = false; }
+});
+
+test('Jarvis Mode: leaving closes the microphone in both voices', async () => {
+  await import('../../src/core/jarvis-mode.js');
+  globalThis.rvPage = 'jarvis';
+  doc.fire('jarvis:page');
+  for (const server of [false, true]) {
+    globalThis.rvServer = server; globalThis.rvPage = 'jarvis'; doc.fire('jarvis:page');
+    log.length = 0; globalThis.rvPage = 'chat'; doc.fire('jarvis:page');
+    assert.ok(log.includes('mic false'), `server ${server}: ${log.join(', ')}`);
+  }
+  globalThis.rvServer = false;
+});
