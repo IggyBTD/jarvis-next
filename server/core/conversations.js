@@ -156,6 +156,15 @@ export function createConversations({ dir, now = () => new Date(), onChange = ()
       save(c);
       return c;
     },
+    // The whole chat under a new id, with its images. Its taint goes along: what it has read, it has read.
+    copy(c, title) {
+      const { id: _id, writing, unlocked, pinned, namedAt, ...rest } = c;
+      const n = { ...structuredClone(rest), id: newId('c-'), title, manual: true, createdAt: now().toISOString(), unlocked: new Set(unlocked) };
+      if (fs.existsSync(filesDir(c.id))) fs.cpSync(filesDir(c.id), filesDir(n.id), { recursive: true });
+      cache.set(n.id, n);
+      save(n);
+      return n;
+    },
     remove(id) {
       if (!ID_RE.test(id)) throw new Error('bad conversation id');
       cache.delete(id);

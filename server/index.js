@@ -27,6 +27,7 @@ import { createOrchestrator, reportBack } from './core/orchestrator.js';
 import { createWeb, registerWebTools } from './core/web-tools.js';
 import { createSkills, registerSkillTools } from './core/skills.js';
 import { createNamer } from './core/chat-names.js';
+import { createChatEdit } from './core/chat-edit.js';
 import { createAgentTasks, registerAgentTaskTool } from './core/agent-tasks.js';
 import { createOpencodeBridge } from './core/opencode-bridge.js';
 import { createScreenPoint } from './core/screen-point.js';
@@ -123,6 +124,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const skills = createSkills({ dir: path.join(cfg.root, 'skills') });
   registerSkillTools(router, skills);
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models, mind, skills, projects });
+  const chatEdit = createChatEdit({ conversations, orchestrator, llm, queue, prompts, targetState, bus, models: cfg.models, mind, log });
   createNamer({ llm, queue, conversations, bus, log }); // names chats after their replies, only while nobody waits
   const llmProxy = createLlmProxy({ llm, queue, audit, modelId: cfg.models.modelId });
 
@@ -250,7 +252,7 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
       await health({ fresh: true }).catch(() => {}); // refreshes the cached health, so the next push to the app names the new model
       return r;
     },
-  }, project: projectView, health, audit, conversations, stopChat: (id) => { orchestrator.abort(id); tasks.abortConv?.(id); }, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: (convId, w) => wsApi.buildState(convId, w), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
+  }, project: projectView, health, audit, conversations, chatEdit, stopChat: (id) => { orchestrator.abort(id); tasks.abortConv?.(id); }, projects, digest, osint, accounts, msAccounts, tokenAccounts, day, browserView, bundle, latex, buildState: (convId, w) => wsApi.buildState(convId, w), promptInfo: async () => { const target = targetState.get(); return { target, system: await prompts.build(target, { withNotes: false }), personal: mind.profileText(), max: mind.profileMax, notes: mind.store.items({ state: 'live' }).length }; }, setPersonal: (t) => mind.setProfileText(t), memory: createMemoryRoutes({ mind, bus }), log }));
 
   // F3-7: a Host allowlist in front of every request and socket, here and on the loopback twin below (DNS rebinding)
   guardHost(server);

@@ -65,7 +65,7 @@ export function parseClientMessage(raw) {
 
 // Server -> client types that every client receives from the bus. Anything not listed here stays inside the server.
 export const BROADCAST = new Set([
-  'chat.delta', 'chat.reasoning', 'chat.phase', 'chat.done', 'chat.error', 'chat.title', 'chat.state', 'chat.saved', 'tool.call', 'tool.result', 'agent.step',
+  'chat.delta', 'chat.reasoning', 'chat.phase', 'chat.done', 'chat.error', 'chat.title', 'chat.state', 'chat.saved', 'chat.cut', 'tool.call', 'tool.result', 'agent.step',
   'gate.request', 'gate.resolved', 'gate.queued', 'target.changed', 'telemetry', 'agent.status',
   'digest.ready', 'digest.error', 'health', 'reminder.fire', 'auth.banner', 'chat.note', 'mode', 'backend', 'memory.added', 'memory.removed', 'memory.changed', 'security.alert', 'conversations.changed', 'projects.changed', 'chat-lock.changed', 'computer.offer',
 ]);
