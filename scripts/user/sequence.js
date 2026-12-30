@@ -5,7 +5,9 @@ const round = (x, sig = 12) => { const r = Number(x.toPrecision(sig)); return r 
 
 function main() {
   const terms = (arg('terms') ?? '').split(/[\s,;]+/).filter(Boolean).map((t) => { const [a, b = '1'] = t.split('/'); const v = Number(a) / Number(b); if (!Number.isFinite(v)) throw new Error(`"${t}" is not a number`); return v; });
-  const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+  // equal up to rounding: of the two values, and of the size of the terms they were made from, so that 1e-12 and 2e-12 differ
+  const scale = Math.max(0, ...terms.map(Math.abs));
+  const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b)) + 1e-14 * scale;
   let first = number('first', terms[0]), d = number('difference'), r = number('ratio');
   if (first === undefined) throw new Error('give the first terms, like 2,5,8, or first with difference or ratio');
   if (d !== undefined && r !== undefined) throw new Error('difference or ratio, not both');
@@ -24,7 +26,14 @@ function main() {
   if (n !== undefined) { if (!Number.isInteger(n) || n < 1) throw new Error('n must be a whole number from 1'); const v = [at(n), sum(n)]; if (!v.every(Number.isFinite)) throw new Error('the number is too large'); out.n = n; out.term = round(v[0]); out.sum = round(v[1]); }
   if (r !== undefined) out.sum_to_infinity = Math.abs(r) < 1 ? round(first / (1 - r)) : 'does not converge';
   const find = number('find');
-  if (find !== undefined) { const k = d !== undefined ? (d ? (find - first) / d + 1 : NaN) : find / first > 0 && r > 0 && r !== 1 ? Math.log(find / first) / Math.log(r) + 1 : NaN, w = Math.round(k); out.position = w >= 1 && same(at(w), find) ? w : 'not a term of it'; if (out.position !== w && k > 1 && Number.isFinite(k)) out.passed_at_term = Math.ceil(k); }
+  if (find !== undefined) {
+    // k: where it would be, from the sizes alone when the ratio is negative. Terms 1 and 2 are tried too, for sequences that only repeat
+    const k = d !== undefined ? (d ? (find - first) / d + 1 : NaN) : Math.log(Math.abs(find / first)) / Math.log(Math.abs(r)) + 1;
+    const is = (w) => w >= 1 && Number.isFinite(w) && Math.abs(at(w) - find) <= 1e-9 * (d !== undefined ? Math.max(1, Math.abs(find)) : Math.abs(find));
+    const w = [1, 2, Math.round(k)].find(is);
+    out.position = w ?? 'not a term of it';
+    if (w === undefined && k > 1 && Number.isFinite(k) && (d !== undefined || (r > 0 && find / first > 0))) out.passed_at_term = Math.ceil(k);
+  }
   return out;
 }
 
