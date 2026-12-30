@@ -55,7 +55,6 @@
     "@tauri-apps/cli": "^2.11.4",
     "iconoir": "^7.12.1",
     "lucide-static": "^1.55.0",
-    "playwright": "^1.63.0",
     "remixicon": "^4.9.1",
     "vite": "^8.2.2"
   },
@@ -88,6 +87,7 @@
     "node-pty": "^1.1.0",
     "nodemailer": "^11.1.0",
     "pdfjs-dist": "^6.4.299",
+    "playwright": "^1.63.0",
     "tesseract.js": "^7.0.0",
     "three": "^0.186.1",
     "topojson-client": "^3.1.0",
