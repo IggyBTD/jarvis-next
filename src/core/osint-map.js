@@ -35,6 +35,7 @@ let socket = null;
 let retry = 0; // waiting to open the ship stream again
 let retryMs = 5000;
 let timers = [];
+let run = 0; // counts stops: a start that was waiting meanwhile gives up
 let renderedBy = '';
 let colours = {};
 let sleepTimer = 0;
@@ -372,9 +373,11 @@ async function refreshLogin() {
 }
 function start() {
   if (!loading) loading = build().catch((e) => { loading = null; say(`The globe could not start: ${e.message ?? e}`); });
+  const mine = run;
   loading.then(async () => {
-    if (activeIntelTab() !== 'osint') return;
+    if (mine !== run || activeIntelTab() !== 'osint') return;
     try { watch = await osintWatch(); } catch { /* the sidecar is not up yet: the lists stay empty until it is */ }
+    if (mine !== run) return; // left, or started again, while waiting
     refreshLogin();
     wake(900);
     loadAir();
@@ -386,6 +389,7 @@ function start() {
   });
 }
 function stop() {
+  run += 1;
   timers.forEach(clearInterval);
   timers = [];
   disconnectShips();

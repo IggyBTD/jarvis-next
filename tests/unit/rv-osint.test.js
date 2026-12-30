@@ -45,6 +45,22 @@ const open = () => sockets.filter((s) => !s.closed).length;
 await import('../../src/core/osint-map.js');
 const reset = async () => { show('web'); await answer(); sockets.length = 0; };
 
+test('the tab clicked twice starts one set of timers and one stream', async () => {
+  await reset();
+  show('osint'); await tick(); show('osint');
+  await answer();
+  assert.deepEqual([intervals.size, open()], [2, 1]);
+  show('web');
+  assert.deepEqual([intervals.size, open()], [0, 0]);
+});
+
+test('leaving while it starts leaves nothing running', async () => {
+  await reset();
+  show('osint'); await tick(); show('web');
+  await answer();
+  assert.deepEqual([intervals.size, open()], [0, 0]);
+});
+
 test('the close of a replaced stream does not lose the new one', async () => {
   await reset();
   show('osint'); await answer();
