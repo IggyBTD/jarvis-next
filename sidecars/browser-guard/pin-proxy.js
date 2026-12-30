@@ -24,7 +24,7 @@ export async function createPinProxy({ resolve = lookup, allowLoopback = false, 
     const host = String(rawHost ?? '').replace(/^\[|\]$/g, '').toLowerCase();
     if (!host) throw new Error('no host');
     if (hostMatches(host, sites.deny ?? []) || (sites.allow?.length && !hostMatches(host, sites.allow))) throw new Error('not allowed by the policy');
-    if ((host === 'localhost' || host.endsWith('.localhost')) && !allowLoopback && !allow(host, port)) throw new Error('local name');
+    if (/(^|\.)localhost\.*$/.test(host) && !allowLoopback && !allow(host, port)) throw new Error('local name');
     const addrs = net.isIP(host) ? [{ address: host }] : host === 'localhost' ? [{ address: '127.0.0.1' }] : await resolve(host).catch(() => []);
     if (!addrs.length) throw new Error('does not resolve');
     if (addrs.some((a) => isPrivateAddress(a.address) && !loop(a.address)) && !allow(host, port)) throw new Error('private or local address');
@@ -47,11 +47,15 @@ export async function createPinProxy({ resolve = lookup, allowLoopback = false, 
     try { address = await pick(u.hostname, Number(u.port) || 80); } catch (e) { refuse(u.hostname, e); res.writeHead(403); return res.end('blocked'); }
     const headers = { ...req.headers };
     for (const h of HOP) delete headers[h];
+    if (res.destroyed) return; // the browser left while the name was looked up
+    const broken = () => { if (!res.headersSent) res.writeHead(502); res.end(); };
     const up = http.request({ ...address, port: Number(u.port) || 80, method: req.method, path: `${u.pathname}${u.search}`, headers, setHost: false }, (r) => {
-      res.writeHead(r.statusCode ?? 502, r.headers);
+      // a site may answer with a status or a header Node refuses to send on: thrown here it would end the whole sidecar
+      try { res.writeHead(r.statusCode ?? 502, r.headers); } catch { r.destroy(); return broken(); }
       r.pipe(res);
     });
-    up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    up.on('error', broken);
+    res.on('close', () => { if (!res.writableFinished) up.destroy(); }); // the browser left: so does the connection to the site
     req.pipe(up);
   });
 
@@ -63,7 +67,9 @@ export async function createPinProxy({ resolve = lookup, allowLoopback = false, 
     if (!m || port < 1 || port > 65535) { client.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
     let address;
     try { address = await pick(m[1], port); } catch (e) { refuse(m[1], e); client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    if (client.destroyed) return;
     const up = track(net.connect({ ...address, port, noDelay: true }));
+    client.once('close', () => up.destroy()); // also one that leaves before the site has answered
     up.once('connect', () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head?.length) up.write(head); pipeBoth(client, up); });
     up.once('error', () => { if (!client.destroyed) client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
   });
@@ -73,7 +79,9 @@ export async function createPinProxy({ resolve = lookup, allowLoopback = false, 
     try { u = new URL(req.url); } catch { client.destroy(); return; }
     let address;
     try { address = await pick(u.hostname, Number(u.port) || 80); } catch (e) { refuse(u.hostname, e); client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    if (client.destroyed) return;
     const up = track(net.connect({ ...address, port: Number(u.port) || 80 }));
+    client.once('close', () => up.destroy());
     up.once('connect', () => {
       const lines = [`${req.method} ${u.pathname}${u.search} HTTP/1.1`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^proxy-/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);

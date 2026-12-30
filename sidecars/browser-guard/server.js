@@ -23,7 +23,7 @@ import { createView } from './view.js';
 import { createWindowLink } from './window-link.js';
 import { outline } from './outline.js';
 import { createSiteIcons } from './site-icon.js';
-import { safeEqual, isMain } from '../../shared/util.js';
+import { safeEqual, isMain, installProcessGuards } from '../../shared/util.js';
 
 const KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Space']);
 const PAGE_CHARS = 8000, READ_CHARS = 12_000; // of the page's outline: after an action, and when the model reads
@@ -50,10 +50,15 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
 
   const allowed = async (url) => {
     if (/^(data|blob|about):/.test(url)) return true;
-    const host = (() => { try { return new URL(url).host; } catch { return url; } })();
-    let v = hostCache.get(host);
-    if (!v || now() - v.at > 30_000) { v = { at: now(), r: await checkUrl(url, opts) }; hostCache.set(host, v); }
-    return v.r.ok;
+    let u;
+    try { u = new URL(url); } catch { return false; }
+    if (u.username || u.password) return false; // this address alone, whatever its host
+    const key = `${u.protocol}//${u.host}`;
+    if (now() - hostCache.get(key) < 30_000) return true;
+    // only a yes is kept: one lookup that failed does not shut the site for half a minute (lookup() keeps good answers itself)
+    const { ok } = await checkUrl(url, opts);
+    if (ok) { if (hostCache.size > 2000) hostCache.clear(); hostCache.set(key, now()); }
+    return ok;
   };
   // the person's side: a private address counts when they typed it, and then only for that page itself
   const mine = (url, from) => personal.has(place(url)) && (personal.has(place(from)) || /^about:/.test(from ?? 'about:'));
@@ -618,6 +623,7 @@ export function createBrowserServer({ token, service }) {
 }
 
 if (isMain(import.meta.url)) {
+  installProcessGuards(); // a fault around one page or connection is written down, and the other tabs stay
   const arg = (n) => { const i = process.argv.indexOf(n); return i === -1 ? null : process.argv[i + 1]; };
   const { loadConfig } = await import('../../server/core/config.js');
   const policy = loadConfig({ only: ['policy.json'] }).policy.browser;

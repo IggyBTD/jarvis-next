@@ -11,10 +11,16 @@ const inCidr = (ip, [base, bits]) => { const size = 2 ** (32 - bits); const s = 
 // unique-local IPv6, and IPv4 hidden inside IPv6 (mapped, 6to4 style forms).
 export function isPrivateAddress(ip) {
   let a = String(ip).replace(/^\[|\]$/g, '').toLowerCase();
+  if (net.isIPv6(a)) { try { a = new URL(`http://[${a}]/`).hostname.slice(1, -1); } catch { return true; } } // one spelling for each address
   const mapped = a.match(/^(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/) ?? a.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (mapped) a = mapped[2] ? `${parseInt(mapped[1], 16) >> 8}.${parseInt(mapped[1], 16) & 255}.${parseInt(mapped[2], 16) >> 8}.${parseInt(mapped[2], 16) & 255}` : mapped[1];
   if (net.isIPv4(a)) return PRIV.some((c) => inCidr(a, c));
-  if (net.isIPv6(a)) return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('ff') || a.startsWith('2002:') || a.startsWith('64:ff9b') || a.startsWith('100:');
+  // Of IPv6 only global unicast (2000::/3) is public, and of that not the ranges that are special or carry an IPv4 address inside:
+  // 2001::/23 (Teredo among them), 2001:db8::/32 and 3fff::/20 (documentation), 2002::/16 (6to4)
+  if (net.isIPv6(a)) {
+    const [first, second = 0] = a.split(':', 2).map((g) => parseInt(g || '0', 16));
+    return !(first >= 0x2000 && first < 0x4000) || first === 0x2002 || (first === 0x2001 && (second < 0x200 || second === 0xdb8)) || (first === 0x3fff && second < 0x1000);
+  }
   return true; // not an address we understand: treat as unsafe
 }
 
@@ -31,7 +37,9 @@ export function lookup(host) {
   return answer;
 }
 
-export const hostMatches = (host, list) => list.some((d) => host === d || host.endsWith(`.${d}`));
+// "evil.com." is evil.com
+const undotted = (s) => String(s).replace(/\.+$/, '');
+export const hostMatches = (host, list) => list.some((d) => undotted(host) === undotted(d) || undotted(host).endsWith(`.${undotted(d)}`));
 
 /**
  * Decides whether a page may open `raw`. Returns { ok: true, ask?: reason } or { ok: false, reason }.
@@ -49,7 +57,7 @@ export async function checkUrl(raw, { allow = [], deny = [], resolve = lookup, a
   if (allow.length && !hostMatches(host, allow)) return { ok: false, reason: 'this site is not on the allow list' };
   const loop = (a) => allowLoopback && /^(127\.|::1$)/.test(a);
   if (net.isIP(host)) { if (isPrivateAddress(host) && !loop(host)) return { ok: false, reason: 'private and local network addresses are blocked' }; } else {
-    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) { if (!(allowLoopback && host === 'localhost')) return { ok: false, reason: 'local names are blocked' }; } else {
+    if (/(^|\.)localhost$|\.(local|internal)$/.test(undotted(host))) { if (!(allowLoopback && host === 'localhost')) return { ok: false, reason: 'local names are blocked' }; } else {
       let addrs;
       try { addrs = await resolve(host); } catch { return { ok: false, reason: 'the host name does not resolve' }; }
       if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address) && !loop(a.address))) return { ok: false, reason: 'the host name points at a private or local address' };
@@ -82,12 +90,14 @@ export function clickCommits(press, patterns) {
   return press.says.some((text) => isSubmitLike({ ...press, text, patterns }) || (!press.download && looksLikeDeed(text))) || isSubmitLike({ ...press, text: '', patterns });
 }
 
-const SENSITIVE = /(pass(word|wd|code)?|pwd|cc-?(number|num|csc|exp|name)|card[-_ ]?(number|num|no|cvc|cvv)|cvc|cvv|csc|iban|account[-_ ]?number|routing|ssn|social[-_ ]?security|one[- ]time[- ]code|otp|pin\b)/i;
+// "pass" counts as a word of its own, not as part of passenger, passport or compass
+const PASSWORD = /pass(word|wd|code|phrase)|(?<![a-z])pass(?![a-z])|(user|login)pass(?![a-z])/i;
+const SENSITIVE = /(pwd|cc-?(number|num|csc|exp|name)|card[-_ ]?(number|num|no|cvc|cvv)|cvc|cvv|csc|iban|account[-_ ]?number|routing|ssn|social[-_ ]?security|one[- ]time[- ]code|otp|pin\b)/i;
 // Password and payment fields may never be typed into, whatever the page calls them.
 export function isSensitiveField({ type, name, id, autocomplete, placeholder, ariaLabel }) {
   if (norm(type) === 'password') return true;
   if (/^(cc-|one-time-code|current-password|new-password)/i.test(autocomplete ?? '')) return true;
-  return [name, id, autocomplete, placeholder, ariaLabel].some((v) => SENSITIVE.test(String(v ?? '')));
+  return [name, id, autocomplete, placeholder, ariaLabel].some((v) => SENSITIVE.test(String(v ?? '')) || PASSWORD.test(String(v ?? '').replace(/([a-z\d])([A-Z])/g, '$1 $2')));
 }
 
 // ---- a tab the person lent (W-23): what is only looking around, and needs no question. Everything these functions do not say yes to asks.
