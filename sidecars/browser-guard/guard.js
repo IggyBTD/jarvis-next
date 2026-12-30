@@ -86,7 +86,10 @@ export function isSubmitLike({ tag, type, text, role, insideForm = false, patter
 
 // The same question for a click, on what it lands on (describe in server.js): the button or link the element sits in, or the element
 // itself, whatever it is, by every word on it. A link that only downloads is left to the question about keeping the file.
+// The answer to a cookie notice is no deed: it stands on every other site (press.consent: the button sits in one).
+const COOKIES = /^\W*(accept|reject|decline|refuse|deny|allow|agree|ok|okay|got it|i agree|aceptar?|acepto|rechazar?|permitir|accepter|refuser|tout accepter|tout refuser|continuer sans accepter|only necessary|necessary only|solo necesarias)(\W+(all|to all|cookies?|optional|additional|non-essential|todo|todas|las|les|tous|tout|and|close|y|cerrar|continue))*\W*$/i;
 export function clickCommits(press, patterns) {
+  if (press.consent && !press.insideForm && press.says.length && press.says.every((t) => COOKIES.test(t))) return false;
   return press.says.some((text) => isSubmitLike({ ...press, text, patterns }) || (!press.download && looksLikeDeed(text))) || isSubmitLike({ ...press, text: '', patterns });
 }
 

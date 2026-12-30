@@ -247,6 +247,7 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
         const form_ = c.form ?? c.closest('form');
         return {
           tag: c.tagName.toLowerCase(), type, does: c.type ?? '', role: c.getAttribute('role') ?? '', insideForm: !!form_, download: c.hasAttribute('download'),
+          consent: !!c.closest('[id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [aria-label*=cookie i]'),
           says: field ? [] : [...words(c), ...(found || c === n ? [] : words(n))].filter((t) => typeof t === 'string' && t.trim()).map((t) => t.slice(0, 300)),
           to: c.getAttribute('formaction') ?? form_?.getAttribute('action') ?? c.getAttribute('href') ?? '',
         };
@@ -418,7 +419,8 @@ export function createBrowserService({ policy, headed = false, allowLoopback = f
       const act = () => run(x, async () => { await held.el.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {}); await point(p, held); await held.el.click({ timeout: 10_000, button: args.button === 'right' ? 'right' : 'left', clickCount: args.double ? 2 : 1 }); });
       const sends = ['submit', 'image'].includes(d.does);
       if (args.lent && args.words === true && sends && !args.double && args.button !== 'right' && looksUp(d, x) && searchText(d.search.value)) return quietly(x, `Search for "${d.search.value}"`, act, still);
-      if (clickCommits(d.press, policy.submitPatterns) && !lookup(d)) return challenge(p, 'submit', label(d), 'this would submit, pay, send, delete or confirm', act, { still });
+      // in a lent tab every click asks as the person's own (go), so only what plainly submits is asked about as that
+      if ((x.lent ? isSubmitLike({ ...d, patterns: policy.submitPatterns }) : clickCommits(d.press, policy.submitPatterns)) && !lookup(d)) return challenge(p, 'submit', label(d), 'this would submit, pay, send, delete or confirm', act, { still });
       return go(x, `Press ${label(d)}`, act, still);
     },
     async type({ ref, selector, text, lent, words }) {

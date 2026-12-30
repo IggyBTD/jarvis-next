@@ -82,3 +82,12 @@ test('passenger, passport and compass fields are filled; password fields are not
   for (const name of ['passengerName', 'passport', 'passport_number', 'compass', 'passengers', 'bypass_cache', 'Passenger first name']) assert.equal(isSensitiveField({ type: 'text', name }), false, name);
   for (const name of ['password', 'passwd', 'passcode', 'passphrase', 'pass', 'user_pass', 'loginPass', 'userpass', 'pass1', 'passInput', 'newPassword', 'pwd']) assert.equal(isSensitiveField({ type: 'text', name }), true, name);
 });
+
+test('the answer to a cookie notice is not asked about; the same word elsewhere is, and so is anything else inside a notice', async () => {
+  const { clickCommits } = await import('../../sidecars/browser-guard/guard.js');
+  const p = (says, more = {}) => ({ tag: 'button', type: '', does: 'button', role: '', insideForm: false, download: false, says: [says], to: '', consent: true, ...more });
+  const pats = ['pay', 'delete', 'accept', 'allow'];
+  for (const t of ['Accept all', 'Accept all cookies', 'Reject all', 'Aceptar todas', 'Tout accepter', 'I agree']) assert.equal(clickCommits(p(t), pats), false, t);
+  assert.equal(clickCommits(p('Accept all', { consent: false }), pats), true);
+  assert.equal(clickCommits(p('Accept and pay'), pats), true); assert.equal(clickCommits(p('Delete account'), pats), true); assert.equal(clickCommits(p('Accept', { insideForm: true, does: 'submit' }), pats), true);
+});
