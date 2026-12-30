@@ -179,6 +179,10 @@ export function effectFloor(effect, mode = 'normal') {
   return mode === 'careful' && effect === 'local-mutate' ? 'ask' : null;
 }
 
+// A page address can carry private data to whoever runs the site, so one the model made up is asked about (actions.js).
+export const unknownAddress = (name, args, known) => ((name === 'web_fetch' || name === 'browser_goto') && !known.has(String(args.url).trim())
+  ? 'this address did not come from a search result or your message' : null);
+
 // The rule text for a call, kept for callers that do not know the action kind.
 export function ruleFor(name, primary) {
   return primary == null || primary === '' ? name : `${name}(${primary})`;

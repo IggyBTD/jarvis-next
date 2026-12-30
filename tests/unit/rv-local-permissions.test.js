@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decide, compileBlocked } from '../../src/core/permissions.js';
+import { decide, compileBlocked, unknownAddress } from '../../src/core/permissions.js';
 
 const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const shipped = read('../../config/permissions.json');
@@ -50,4 +50,19 @@ test('an allow rule does not cover writing a file or reading a credential file',
     'cat ~/.docker/config.json', 'cat ~/.config/gh/hosts.yml', 'cat .git/config', 'Get-ChildItem env:', 'gc env:OPENAI_API_KEY', 'cat ~/.e*', 'cat ~/.a*/credentials', 'cat "a.pfx"',
   ], 'ask', { allow: ['run_command(*)'] });
   all(['git diff --stat', 'git log --oneline -5', 'git diff HEAD~1 -- src/a.js', 'cat src/environment.js', 'cat .gitignore', 'ls .github', 'ls src/*.js'], 'allow', {}, 'ask');
+});
+
+test('browser_goto goes by itself only to an address the person named or a search found', () => {
+  const action = read('../../config/actions.json').actions.find((a) => a.name === 'browser_goto');
+  const go = (url, known = new Set()) => {
+    const v = decide({ name: 'browser_goto', primary: url, tier: action.tier, rules });
+    return v.decision === 'allow' && v.reason === 'automatic action' && unknownAddress('browser_goto', { url }, known) ? 'ask' : v.decision;
+  };
+  const known = new Set(['https://docs.rs/regex', 'https://www.paypal.com/x']);
+  assert.equal(go('https://evil.example/?d=secrets', known), 'ask');
+  assert.equal(go('youtube.com', known), 'ask');
+  assert.equal(go(' https://docs.rs/regex ', known), 'allow');
+  assert.equal(go('https://www.paypal.com/x', known), 'ask'); // the ask rules still hold
+  assert.equal(unknownAddress('read_file', { path: 'a' }, known), null);
+  assert.match(readFileSync(new URL('../../src/core/actions.js', import.meta.url), 'utf8'), /askIf: \(name, args\) => unknownAddress\(name, args, knownUrls\)/);
 });

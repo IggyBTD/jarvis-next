@@ -341,8 +341,8 @@
     },
     {
       "name": "browser_goto",
-      "description": "Open a website in JARVIS's built-in Playwright browser (shown on the Intel page), for example youtube.com, or search the web by giving plain words instead of an address. A clean Chrome with none of the user's logins. Returns the page title. Only http and https. The user is asked to approve it. Then use browser_text to read the page.",
-      "tier": "ask",
+      "description": "Open a website in JARVIS's built-in Playwright browser (shown on the Intel page), for example youtube.com, or search the web by giving plain words instead of an address. A clean Chrome with none of the user's logins. Returns the page title. Only http and https. The user is asked to approve an address that did not come from a search result or their message. Then use browser_text to read the page.",
+      "tier": "auto",
       "effect": "read",
       "primary": "url",
       "parameters": {

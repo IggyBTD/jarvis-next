@@ -16,7 +16,7 @@ import { upsertArtifact, getArtifact } from './artifacts.js';
 import { openArtifact, openWidget, closePanelById, openPanelIds } from './whiteboard.js';
 import { enterWhiteboardMode, exitWhiteboardMode, isWhiteboardMode } from './whiteboard-mode.js';
 import { createActionRunner } from './action-runner.js';
-import { compileBlocked } from './permissions.js';
+import { compileBlocked, unknownAddress } from './permissions.js';
 import { appendAudit, setAuditSink } from './audit.js';
 import * as agent from './agent-client.js';
 import { setTasks, parseTasks, formatTasks, taskSummary, isPlanMode, setPlanMode, planRefusal, getPermMode } from './work-state.js';
@@ -303,7 +303,7 @@ const runner = createActionRunner({
   onEvent: (e) => document.dispatchEvent(new CustomEvent('jarvis:action', { detail: e })),
   gate: (name) => planRefusal(name),
   getMode: getPermMode,
-  askIf: (name, args) => (name === 'web_fetch' && !knownUrls.has(String(args.url).trim()) ? 'this address did not come from a search result or your message' : null),
+  askIf: (name, args) => unknownAddress(name, args, knownUrls),
   hooks: {
     before: async (name, args, primary) => (await runHooks('before', name, args, primary)).block ?? null,
     after: async (name, args, primary) => (await runHooks('after', name, args, primary)).text,

@@ -40,7 +40,6 @@
     "run_command(node --version)",
     "run_command(npm --version)",
     "run_command(cargo --version)",
-    "browser_goto(*)",
     "browser_click(*)"
   ],
   "ask": [
