@@ -41,7 +41,7 @@ export function commandOf(pid) {
   return String(spawnSync(file, args, { encoding: 'utf8', timeout: 10_000, windowsHide: true }).stdout ?? '').trim();
 }
 // Our server: started with its full path (background below) or by hand in this folder (npm run server).
-function isServer(command, root) {
+export function isServer(command, root) {
   const plain = (s) => { const p = s.replace(/\\/g, '/').replace(/"/g, ''); return process.platform === 'win32' ? p.toLowerCase() : p; };
   const line = ` ${plain(command)} `;
   return [`${plain(root)}/server/index.js`, 'server/index.js', './server/index.js'].some((s) => line.includes(` ${s} `));
