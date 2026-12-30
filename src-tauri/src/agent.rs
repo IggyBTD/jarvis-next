@@ -18,7 +18,9 @@ use serde::Serialize;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -455,36 +457,86 @@ pub struct CommandResult {
     pub exit_code: Option<i32>,
     pub output: String,
     pub timed_out: bool,
+    /// The user pressed Stop while it ran.
+    pub stopped: bool,
     pub truncated: bool,
 }
 
-fn pump<R: Read + Send + 'static>(mut src: R, sink: Arc<Mutex<Vec<u8>>>) {
+/// The start and the end of one stream. Errors come last, so the end has to survive however long the output is.
+#[derive(Default, Clone)]
+struct Capture {
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    dropped: usize,
+}
+
+impl Capture {
+    fn push(&mut self, bytes: &[u8]) {
+        let n = bytes.len().min((MAX_CAPTURE / 2).saturating_sub(self.head.len()));
+        self.head.extend_from_slice(&bytes[..n]);
+        self.tail.extend(&bytes[n..]);
+        let over = self.tail.len().saturating_sub(MAX_CAPTURE / 2);
+        self.tail.drain(..over);
+        self.dropped += over;
+    }
+
+    // what was dropped lies between the two; `shorten` cuts the middle anyway and counts it
+    fn text(&self) -> String {
+        let mut all = self.head.clone();
+        all.extend(&self.tail);
+        String::from_utf8_lossy(&all).into_owned()
+    }
+}
+
+fn pump<R: Read + Send + 'static>(mut src: R, sink: Arc<Mutex<Capture>>) {
     std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
         while let Ok(n) = src.read(&mut buf) {
             if n == 0 {
                 break;
             }
-            if let Ok(mut v) = sink.lock() {
-                let room = MAX_CAPTURE.saturating_sub(v.len());
-                v.extend_from_slice(&buf[..n.min(room)]);
+            if let Ok(mut c) = sink.lock() {
+                c.push(&buf[..n]);
             }
         }
     });
 }
 
 /// Keeps the start and the end of long output, which is where the errors usually are.
-fn shorten(text: &str) -> (String, bool) {
+fn shorten(text: &str, dropped: usize) -> (String, bool) {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= MAX_OUTPUT_CHARS {
         return (text.to_string(), false);
     }
     let head: String = chars[..MAX_OUTPUT_CHARS / 2].iter().collect();
     let tail: String = chars[chars.len() - MAX_OUTPUT_CHARS / 2..].iter().collect();
-    (format!("{head}\n...[{} characters cut]...\n{tail}", chars.len() - MAX_OUTPUT_CHARS), true)
+    (format!("{head}\n...[{} characters cut]...\n{tail}", chars.len() - MAX_OUTPUT_CHARS + dropped), true)
+}
+
+/// Counts the presses of Stop: a command ends when it rises while it runs.
+static STOPS: AtomicU64 = AtomicU64::new(0);
+
+/// Ends the shell and everything it started. Killing the shell alone leaves a dev server or a build running.
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL); // the shell leads its own process group
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill.exe").args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(0x0800_0000).output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 pub fn run_command(root: &Path, command: &str, timeout_secs: Option<u64>) -> Result<CommandResult, String> {
+    run_until(root, command, timeout_secs, &STOPS)
+}
+
+fn run_until(root: &Path, command: &str, timeout_secs: Option<u64>, stops: &AtomicU64) -> Result<CommandResult, String> {
+    let stops_before = stops.load(Ordering::SeqCst);
     if command.trim().is_empty() {
         return Err("empty command".into());
     }
@@ -514,10 +566,15 @@ pub fn run_command(root: &Path, command: &str, timeout_secs: Option<u64>) -> Res
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
 
     let mut child = cmd.spawn().map_err(|e| format!("cannot start the shell: {e}"))?;
-    let out_buf = Arc::new(Mutex::new(Vec::new()));
-    let err_buf = Arc::new(Mutex::new(Vec::new()));
+    let out_buf = Arc::new(Mutex::new(Capture::default()));
+    let err_buf = Arc::new(Mutex::new(Capture::default()));
     if let Some(s) = child.stdout.take() {
         pump(s, out_buf.clone());
     }
@@ -527,13 +584,18 @@ pub fn run_command(root: &Path, command: &str, timeout_secs: Option<u64>) -> Res
 
     let started = Instant::now();
     let mut timed_out = false;
+    let mut stopped = false;
     let status = loop {
         match child.try_wait().map_err(|e| format!("cannot wait for the command: {e}"))? {
             Some(s) => break Some(s),
             None if started.elapsed() >= timeout => {
                 timed_out = true;
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_tree(&mut child);
+                break None;
+            }
+            None if stops.load(Ordering::SeqCst) != stops_before => {
+                stopped = true;
+                kill_tree(&mut child);
                 break None;
             }
             None => std::thread::sleep(Duration::from_millis(20)),
@@ -541,8 +603,9 @@ pub fn run_command(root: &Path, command: &str, timeout_secs: Option<u64>) -> Res
     };
     std::thread::sleep(Duration::from_millis(60)); // let the readers drain the pipes
 
-    let stdout = String::from_utf8_lossy(&out_buf.lock().map(|v| v.clone()).unwrap_or_default()).to_string();
-    let stderr = String::from_utf8_lossy(&err_buf.lock().map(|v| v.clone()).unwrap_or_default()).to_string();
+    let out = out_buf.lock().map(|c| c.clone()).unwrap_or_default();
+    let err = err_buf.lock().map(|c| c.clone()).unwrap_or_default();
+    let (stdout, stderr) = (out.text(), err.text());
     let mut text = stdout;
     if !stderr.trim().is_empty() {
         if !text.is_empty() && !text.ends_with('\n') {
@@ -551,8 +614,8 @@ pub fn run_command(root: &Path, command: &str, timeout_secs: Option<u64>) -> Res
         text.push_str("[stderr]\n");
         text.push_str(&stderr);
     }
-    let (output, truncated) = shorten(text.trim_end());
-    Ok(CommandResult { exit_code: status.and_then(|s| s.code()), output, timed_out, truncated })
+    let (output, truncated) = shorten(text.trim_end(), out.dropped + err.dropped);
+    Ok(CommandResult { exit_code: status.and_then(|s| s.code()), output, timed_out, stopped, truncated })
 }
 
 // --- data files: audit log and the user's rules --------------------------------------------------
@@ -653,6 +716,11 @@ pub fn agent_run_command(state: tauri::State<'_, AgentState>, command: String, t
 }
 
 #[tauri::command]
+pub fn agent_cancel() {
+    STOPS.fetch_add(1, Ordering::SeqCst);
+}
+
+#[tauri::command]
 pub fn agent_audit_append(line: String) -> Result<(), String> {
     append_line(&data_dir(), "audit.jsonl", &line)
 }
@@ -675,7 +743,7 @@ pub fn agent_rules_write(text: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     static N: AtomicUsize = AtomicUsize::new(0);
 
@@ -914,5 +982,66 @@ mod review_blocklist_tests {
         for c in ["rm -rf node_modules", "rm -rf \"./build\"", "Remove-Item C:\\proj\\build -Recurse", "git commit -m \"do not rm -rf /\""] {
             assert!(blocked_reason(c).is_none(), "{c}");
         }
+    }
+}
+
+#[cfg(test)]
+mod review_command_tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("jarvis-rv-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    #[cfg(unix)]
+    fn gone(root: &Path, file: &str) -> bool {
+        let pid = fs::read_to_string(root.join(file)).unwrap().trim().to_string();
+        std::thread::sleep(Duration::from_millis(200));
+        // a killed process may stay as a zombie until its new parent collects it
+        fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| s.contains(") Z"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_stops_what_the_shell_started() {
+        let root = folder("timeout");
+        let r = run_command(&root, "sleep 20 & echo $! > pid; wait", Some(1)).unwrap();
+        assert!(r.timed_out);
+        assert!(gone(&root, "pid"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_a_running_command_and_its_children() {
+        let root = folder("stop");
+        let stops = Arc::new(AtomicU64::new(0));
+        let pressed = stops.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            pressed.fetch_add(1, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let r = run_until(&root, "sleep 20 & echo $! > pid; wait", Some(20), &stops).unwrap();
+        assert!(r.stopped && !r.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(gone(&root, "pid"));
+        // a Stop from before does not end the next command
+        assert!(!run_until(&root, "echo ok", Some(5), &stops).unwrap().stopped);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn long_output_keeps_its_end() {
+        let root = folder("tail");
+        let r = run_command(&root, "seq 1 200000; echo THE_REAL_ERROR", Some(20)).unwrap();
+        assert!(r.truncated);
+        assert!(r.output.starts_with("1\n2\n"));
+        assert!(r.output.ends_with("200000\nTHE_REAL_ERROR"), "{}", &r.output[r.output.len() - 100..]);
+        // the count is of everything that was left out, not only of what was held in memory
+        let cut: usize = r.output.split("...[").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        assert!(cut > 1_200_000, "{cut}");
     }
 }

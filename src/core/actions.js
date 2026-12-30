@@ -265,9 +265,9 @@ ${r.text || '(no visible text)'}`;
 
   async run_command({ command, timeout_secs }) {
     const r = await agent.runCommand(command, timeout_secs);
-    const status = r.timed_out ? 'timed out and was stopped' : `exit code ${r.exit_code ?? 'unknown'}`;
+    const status = r.timed_out ? 'timed out and was stopped' : r.stopped ? 'stopped by the user' : `exit code ${r.exit_code ?? 'unknown'}`;
     const content = `${status}${r.truncated ? ' (output shortened)' : ''}\n${r.output || '(no output)'}`;
-    return { content, display: { kind: 'command', command, status, ok: !r.timed_out && r.exit_code === 0, output: r.output } };
+    return { content, display: { kind: 'command', command, status, ok: !r.timed_out && !r.stopped && r.exit_code === 0, output: r.output } };
   },
 };
 

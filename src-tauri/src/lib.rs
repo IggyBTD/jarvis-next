@@ -83,6 +83,7 @@ pub fn run() {
       agent::agent_edit_file,
       agent::agent_restore,
       agent::agent_run_command,
+      agent::agent_cancel,
       agent::agent_audit_append,
       agent::agent_rules_read,
       agent::agent_rules_write,

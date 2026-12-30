@@ -52,6 +52,7 @@ export const writeFile = (path, content) => call('agent_write_file', { path, con
 export const editFile = (path, oldText, newText, replaceAll) => call('agent_edit_file', { path, oldText, newText, replaceAll });
 export const restoreFile = (path, expected, previous) => call('agent_restore', { path, expected, previous });
 export const runCommand = (command, timeoutSecs) => call('agent_run_command', { command, timeoutSecs });
+export const cancelCommands = () => call('agent_cancel');
 
 // Audit lines and the user's own permission rules live in files next to the memory vault.
 export const appendAuditLine = (line) => call('agent_audit_append', { line });

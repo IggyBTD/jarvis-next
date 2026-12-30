@@ -27,3 +27,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "blo
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 regex = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2" # killpg: a stopped command takes everything it started with it

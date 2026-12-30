@@ -33,7 +33,7 @@ import { matchRoutine } from './routines.js';
 import { elementSymbol, typeName } from './artifact-symbols.js';
 import { effortNote } from '../../shared/effort.js';
 import { getEffort } from './effort-ui.js';
-import { restoreProject } from './agent-client.js';
+import { restoreProject, cancelCommands } from './agent-client.js';
 import { actionCard, approvalCard, planCard } from './tool-cards.js';
 import { createUndoButton } from './undo-button.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
@@ -406,6 +406,7 @@ function interrupt() {
 function stopTurn() {
   if (serverTurn) abortChat();
   turn?.controller.abort();
+  if (!serverTurn) cancelCommands().catch(() => {}); // a command of this app runs on after the reply is gone
   approval?.cancel();
 }
 stopBtn?.addEventListener('click', stopTurn);
