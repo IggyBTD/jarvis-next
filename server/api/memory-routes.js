@@ -1,14 +1,14 @@
 // The Memory page (docs/memory-design.md): everything under /api/memory. http.js has checked the token and the scope before this is called.
 // Gives { status, body }, or null for an address that is not there. Nothing here is logged: it is the person's life.
 import { forgetItem } from '../memory/tools.js';
+import { MEMORY_MAX } from '../../shared/memory-limit.js';
 
 const KINDS = ['fact', 'habit', 'person', 'pattern', 'thread', 'own', 'joke'];
 const STATES = ['live', 'archived', 'done'];
-const MAX_TEXT = 1000;
 const ok = (body = { ok: true }) => ({ status: 200, body });
 const bad = (error, status = 400) => ({ status, body: { error } });
-const isText = (t) => typeof t === 'string' && !!t.trim() && t.length <= MAX_TEXT;
-const NO_TEXT = `Write something, at most ${MAX_TEXT} characters.`;
+const isText = (t) => typeof t === 'string' && !!t.trim() && t.trim().length <= MEMORY_MAX;
+const NO_TEXT = `Write something, at most ${MEMORY_MAX} characters.`;
 const GONE = 'That is not there any more.';
 
 // what may be changed by hand, and what each must be

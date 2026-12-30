@@ -6,6 +6,7 @@
 import '../ui/memory.css';
 import { icon } from '../icons/index.js';
 import { el } from './panel-ui.js';
+import { MEMORY_MAX } from '../../shared/memory-limit.js';
 
 const UNDO_MS = 6000;
 const FIRST = 8;       // entries of a list before "Show all"
@@ -72,7 +73,7 @@ export function mountMemory(root, host) {
   function makeAdd() {
     const kind = el('select', { className: 'av-select' }, ...ADD.map(([value, text]) => el('option', { value, textContent: text })));
     kind.setAttribute('aria-label', 'What it is about');
-    const text = el('textarea', { className: 'mem-field', rows: 2, maxLength: 400, placeholder: 'One thing, in a plain sentence' });
+    const text = el('textarea', { className: 'mem-field', rows: 2, maxLength: MEMORY_MAX, placeholder: 'One thing, in a plain sentence' });
     text.setAttribute('aria-label', 'What he should remember');
     const wrong = el('p', { className: 'mem-wrong' });
     wrong.setAttribute('role', 'alert');
@@ -190,7 +191,7 @@ export function mountMemory(root, host) {
   }
   function edit(li, i) {
     editing = i.id;
-    const field = el('textarea', { className: 'mem-field', value: i.text, rows: 2, maxLength: 400 });
+    const field = el('textarea', { className: 'mem-field', value: i.text, rows: 2, maxLength: MEMORY_MAX });
     field.setAttribute('aria-label', 'Edit this entry');
     const wrong = el('p', { className: 'mem-wrong' });
     wrong.setAttribute('role', 'alert');

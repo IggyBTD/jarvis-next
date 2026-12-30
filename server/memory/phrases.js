@@ -3,6 +3,7 @@
 // What stands after the colon is always his own wording, taken by code out of a message he wrote, never the model's: said again, the phrase is
 // treated as if he had typed those words, no more. Every step still goes through policy and gate like any other request of his.
 import { ownWords, plain, words } from './text.js';
+import { MEMORY_MAX } from '../../shared/memory-limit.js';
 
 const MOST = { words: 6, phrase: 60, means: 230 };
 const FORM = /^When he says "([^"]{2,60})": (.+)$/;
@@ -104,6 +105,7 @@ export function phraseIn(text, items) {
 export function keepPhrase(store, { phrase, means }, { by = 'user', sources = [] } = {}) {
   const had = store.items({ kind: 'habit' }).find((m) => core(readPhrase(m)?.phrase ?? '') === core(phrase));
   const text = phraseText(phrase, means);
+  if (text.length > MEMORY_MAX) return { error: 'that phrase and its meaning are too long to keep whole' };
   if (had && by !== 'user') return { ...had, repeated: true };
   if (had && had.text === text && had.state === 'live') return { ...had, repeated: true };
   if (had) return store.change(had.id, { text, state: 'live', sources: [...had.sources, ...sources] }, { by });

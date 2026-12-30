@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic, readJson, newId, sha256 } from '../../shared/util.js';
 import { plain, words, stems, secretIn, isDelicate, toDate } from './text.js';
+import { MEMORY_MAX } from '../../shared/memory-limit.js';
 
 // ---- how strong a memory is ---------------------------------------------------------------------------------------------------
 // vivid = strength x 0.5 ^ (days since it was last used / half-life), half-life = 14 days x (1 + uses) x 20 ^ strength
@@ -24,7 +25,7 @@ export function vividOf(i, now) {
 }
 
 const KINDS = ['fact', 'habit', 'person', 'pattern', 'thread', 'own', 'joke'];
-const MOST = { text: 300, cues: 24, cue: 50, people: 8, sources: 12, quote: 160, was: 8, story: 1800, forgotten: 5000 };
+const MOST = { text: MEMORY_MAX, cues: 24, cue: 50, people: 8, sources: 12, quote: 160, was: 8, story: 1800, forgotten: 5000 };
 // one line, no control characters, so a memory cannot draw a structure of its own in the prompt
 const line = (t, max) => String(t ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 const num = (v, or) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : or);
