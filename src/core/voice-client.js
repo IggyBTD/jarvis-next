@@ -103,7 +103,7 @@ export async function createListener({ stream, language = 'auto', onPartial, onF
     if (typeof ev.data !== 'string') return;
     const m = JSON.parse(ev.data);
     if (m.type === 'partial') onPartial?.(m.text);
-    else if (m.type === 'final') onFinal?.(m.text);
+    else if (m.type === 'final') onFinal?.(m.text, m.id);
     else if (m.type === 'ignored') onIgnored?.(m);
     else if (m.type === 'error') onError?.(m.message);
   });
@@ -158,9 +158,10 @@ export async function createListener({ stream, language = 'auto', onPartial, onF
       if (on && !paused) silence();
     },
     // End of a talk: the sidecar pads with silence, ends the utterance and answers with a final text.
-    flush() {
+    // id: the number of the talk, given back with its final or ignored text
+    flush(id) {
       sending = false;
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'flush' }));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'flush', id }));
     },
     setLanguage(code) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'language', language: code })); },
     close() {

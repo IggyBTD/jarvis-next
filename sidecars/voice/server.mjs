@@ -8,7 +8,7 @@
 //   GET  /voices   { voices: [names], default }
 //   WS   /asr      client -> binary: 16 kHz mono int16 little-endian PCM, any chunk size
 //                  client -> text:   {"type":"language","language":"auto"|"en"|"de"|...}
-//                                    {"type":"flush"}  finish the utterance now
+//                                    {"type":"flush","id":n}  finish the utterance now; its answer carries the id
 //                  server -> text:   {"type":"ready"} {"type":"partial","text"} {"type":"final","text"}
 //                                    {"type":"ignored","text","language"}  speech in a language that is not
 //                                    allowed (config asr.languages); nothing else is sent for it
@@ -295,15 +295,15 @@ wsAsr.on('connection', (ws) => {
     if (languageVerdict(t, allowedLanguages, { partial: true }).allowed) sendJson(ws, { type: 'partial', text: t });
     return true;
   };
-  const endUtterance = (why = 'flush') => {
+  const endUtterance = (why = 'flush', id) => {
     if (last) {
       const verdict = languageVerdict(last, allowedLanguages);
       if (verdict.allowed) {
         log(`asr final (${why}): "${last}"`);
-        sendJson(ws, { type: 'final', text: last });
+        sendJson(ws, { type: 'final', text: last, id });
       } else {
         log(`asr ignored (${verdict.language}, ${verdict.why}): "${last}"`);
-        sendJson(ws, { type: 'ignored', text: last, language: verdict.language });
+        sendJson(ws, { type: 'ignored', text: last, language: verdict.language, id });
       }
     }
     recognizer.reset(stream);
@@ -354,9 +354,9 @@ wsAsr.on('connection', (ws) => {
         decodeAll();
         publish();
         const heard = !!last;
-        endUtterance();
+        endUtterance('flush', msg.id);
         // Always answer a flush, even with nothing heard, so the client can leave its sending state.
-        if (!heard) sendJson(ws, { type: 'final', text: '' });
+        if (!heard) sendJson(ws, { type: 'final', text: '', id: msg.id });
       }
     } catch (e) {
       sendJson(ws, { type: 'error', message: String(e?.message ?? e) });

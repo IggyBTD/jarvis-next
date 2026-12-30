@@ -211,3 +211,50 @@ test('a reply that starts while the person talks is not spoken and does not cut 
   assert.deepEqual(log.filter((l) => /^(speak|pause|tone)/.test(l)), []);
   key('keyup', 'F8');
 });
+
+const listening = async () => {
+  await reset();
+  switches.setMic(true);
+  await openAll();
+  submitted.length = 0; field.value = '';
+};
+// one talk: what was heard while the key was down, then the key is let go; gives the number sent with the flush
+const speak = (partial) => { key('keydown', 'F8'); if (partial) globalThis.rvListener.onPartial(partial); key('keyup', 'F8'); return globalThis.rvFlushed; };
+
+test('a late answer to the talk before does not send twice, and its words go with the new talk', async () => {
+  await listening();
+  field.value = 'typed';
+  key('keydown', 'F8'); globalThis.rvListener.onPartial('hello wor'); key('keyup', 'F8');
+  const first = globalThis.rvFlushed;
+  key('keydown', 'F8');
+  globalThis.rvListener.onFinal('hello world', first);
+  assert.deepEqual(submitted, []);
+  globalThis.rvListener.onPartial('and more');
+  assert.equal(field.value, 'typed hello world and more');
+  key('keyup', 'F8');
+  globalThis.rvListener.onFinal('and more', globalThis.rvFlushed);
+  assert.deepEqual(submitted, ['typed hello world and more']);
+});
+
+test('the earlier words are sent even when the new talk heard nothing', async () => {
+  await listening();
+  const first = speak('one'); const second = speak('');
+  assert.notEqual(first, second);
+  globalThis.rvListener.onFinal('one', first);
+  globalThis.rvListener.onFinal('', second);
+  assert.deepEqual(submitted, ['one']);
+  submitted.length = 0; field.value = '';
+  globalThis.rvListener.onFinal('two', speak('two'));
+  assert.deepEqual(submitted, ['two']);
+});
+
+test('a late "ignored" leaves the new talk alone', async () => {
+  await listening();
+  const first = speak('');
+  key('keydown', 'F8');
+  log.length = 0;
+  globalThis.rvListener.onIgnored({ language: 'de', id: first });
+  assert.equal(voice.voicePhase(), 'hearing');
+  key('keyup', 'F8');
+  assert.ok(log.includes('flush'), 'the talk is still ended by the key');
+});

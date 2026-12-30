@@ -243,6 +243,13 @@ function scheduleIdleStop() {
 let listener = null;
 let startToken = 0;
 let prefix = ''; // what was already in the field when this utterance began
+// Talks not yet sent, oldest first: { id, text }. The recognizer may answer one after the next has begun; its words then go out with that
+// next one, so nothing is sent twice and nothing is lost.
+let unsent = [];
+let utterance = 0;
+let partial = '';
+const joined = (...parts) => parts.filter(Boolean).join(' ');
+const earlier = () => joined(...unsent.map((u) => u.text));
 
 const setField = (text) => {
   chat.input.value = text;
@@ -253,20 +260,29 @@ const setField = (text) => {
 function onPartial(text) {
   if (!chat || !text || !talk) return;
   if (phase === 'busy' || phase === 'speaking') return;
-  setField(prefix ? `${prefix} ${text}` : text);
+  partial = text;
+  setField(joined(prefix, earlier(), text));
 }
 
-// The flush after a talk ends (the sidecar always answers it). Sent only if something was heard;
+// The flush after a talk ends (the sidecar always answers it, with the talk's number). Sent only if something was heard;
 // otherwise the field keeps what was typed before the talk, and nothing is sent.
-function onFinal(text) {
+function onFinal(text, id) {
   if (!chat) return;
-  const heard = (text ?? '').trim();
+  let heard = (text ?? '').trim();
+  const answered = unsent.find((u) => u.id === id);
+  if (answered) answered.text = heard;
+  if (id !== undefined && id !== utterance) { // a newer talk has begun: kept for it
+    if (talk) setField(joined(prefix, earlier(), partial));
+    return;
+  }
+  if (id !== undefined) heard = earlier(); // no number: the recognizer ended a sentence by itself (asr.autoEnd)
+  unsent = [];
   const before = prefix;
   prefix = '';
   setPhase('listening');
   if (!heard) { setField(before); return; }
   if (inJarvisMode()) { setField(before); chat.submit(heard); return; } // a draft in the message field is not part of what was said
-  setField([before, heard].filter(Boolean).join(' '));
+  setField(joined(before, heard));
   chat.submit(); // when a reply is still in flight the message is sent after it, see chat-ui.js
 }
 
@@ -277,13 +293,15 @@ function beginTalk(mode) {
   if (talk) return;
   // Pressing a talk key takes over: whatever is being said stops at once (so the microphone cannot hear it) and nothing of the
   // reply under way is spoken, also one that has not begun to sound: it would cut the recording off.
+  utterance += 1;
+  partial = '';
   talk = mode; // first: what the cancel sets off must see that a talk is on
   turnMuted = true;
   speaker.cancel();
   updateTone();
   listener.resume();
   talkStartedAt = performance.now();
-  prefix = chat.input.value.trim();
+  if (!unsent.length) prefix = chat.input.value.trim(); // else the field still shows the words being waited for
   listener.setSending(true);
   setPhase('hearing');
   setTalking(true);
@@ -294,7 +312,8 @@ function endTalk() {
   if (!talk) return;
   talk = null;
   listener?.setSending(false);
-  listener?.flush(); // the final answer arrives in onFinal
+  unsent.push({ id: utterance, text: partial });
+  listener?.flush(utterance); // the final answer arrives in onFinal
   const peak = setTalking(false);
   // A talk of half a second or more in which the microphone gave nothing: say so, because from the
   // outside that looks exactly like "it is not listening".
@@ -333,9 +352,9 @@ window.addEventListener('blur', () => { dropPendingHold(); endTalk(); }); // a k
 // Speech in a language that is not allowed was heard and dropped by the sidecar (config asr.languages).
 const LANGUAGE_NAMES = { en: 'English', es: 'Spanish', fr: 'French', it: 'Italian' };
 let lastIgnoredNote = 0;
-function onIgnored() {
-  if (talk) { talk = null; setTalking(false); } // the flush is answered by this instead of a final text
-  if (phase === 'hearing') onFinal(''); // nothing of it stays in the field
+function onIgnored({ id } = {}) {
+  if (id === undefined && talk) { talk = null; setTalking(false); listener?.setSending(false); } // the recognizer ended it by itself
+  if (id !== undefined || phase === 'hearing') onFinal('', id); // this answers the flush instead of a final text; nothing of it stays
   if (performance.now() - lastIgnoredNote < 15000) return; // say it at most every 15 s
   lastIgnoredNote = performance.now();
   const names = getAllowedLanguages().map((c) => LANGUAGE_NAMES[c] ?? c);
@@ -390,6 +409,7 @@ function stopListening() {
   talk = null;
   pendingTalk = null;
   prefix = '';
+  unsent = [];
   speaker.cancel();
   turnActive = false;
   updateTone();
