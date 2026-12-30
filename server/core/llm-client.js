@@ -117,11 +117,14 @@ const abortable = (promise, signal) => (!signal ? promise : new Promise((ok, no)
 export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, now = () => performance.now() }) {
   const base = config.baseUrl.replace(/\/$/, '');
   let last = null;
-  // Once this backend has answered with structured tool calls, it is never read for <tool_call> text again: from then on such text in
-  // a reply can only be something the model copied (a quoted mail, a page), not a call it meant to make.
-  let structured = false;
+  // Once a model has answered with structured tool calls, it is never read for <tool_call> text again: from then on such text in its
+  // replies can only be something it copied (a quoted mail, a page), not a call it meant to make. Another model may write them inline.
+  const structured = new Set();
   // The context to load the current model with. config.contextLength is what the history budget uses, and follows what is loaded.
   let wanted = config.contextLength;
+  // A model loaded by LM Studio itself or another program is taken with its context, unless that is too small to hold a conversation
+  // (the default there is 4096): then it is loaded again with the app's.
+  const usable = (size) => size >= Math.min(16_384, wanted);
   const flags = (use) => ({ thinking: config.thinking?.[use] ?? false });
   // A profile with contextSteps loads only as much as the request needs: LM Studio reserves the whole context at load, about 1.3 GB of video
   // memory for every 32K on the 27B (decision L-09). config.contextLength stays the most it may grow to, which is what the history is cut to.
@@ -255,7 +258,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const t0 = now();
     let writing = ''; // the tool whose call is being written
     const { res, ctl, arm, done } = await open(body, { signal });
-    const splitter = new StreamSplitter({ toolCalls: !!tools?.length && !structured });
+    const splitter = new StreamSplitter({ toolCalls: !!tools?.length && !structured.has(body.model) });
     // An inline call whose text is already in a tool result or an untrusted block of this request is an echo of that content, not a call.
     const flat = (s) => String(s ?? '').replace(/[\s\\]/g, '');
     let quoted = null;
@@ -286,6 +289,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       }
     };
     const handle = (data) => {
+      if (overBudget) return; // the thought was cut: what came in the same piece belongs to the reply that is being dropped
       if (data === '[DONE]') { sawDone = true; return; }
       const j = parseJson(data);
       if (!j) { bad += 1; return; }
@@ -331,7 +335,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
       return { ...second, reasoning: `${reasoning}\n\n[Thinking cut off at the budget.]` };
     }
     emit(splitter.flush());
-    if (acc.size) structured = true;
+    if (acc.size) structured.add(body.model);
 
     const toolCalls = [...acc.values(), ...inline].filter((c) => c.name).map((c, i) => {
       const args = c.arguments.trim() === '' ? {} : parseJson(c.arguments);
@@ -412,7 +416,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   async function listModels() {
     const models = logical(await rawModels());
     const mine = models.find((m) => sameModel(m.key, config.modelId));
-    if (mine?.loadedContext && !stepsFor()) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
+    if (mine?.loadedContext && usable(mine.loadedContext) && !stepsFor()) config.contextLength = mine.loadedContext; // loaded from LM Studio itself: the history budget follows it
     return { active: mine?.key ?? config.modelId, models };
   }
   // A model without a profile gets the safe request side: thinking off by the template switch, LM Studio's own sampling.
@@ -449,7 +453,7 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     const live = all.find((m) => m.loaded && sameModel(m.key, key));
     const steps = stepsFor();
     const size = steps ? steps.find((c) => c >= need) ?? steps.at(-1) : wanted;
-    if (live && !steps) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
+    if (live && !steps && (!live.loadedContext || usable(live.loadedContext))) { if (live.loadedContext) config.contextLength = live.loadedContext; return; }
     if (live && live.loadedContext >= size && !(fresh && live.loadedContext > size)) return;
     onLoading?.(config.modelId);
     loading ??= load(all, key, size).finally(() => { loading = null; });
