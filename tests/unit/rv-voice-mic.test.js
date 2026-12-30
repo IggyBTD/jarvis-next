@@ -11,13 +11,14 @@ const log = globalThis.rvLog = [];
 const STUBS = {
   './llm-client.js': 'export const onEvent = () => {}; export const getPreset = () => ({ model: "m" });',
   '@tauri-apps/api/core': 'export const invoke = async () => {};',
-  './thinking-tone.js': 'export const createThinkingTone = () => ({ start() {}, stop() {}, running: false });',
+  './thinking-tone.js': 'export const createThinkingTone = () => ({ start() { rvLog.push("tone on"); this.running = true; }, stop() { this.running = false; }, running: false });',
   './mesh-state.js': 'export const setSpeechLevel = () => {};',
   './service-status.js': 'export const reportService = () => {}; export const getServices = () => []; export const servicesLine = () => ({ text: "" });',
   './voice-wave.js': 'export const attach = () => {}; export const detach = () => {}; export const setTalking = () => 1; export const isSilent = () => false;',
   './voice-client.js': `export const ensureSidecar = async () => ({ asr: { state: 'ready' } }); export const listVoices = async () => ({ voices: [] });
-    export const createSpeaker = () => ({ busy: false, speak() {}, cancel() {}, prime() {} });
-    export const createListener = async () => ({ close() {}, pause() {}, resume() {}, flush() { rvLog.push('flush'); }, setSending(on) { rvLog.push('sending ' + on); }, setLanguage() {} });`,
+    export const createSpeaker = (on) => (globalThis.rvSpeaker = { on, busy: false, speak(text) { rvLog.push('speak ' + text); }, cancel() { rvLog.push('cancel'); }, prime() {} });
+    export const createListener = async (on) => { globalThis.rvListener = on; return { close() {}, pause() { rvLog.push('pause'); }, resume() { rvLog.push('resume'); },
+      flush(id) { globalThis.rvFlushed = id; rvLog.push('flush'); }, setSending(on) { rvLog.push('sending ' + on); }, setLanguage() {} }; };`,
   './private-chat.js': 'export const opening = () => ({}); export const isPrivate = () => false;',
   './server-link.js': `export const onLink = () => {}; export const serverMode = () => globalThis.rvServer === true; export const isOnline = () => true;
     export const state = { voice: { enabled: true }, machines: {}, target: 'pc' };
@@ -94,7 +95,9 @@ const live = () => asked.filter((a) => a.track.live).length;
 
 const switches = await import('../../src/core/switches.js');
 const voice = await import('../../src/core/voice.js');
-voice.bindChat({ input: { value: '', placeholder: '', dispatchEvent() {} }, submit() {}, notify() {} });
+const field = { value: '', placeholder: '', dispatchEvent() {} };
+const submitted = [];
+voice.bindChat({ input: field, submit: (text) => submitted.push(text ?? field.value), notify() {} });
 
 const reset = async () => { await switches.setMic(false); voice.stopTalking(); await openAll(); await switches.setMic(false); asked.length = 0; log.length = 0; };
 const key = (type, k) => doc.fire(type, { key: k, repeat: false });
@@ -182,4 +185,29 @@ test('Jarvis Mode: a hold released at the permission prompt cancels, and leaving
     assert.ok(log.includes('mic false'), `server ${server}: ${log.join(', ')}`);
   }
   globalThis.rvServer = false;
+});
+
+test('a reply that starts while the person talks is not spoken and does not cut the recording', async () => {
+  await reset();
+  switches.setMic(true);
+  await openAll();
+  // a message is with the model, nothing said yet
+  const waiting = voice.beginTurn();
+  log.length = 0;
+  key('keydown', 'F8');
+  assert.ok(log.includes('cancel'), 'the status line and the tone are stopped');
+  waiting.push('The first sentence. And');
+  globalThis.rvSpeaker.on.onStart(); // a line already on its way to the speaker
+  waiting.end('The first sentence. And the rest.');
+  await new Promise((ok) => setTimeout(ok, 450));
+  assert.deepEqual(log.filter((l) => /^(speak|pause|tone)/.test(l)), []);
+  assert.equal(voice.voicePhase(), 'hearing');
+  // and one whose turn begins while the key is down (a queued message)
+  const queued = voice.beginTurn();
+  assert.equal(voice.voicePhase(), 'hearing');
+  queued.push('Another one. ');
+  queued.end('Another one.');
+  await new Promise((ok) => setTimeout(ok, 1300));
+  assert.deepEqual(log.filter((l) => /^(speak|pause|tone)/.test(l)), []);
+  key('keyup', 'F8');
 });

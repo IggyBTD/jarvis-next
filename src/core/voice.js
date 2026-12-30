@@ -94,7 +94,7 @@ function paintPlaceholder() {
 const speaker = createSpeaker({
   onLevel: (v) => setSpeechLevel(v),
   // The first sound is about to play: from here the microphone would hear it, so stop listening.
-  onStart: () => { if (listener) { listener.pause(); setPhase('speaking'); } },
+  onStart: () => { if (listener && !talk) { listener.pause(); setPhase('speaking'); } },
   onBusy: (busy) => {
     if (!busy) {
       // A spoken status line ("loading the model") ended but the answer is still being made: listen
@@ -129,7 +129,7 @@ function resumeWhileWaiting() {
 const tone = createThinkingTone();
 let toneTimer = 0;
 const voiceActive = () => !!listener || prefs.speakTyped || inJarvisMode();
-const wantTone = () => turnActive && !replyQueued && prefs.ping && !speaker.busy && voiceActive();
+const wantTone = () => turnActive && !talk && !replyQueued && prefs.ping && !speaker.busy && voiceActive();
 function updateTone() {
   clearTimeout(toneTimer);
   if (!wantTone()) { tone.stop(); return; }
@@ -137,7 +137,7 @@ function updateTone() {
 }
 
 const announce = (text) => {
-  if (!voiceActive() || replyQueued) return;
+  if (!voiceActive() || replyQueued || talk) return;
   speaker.speak(text, { voice: prefs.voice, speed: prefs.speed });
 };
 
@@ -165,7 +165,7 @@ onModelEvent((e) => {
 
 // Back to listening once the reply is complete and the last word has been said.
 function afterSpeech() {
-  if (turnActive || speaker.busy || !listener) return;
+  if (turnActive || speaker.busy || !listener || talk) return;
   setPhase('busy'); // the room's tail of the last word
   const mine = listener;
   setTimeout(() => {
@@ -181,12 +181,13 @@ export function beginTurn() {
   turnActive = true;
   replyQueued = false;
   turnMuted = false;
-  if (listener) setPhase('thinking'); // still listening; a talk started now is sent as its own message
+  if (listener && !talk) setPhase('thinking'); // still listening; a talk started now is sent as its own message
   if (!voiceActive()) { turnActive = false; return null; }
   const sentences = createSentenceStream();
   let thinkTimer = 0;
   let thoughtSaid = false;
   const say = (list) => {
+    if (talk) turnMuted ||= list.length > 0; // the person is talking: this reply is not spoken, over them or from its middle later
     if (!list.length || turnMuted) return;
     replyQueued = true; // the real answer has begun: no more waiting sounds or status lines
     clearTimeout(thinkTimer);
@@ -274,15 +275,13 @@ function beginTalk(mode) {
   if (!getSwitches().mic) { pendingTalk = mode; setMic(true).catch((e) => { pendingTalk = null; notify(micProblem(e)); }); return; }
   if (!listener) { pendingTalk = mode; return; } // still starting: onStartDone picks it up
   if (talk) return;
-  // Pressing a talk key while JARVIS is speaking takes over: the speech stops at once (so the
-  // microphone cannot hear it) and the rest of that reply is not spoken.
-  if (phase === 'busy' || phase === 'speaking' || speaker.busy) {
-    turnMuted = true;
-    speaker.cancel();
-    tone.stop();
-    listener.resume();
-  }
-  talk = mode;
+  // Pressing a talk key takes over: whatever is being said stops at once (so the microphone cannot hear it) and nothing of the
+  // reply under way is spoken, also one that has not begun to sound: it would cut the recording off.
+  talk = mode; // first: what the cancel sets off must see that a talk is on
+  turnMuted = true;
+  speaker.cancel();
+  updateTone();
+  listener.resume();
   talkStartedAt = performance.now();
   prefix = chat.input.value.trim();
   listener.setSending(true);
