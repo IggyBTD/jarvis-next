@@ -39,7 +39,7 @@ const REASON = {
   other: `${SEEN}. This call carries text that may not come from you.`,
 };
 // Tools that open an address: they ask unless the host is on the allowlist.
-const ADDRESS = new Set(['browser_navigate', 'open_url']);
+const ADDRESS = new Set(['browser_navigate', 'open_url', 'web_fetch']);
 // Tools that always ask in a tainted chat, with or without text in the arguments.
 const ALWAYS = {
   browser_click: REASON.page, browser_type: REASON.page, browser_press: REASON.page,
@@ -118,14 +118,18 @@ export function taintOf(name, result) {
 // Policy: a set taintAsk turns 'auto' into 'ask' for every tier and source, and into 'deny' (not queueable) for 'scheduled'.
 // page: the address of the page JARVIS's own browser showed last in this chat (tool-router.js), for the steps on a search page.
 // said: the person's own newest words, without files and pasted blocks.
+// found: the addresses the searches of this chat listed (web-tools.js).
 // computes: a ready-made script that scripts.json marks as computing only (tool-router.js): what goes in reaches no file, no network and nobody else.
 // webOnly: the chat holds nothing but web pages the model opened, and the person's mode runs everything that is not T3 (tool-router.js).
-export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, page = null, said = '', computes = false } = {}) {
+export function askWhenTainted(name, args, { allowDomains = [], webOnly = false, page = null, said = '', computes = false, found = null } = {}) {
   try {
     if (!plain(args)) return { reason: REASON.other, show: visible(json(args)) };
     if (name === 'run_user_script' && computes === true) return null;
     // looking something up, and opening what the search page lists (by its mark: the address is the search site's, not the model's)
     if (name === 'browser_navigate' && (isSearchPage(args.url) || namedByPerson(args.url, said))) return null;
+    // the same for the server's own search and fetch: the words of a search, an address the search listed, one he named
+    if (name === 'web_search' && lookup(args.query)) return null;
+    if (name === 'web_fetch' && (found?.has(String(args.url).trim()) || isSearchPage(args.url) || namedByPerson(args.url, said))) return null;
     if (page && onSearchSite(page) && ((name === 'browser_click' && typeof args.ref === 'string' && args.text === undefined && args.selector === undefined)
       || (name === 'browser_type' && lookup(args.text)) || (name === 'browser_press' && args.key === 'Enter'))) return null;
     if (webOnly === true && typeof name === 'string' && /^browser_[a-z_]+$/.test(name) && (name !== 'browser_navigate' || /^https?:$/.test(parseUrl(args.url)?.protocol ?? ''))) return null;
@@ -156,8 +160,8 @@ export const isTainted = (state) => !valid(state) || state.tainted;
 
 // The state after outside content came in. The first cause and time are kept; nothing here ever turns tainted into clean.
 // Also call it where a task note or a coding-agent reply is appended to a chat (agent-tasks.js finish): reason 'agent task note'.
-// web: true while every cause so far was a page of the model's own browser. Anything else that comes in ends that for good.
-const fromWeb = (reason) => typeof reason === 'string' && /^browser_[a-z_]+ (result|error)$/.test(reason);
+// web: true while every cause so far was a page the model itself looked at (its browser, web_search, web_fetch). Anything else that comes in ends that for good.
+const fromWeb = (reason) => typeof reason === 'string' && /^(browser_[a-z_]+|web_search|web_fetch) (result|error)$/.test(reason);
 export const isWebOnly = (state) => valid(state) && state.tainted && state.web === true;
 // lent: the site of the tab the person lent, while nothing private came in from anywhere else. What the chat holds is then that site's own, so words
 // of his may go back to it (a search) without a question. Anything else that comes in ends that for good, a tab lent on another site too.

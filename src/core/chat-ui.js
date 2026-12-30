@@ -39,6 +39,7 @@ import { createUndoButton } from './undo-button.js';
 import { assistantToolMessage, toolResultMessage } from './tool-calls.js';
 import { statsLine } from './reply-stats.js';
 import { serverMode, sendChat, holdMessage, dropMessage, askConversation, uploadImages, abortChat, undoStep, onLink, state as link, setConvId, getConvId, isOnline, runAction, chatLock } from './server-link.js';
+import { getSwitches } from './switches.js';
 import { openDraft, renameDraft, returnDraft, forgetDraft } from './drafts.js';
 import { opening, keepPrivate } from './private-chat.js';
 import { skeletonHtml } from './skeleton.js';
@@ -443,7 +444,7 @@ async function sendViaServer(text) {
   uploading = images.length > 0;
   const upload = uploading ? await uploadImages(images) : { ok: true, ids: [] };
   uploading = false;
-  const sent = upload.ok ? sendChat(body, { id, code, images: upload.ids, speak: currentPage() === 'jarvis', project: session.project, opening: first }) : upload;
+  const sent = upload.ok ? sendChat(body, { id, code, images: upload.ids, speak: currentPage() === 'jarvis', project: session.project, opening: { ...first, ...(getSwitches().internet ? {} : { web: false }) } }) : upload;
   notSent?.remove();
   notSent = null;
   if (!sent.ok) {

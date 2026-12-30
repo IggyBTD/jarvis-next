@@ -24,6 +24,7 @@ import { createModelChoice } from './core/model-choice.js';
 import { createQueue } from './core/llm-queue.js';
 import { createLlmProxy } from './core/llm-proxy.js';
 import { createOrchestrator, reportBack } from './core/orchestrator.js';
+import { createWeb, registerWebTools } from './core/web-tools.js';
 import { createSkills, registerSkillTools } from './core/skills.js';
 import { createNamer } from './core/chat-names.js';
 import { createAgentTasks, registerAgentTaskTool } from './core/agent-tasks.js';
@@ -115,6 +116,10 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
   const choice = createModelChoice({ dataDir: cfg.dataDir, llm, modelId: cfg.models.modelId, log });
   const queue = createQueue({ concurrency: cfg.models.concurrency, preempt: !!cfg.models.preemptInteractive });
   const mind = createMind({ dataDir: cfg.dataDir, llm, queue, conversations, bus, timezone: cfg.schedules.timezone, log }); // what he remembers (docs/memory-design.md)
+  // the owner's SearXNG address, if any; else DuckDuckGo
+  let searxng = '';
+  try { searxng = String(JSON.parse(fs.readFileSync(path.join(cfg.root, 'config', 'web.json'), 'utf8')).searxng ?? ''); } catch { /* none */ }
+  registerWebTools(router, createWeb({ sites: cfg.policy.browser, searxng }));
   const skills = createSkills({ dir: path.join(cfg.root, 'skills') });
   registerSkillTools(router, skills);
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState, bus, models: cfg.models, mind, skills });

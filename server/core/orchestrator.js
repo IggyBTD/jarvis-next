@@ -56,6 +56,8 @@ export function onlyLastPages(messages) {
   return out;
 }
 
+const WEB_TOOL = /^web_(search|fetch)$/;
+
 const KEEP_MS = 2000; // how much of a reply a server that dies can lose
 
 export class BusyError extends Error { constructor() { super('This conversation is still answering the last message.'); this.name = 'BusyError'; } }
@@ -95,7 +97,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
 
   // images: names of files already saved for this chat (conversations.saveImage). id: the app's name for this message: `chat.saved` says
   // that it is on disk, a `chat.error` with `unsent` that it is not and never will be, so the app gives the words back.
-  async function runTurn({ convId, text, images, id, project, code, private: hidden = false, thread = null, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, resume = false, chatsLocked = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
+  async function runTurn({ convId, text, images, id, project, code, private: hidden = false, thread = null, source = 'user', voiceMode = false, effort = DEFAULT_EFFORT, think = true, web = true, resume = false, chatsLocked = false, onText = null }) { // onText(text so far, round over): what is being written, for the voice
     const conv = conversations.ensure(convId);
     if (active.has(conv.id)) throw new BusyError();
     const ctl = new AbortController();
@@ -115,6 +117,7 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         conversations.append(conv, { role: 'system', content: prompts.switchNotice({ from: conv.lastTarget, to: target, now: now() }), target });
       }
       conv.lastTarget = target;
+      if (source === 'user') conv.webOff = web === false; // the internet switch of the window he typed in; it holds for the chat's voice and report-back turns too
       const writing = conv.writing = { text: '', target }; // what this round has written so far
       // resume: no new user message; the system note already last in the history (a finished background task) is what the model answers
       if (!resume) {
@@ -162,7 +165,9 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         if (iteration > maxIterations) { finalText = `I stopped after ${maxIterations} steps without finishing. Tell me how to continue.`; break; }
         const users = conv.messages.filter((m) => m.role === 'user');
         const recent = conv.messages.slice(conv.messages.indexOf(users.at(-3) ?? users[0])).filter((m) => m.role === 'tool').slice(-8).map((m) => m.name);
-        const sel = wrapUp ? { tools: [] } : router.toolDefs(target, { text: [...users.slice(-3).map((m) => (m.skill ? `${m.content}\n${m.skill.body}` : m.content)), own?.means ?? ''].join('\n'), recent, unlocked: conv.unlocked, kept: conv.tools ??= {}, turn: users.length, hold: [...(lent ? ['browser'] : []), ...(own?.exact ? ['computer'] : [])] });
+        const all = wrapUp ? { tools: [] } : router.toolDefs(target, { text: [...users.slice(-3).map((m) => (m.skill ? `${m.content}\n${m.skill.body}` : m.content)), own?.means ?? ''].join('\n'), recent, unlocked: conv.unlocked, kept: conv.tools ??= {}, turn: users.length, hold: [...(lent ? ['browser'] : []), ...(own?.exact ? ['computer'] : [])] });
+        // switched off: not offered, so the router refuses them too
+        const sel = conv.webOff && all.names ? { ...all, tools: all.tools.filter((t) => !WEB_TOOL.test(t.function.name)), names: all.names.filter((n) => !WEB_TOOL.test(n)) } : all;
         const history = fit(onlyLastPages(conv.messages.map(withSkill)), budgetFor(system, sel.tools) - (shot ? 1800 : 0));
         const lastUserAt = history.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string');
         if (lastUserAt !== -1) history[lastUserAt] = { ...history[lastUserAt], content: `${history[lastUserAt].content}\n\n${prompts.timeNote(now(), about)}${effortNote(effort) ? `
