@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
+import net from 'node:net';
 import { SseParser } from '../../server/core/llm-client.js';
 import { discoverRoutes, shortPermission } from '../../shared/opencode-routes.js';
 import { runProgram as realRun } from '../registry/common.js';
@@ -65,7 +66,7 @@ export function findOpencode(env = process.env, platform = process.platform) {
 }
 
 export function createOpencodeManager({
-  workspaceDir, serverUrl, modelToken, contextLength, version: pinned, facts = null, command: commandIn = 'opencode', argsPrefix = [], commandArgs = [], extraEnv = {}, port = 4096,
+  workspaceDir, serverUrl, modelToken, contextLength, version: pinned, facts = null, command: commandIn = 'opencode', argsPrefix = [], commandArgs = [], extraEnv = {}, port: fixed = null,
   env = process.env, spawnFn = spawn, runProgram = realRun, fetchImpl = fetch, log = () => {}, allowOtherVersion = false,
   backoff = { min: 1000, max: 30_000, stable: 60_000 }, readyTimeoutMs = 20_000,
 }) {
@@ -80,7 +81,18 @@ export function createOpencodeManager({
   let sseAbort = null;
   let startedAt = 0;
   const auth = () => `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
-  const base = `http://127.0.0.1:${port}`;
+  let port = fixed ?? 4096;
+  let base = `http://127.0.0.1:${port}`;
+
+  // An agent that was killed leaves its `opencode serve` behind, holding the port with a password nobody knows any more. The next
+  // one then takes another. 40960 to 40969 are still covered by the "*:4096*" pattern of policy.json.
+  const isFree = (p) => new Promise((ok) => { const s = net.createServer(); s.once('error', () => ok(false)); s.listen(p, '127.0.0.1', () => s.close(() => ok(true))); });
+  async function choosePort() {
+    if (fixed !== null) return;
+    for (const p of [4096, ...Array.from({ length: 10 }, (_, i) => 40960 + i)]) {
+      if (await isFree(p)) { port = p; base = `http://127.0.0.1:${p}`; return; }
+    }
+  }
 
   async function checkVersion() {
     const r = await runProgram({ file: command, args: [...argsPrefix, '--version'], timeoutMs: 10_000, env: extraEnv }).catch((e) => ({ code: -1, stdout: '', stderr: e.message }));
@@ -138,6 +150,8 @@ export function createOpencodeManager({
   }
 
   async function spawnOnce() {
+    await choosePort();
+    if (stopping) return false;
     password = crypto.randomBytes(24).toString('hex');
     startedAt = Date.now();
     const config = buildConfig({ serverUrl, modelToken, contextLength });
