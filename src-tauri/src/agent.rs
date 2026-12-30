@@ -254,7 +254,16 @@ pub struct Match {
 pub struct SearchResult {
     pub matches: Vec<Match>,
     pub files_scanned: usize,
+    /// Files left closed because they may hold passwords or keys.
+    pub secrets_skipped: usize,
     pub truncated: bool,
+}
+
+/// The names read_file asks about (config/permissions.json). A search runs unasked, so it does not open them.
+fn holds_secrets(path: &str) -> bool {
+    let p = path.to_lowercase();
+    p.contains(".env") || p.contains("id_rsa") || p.contains("id_ed25519")
+        || [".pem", ".key", ".git-credentials", ".netrc", "_netrc", ".npmrc"].iter().any(|end| p.ends_with(end))
 }
 
 /// `*` and `?` only. A pattern without a slash is matched against the file name.
@@ -284,8 +293,11 @@ pub fn search(root: &Path, pattern: &str, rel: &str, glob: Option<&str>) -> Resu
         .build()
         .map_err(|e| format!("bad regular expression: {e}"))?;
     let start = resolve(root, if rel.trim().is_empty() { "." } else { rel })?;
-    let mut out = SearchResult { matches: Vec::new(), files_scanned: 0, truncated: false };
+    let mut out = SearchResult { matches: Vec::new(), files_scanned: 0, secrets_skipped: 0, truncated: false };
     if start.is_file() {
+        if holds_secrets(&display(root, &start)) {
+            return Err("that file may hold passwords or keys; use read_file, which asks the user".into());
+        }
         search_file(root, &start, &re, &mut out);
     } else {
         search_dir(root, &start, &re, glob, &mut out);
@@ -317,6 +329,10 @@ fn search_dir(root: &Path, dir: &Path, re: &Regex, glob: Option<&str>, out: &mut
                 if !glob_match(g, &subject) {
                     continue;
                 }
+            }
+            if holds_secrets(&display(root, &path)) {
+                out.secrets_skipped += 1;
+                continue;
             }
             search_file(root, &path, re, out);
         }
@@ -1079,5 +1095,21 @@ mod review_path_tests {
         assert!(search(&root, "url", "sub/.git/config", None).is_err());
         assert!(write_file(&root, ".gitignore", "x").is_ok());
         assert!(write_file(&root, ".github/a.yml", "x").is_ok());
+    }
+
+    #[test]
+    fn search_does_not_open_what_reading_asks_about() {
+        let root = project("secrets");
+        for f in [".env", "config/.env.local", "a/server.PEM", "x.key", "id_rsa", ".git-credentials", ".npmrc"] {
+            put_file(&root, f, "KEY=1");
+        }
+        put_file(&root, "src/environment.js", "KEY=2");
+        for glob in [None, Some("*.env"), Some("*.pem")] {
+            let r = search(&root, "KEY=1", ".", glob).unwrap();
+            assert!(r.matches.is_empty(), "{glob:?}: {:?}", r.matches);
+        }
+        let r = search(&root, "KEY", ".", None).unwrap();
+        assert_eq!((r.matches.len(), r.secrets_skipped), (1, 7));
+        assert!(search(&root, "KEY", ".env", None).unwrap_err().contains("read_file"));
     }
 }

@@ -167,7 +167,7 @@ const handlers = {
   async search_files({ pattern, path = '.', glob }) {
     const r = await agent.searchFiles(pattern, path, glob);
     const lines = r.matches.map((m) => `${m.path}:${m.line}: ${m.text}`);
-    const head = `${plural(r.matches.length, 'match').replace('matchs', 'matches')} in ${plural(r.files_scanned, 'file')}${r.truncated ? ' (cut short, narrow the search)' : ''}`;
+    const head = `${plural(r.matches.length, 'match').replace('matchs', 'matches')} in ${plural(r.files_scanned, 'file')}${r.truncated ? ' (cut short, narrow the search)' : ''}${r.secrets_skipped ? `; ${plural(r.secrets_skipped, 'file')} that may hold passwords or keys not searched` : ''}`;
     return { content: `${head}\n${lines.join('\n')}`.trim(), display: { kind: 'read', title: `Search  ${pattern}`, meta: head, body: lines.join('\n') } };
   },
 
