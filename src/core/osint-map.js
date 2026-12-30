@@ -18,6 +18,7 @@ const KNOT = 0.514444; // metres a second
 const GLOBE_R = 100;
 const CAP = { plane: 20000, tanker: 20000, boat: 45000 };
 const VESSEL_CAP = 60000;
+const GONE_AFTER = 30 * 60_000; // a ship reports every few seconds under way and every 3 minutes at anchor
 
 let THREE = null; // three.js comes with the globe, the first time the globe is opened (build)
 let globe = null;
@@ -162,7 +163,8 @@ function layout() {
   let mineTankers = 0;
   let otherTankers = 0;
   let boats = 0;
-  for (const v of vessels.values()) {
+  for (const [mmsi, v] of vessels) {
+    if (now - v.t0 > GONE_AFTER) { vessels.delete(mmsi); continue; } // not heard of for long: it is not where it was
     const tanker = isTanker(v);
     if (v.company) mineTankers += 1; else if (tanker) otherTankers += 1; else boats += 1;
     if (onlyMine && !v.company) continue; // "Only my list": the vessels of the companies in the watch list
@@ -170,7 +172,13 @@ function layout() {
     const [lat, lng] = vesselPlace(v, now);
     put(tanker ? 'tanker' : 'boat', lat, lng, v.cog < 360 ? v.cog : 0);
   }
-  for (const [kind, mesh] of Object.entries(meshes)) { mesh.count = counts[kind]; mesh.instanceMatrix.needsUpdate = true; }
+  for (const [kind, mesh] of Object.entries(meshes)) {
+    mesh.count = counts[kind];
+    // only the icons in use go to the GPU: the whole buffers are megabytes, sent once a second
+    mesh.instanceMatrix.clearUpdateRanges();
+    mesh.instanceMatrix.addUpdateRange(0, Math.max(1, counts[kind]) * 16);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
   const needKey = $('osint-key').value ? '0' : 'key';
   $('osint-air-n').textContent = air.length ? fmt(air.length) : '--';
   $('osint-tank-n').textContent = mineTankers + (onlyMine ? 0 : otherTankers) ? fmt(mineTankers + (onlyMine ? 0 : otherTankers)) : needKey;
@@ -179,11 +187,13 @@ function layout() {
 }
 
 // --- inspect ----------------------------------------------------------------------------------------------
+// degrees of longitude from b to a, the short way: 179.9 and -179.9 are next to each other
+export const eastOf = (a, b) => ((a - b + 540) % 360) - 180;
 function pick(lat, lng) {
   const now = Date.now();
   const alt = globe.pointOfView().altitude ?? 1.9;
   const limit = Math.max(0.35, alt * 1.1) ** 2; // degrees squared: closer in, a smaller circle
-  const near = (la, ln) => (la - lat) ** 2 + ((ln - lng) * Math.cos((lat * Math.PI) / 180)) ** 2;
+  const near = (la, ln) => (la - lat) ** 2 + (eastOf(ln, lng) * Math.cos((lat * Math.PI) / 180)) ** 2;
   let best = null;
   let bestD = limit;
   if (airOn) {
@@ -236,11 +246,13 @@ async function loadAir(force = false) {
 // in a separate static report every few minutes: until then a vessel is an ordinary boat, unless its name is on the list.
 const upper = (s) => String(s ?? '').trim().toUpperCase();
 const GUESS = 'bound for one of its sites: a guess';
+// a word of the list is a word of the name: SHELL is not in SEASHELL
+export const nameHas = (name, word) => new RegExp(`(?<![A-Z0-9])${upper(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Z0-9])`).test(name);
 function matchCompany(v, mmsi) {
   for (const c of watch.companies ?? []) {
     const name = upper(v.name);
     if (name && (c.names ?? []).some((n) => upper(n) === name)) return [c.name, 'name'];
-    if (name && (c.nameContains ?? []).some((w) => name.includes(upper(w)))) return [c.name, 'name'];
+    if (name && (c.nameContains ?? []).some((w) => nameHas(name, w))) return [c.name, 'name'];
     if (v.imo && (c.imo ?? []).some((n) => String(n) === String(v.imo))) return [c.name, 'IMO number'];
     if ((c.mmsi ?? []).some((n) => String(n) === String(mmsi))) return [c.name, 'MMSI number'];
     const dest = upper(v.dest);
