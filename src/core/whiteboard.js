@@ -4,6 +4,7 @@
 // their order come back after a restart (a terminal does not: its shell is gone).
 import { getArtifact, keyOf, isVisible, onArtifactsChange } from './artifacts.js';
 import { chatLock } from './server-link.js';
+import { parseCsv } from '../../shared/table.js';
 import { buildSrcdoc } from './artifact-renderer.js';
 import { renderMarkdown, highlightCode } from './markdown.js';
 import { currentPage, setPage, setWorkspaceShown, isWhiteboardMode } from './whiteboard-mode.js';
@@ -50,7 +51,7 @@ function parseTable(text) {
       return { columns, rows: j.map((r) => columns.map((c) => String(r[c] ?? ''))) };
     }
   } catch { /* not JSON: fall through to CSV */ }
-  const lines = text.trim().split(/\r?\n/).map((l) => l.split(',').map((c) => c.trim().replace(/^"|"$/g, '')));
+  const lines = parseCsv(text.trim()).rows; // a comma inside quotes is part of its cell
   return { columns: lines[0] ?? [], rows: lines.slice(1) };
 }
 

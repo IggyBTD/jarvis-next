@@ -140,3 +140,31 @@ test('a folder of the default design leads to its instructions', async () => {
   assert.equal(await page.locator('.proj-notes').inputValue(), 'Talk like a sailor.');
   await page.context().close();
 });
+
+test('maths marks leave code and shell variables alone, and the LaTeX editor keeps what it cannot hold', async () => {
+  const { page } = await open();
+  const got = await page.evaluate(async () => {
+    const { renderBlocks } = await import('/src/core/markdown.js');
+    const { setMathText } = await import('/src/core/inline-math.js');
+    const html = (t) => { const d = document.createElement('div'); d.innerHTML = renderBlocks(t, { done: true }).join(''); return d; };
+    const code = ['~~~\nre = /\\(a\\)/\n~~~', 'Text.\n\n    re = /\\(a\\)/\n'].map((t) => html(t).querySelector('code')?.textContent.trim());
+    const list = !!html('1. The sum:\n\n    \\[ a+b \\]\n').querySelector('.katex');
+    const name = document.createElement('p');
+    return { code, list, variables: [setMathText(name, 'is $PATH/$HOME set?'), name.textContent], maths: setMathText(document.createElement('p'), 'let $x^2$ be') };
+  });
+  assert.deepEqual(got.code, ['re = /\\(a\\)/', 're = /\\(a\\)/']);
+  assert.ok(got.list, 'maths indented under a list item is still maths');
+  assert.deepEqual(got.variables, [false, 'is $PATH/$HOME set?']);
+  assert.ok(got.maths);
+
+  const toggle = () => page.evaluate(async () => (await import('/src/core/latex-mode.js')).toggleLatexMode());
+  await page.fill('#hud-chat-input', '/model coding');
+  await toggle();
+  await page.waitForTimeout(1500); // the editor is loaded on first use
+  assert.equal(await page.inputValue('#hud-chat-input'), '/model coding');
+  await page.fill('#hud-chat-input', '$a+b$');
+  await toggle();
+  await page.waitForTimeout(500);
+  assert.equal(await page.inputValue('#hud-chat-input'), '$a+b$');
+  await page.context().close();
+});

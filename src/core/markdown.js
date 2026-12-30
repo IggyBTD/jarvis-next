@@ -121,10 +121,12 @@ const marked = new Marked(
   },
 );
 
-// Models often write math as \( ... \) and \[ ... \]; convert to $ / $$ outside code.
+// Models often write math as \( ... \) and \[ ... \]; convert to $ / $$ outside code. Code is fenced with ``` or ~~~, in backticks, or
+// indented by four after a blank line (not under a list item, where four spaces are the item's own text and may be maths).
+const CODE_SPANS = /(```[\s\S]*?(?:```|$)|(?<=^|\n)[ \t]{0,3}~~~[\s\S]*?(?:\n[ \t]{0,3}~~~|$)|(?<=^\n*|(?:^|\n)(?![ \t]|[-*+] |\d+[.)] )[^\n]+\n[ \t]*\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n)))*|`[^`\n]*`)/g;
 function normaliseMath(text) {
   return text
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)
+    .split(CODE_SPANS)
     .map((part, i) => (i % 2 ? part : part
       .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `\n$$${m}$$\n`)
       .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m}$`)))

@@ -3,7 +3,8 @@
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
-const FORMULA = /\$\$([^\n]+?)\$\$|\$(?! )([^$\n]*[^$\s\n])\$(?!\d)/g;
+// Nor is a closing "$" one that a word goes on from: "$PATH/$HOME" is two variables.
+const FORMULA = /\$\$([^\n]+?)\$\$|\$(?! )([^$\n]*[^$\s\n])\$(?![\p{L}\p{N}_])/gu;
 
 // Fills el with the text; returns true when it holds at least one typeset formula.
 export function setMathText(el, text) {
