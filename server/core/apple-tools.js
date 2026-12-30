@@ -4,7 +4,7 @@
 // public way in, so it is not here. The password is only ever sent to Apple's own hosts below, over TLS.
 import { AuthError, loadToken } from '../digest/google.js';
 import { clip } from '../../shared/util.js';
-import { accountPicker } from './account-pick.js';
+import { accountPicker, cut } from './account-pick.js';
 import { cleanBody, stripHtml } from './google-tools.js';
 import { MAX_FILE } from '../../shared/doc-text.js';
 import { span, localIso } from './calendar-span.js';
@@ -154,13 +154,16 @@ export async function events(login, days, now, day) {
   const { from, to } = span(day, days, now);
   const { ask, calendars } = await calendarsOf(login);
   const query = `<?xml version="1.0" encoding="utf-8"?><c:calendar-query ${NS}><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${stamp(from)}" end="${stamp(to)}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`;
-  const found = await Promise.all(calendars.map(async (cal) => {
+  const read = await Promise.allSettled(calendars.map(async (cal) => {
     const r = await ask('REPORT', cal.href, undefined, 1, query);
     // id: the address of the event on Apple's server, which is what a change needs
     const lists = await Promise.all(tags(r.xml, 'response').map(async (x) => { const id = new URL(unxml(tags(x, 'href')[0] ?? '').trim(), r.url).href; return (await occurrences(unxml(tags(x, 'calendar-data')[0] ?? ''), from, to)).map((e) => ({ id, ...e })); }).map((p) => p.catch(() => []))); // one unreadable event does not hide the rest
     return lists.flat().map((e) => ({ ...e, calendar: cal.name }));
   }));
-  return found.flat();
+  // one calendar that does not answer leaves the others; the list then says there is more than it holds
+  const found = read.filter((r) => r.status === 'fulfilled');
+  if (read.length && !found.length) throw read[0].reason;
+  return cut(found.flatMap((r) => r.value), found.length < read.length);
 }
 
 // ---- connecting and the tools ------------------------------------------------------------------------------------------------------------
@@ -189,20 +192,22 @@ export const mailLogin = (l) => { if (!l.mailUser) throw new Error('this Apple A
 export function registerAppleTools(router, { accounts, opts = {}, now = Date.now, timeZone }) {
   const { gather, firstOf } = accountPicker({ service: 'Apple', accounts, clientFor: (a) => appleLogin(a, opts) });
   const reg = (name, handler) => router.register({ name, handler, available: () => accounts.connected().length > 0 });
+  // whether the words given for the account fit more than one (two can be "Personal"): then they say nothing about an id
+  const several = (account) => { const w = account?.trim().toLowerCase(); return accounts.connected().filter((a) => !w || [a.name, a.email, a.kind].some((x) => x?.toLowerCase() === w)).length > 1; };
 
   const local = (t, allDay) => (t && !allDay && timeZone ? localIso(Date.parse(t), timeZone) : t);
-  reg('apple_calendar_events', ({ account, days = 7, from }) => gather(account, async (l, who) => (await events(l, days, now(), from)).map((e) => ({ account: who, ...e, start: local(e.start, e.allDay), end: local(e.end, e.allDay) })))
-    .then((r) => ({ ...r, ...(r.items.length > 100 ? { more: true } : {}), items: r.items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)).slice(0, 100) })));
+  reg('apple_calendar_events', ({ account, days = 7, from }) => gather(account, async (l, who) => { const list = await events(l, days, now(), from); return cut(list.map((e) => ({ account: who, ...e, start: local(e.start, e.allDay), end: local(e.end, e.allDay) })), list.more); })
+    .then(({ items, ...r }) => ({ ...r, ...(items.length > 100 ? { more: true } : {}), items: items.sort((x, y) => Date.parse(x.start) - Date.parse(y.start)).slice(0, 100) })));
   reg('apple_mail_search', ({ account, query, max = 10, unread }) => gather(account, async (l, who) => (await searchMail(mailLogin(l), { query, unread, max })).map((m) => ({ account: who, ...m }))));
   reg('apple_mail_read', async ({ account, id, ids, full }) => {
     const want = ids?.length ? ids : id ? [id] : null;
     if (!want) throw new Error('Give an id, or ids to read several mails at once.');
     const limit = full ? Math.min(BODY_FULL, Math.floor(12_000 / want.length)) : BODY;
     // the number of a mail means nothing in another mailbox, so with several accounts the model has to say which
-    if (!account && accounts.connected().length > 1) throw new Error('Several Apple accounts are connected: say which account the ids came from.');
+    if (several(account)) throw new Error('Several Apple accounts are connected: say which account the ids came from, by its address.');
     const got = await firstOf(account, async (l, who) => (await readMails(mailLogin(l), want, limit)).map((m) => ({ account: who, ...m })));
     if (!ids?.length && got[0].error) throw new Error('no mail with that id');
     return ids?.length ? { items: got } : got[0];
   });
-  return { attachment: (account, id, choose) => { if (!account && accounts.connected().length > 1) throw new Error('Several Apple accounts are connected: say which account the id came from.'); return firstOf(account, (l) => fileOf(mailLogin(l), id, choose)); } };
+  return { attachment: (account, id, choose) => { if (several(account)) throw new Error('Several Apple accounts are connected: say which account the id came from, by its address.'); return firstOf(account, (l) => fileOf(mailLogin(l), id, choose)); } };
 }
