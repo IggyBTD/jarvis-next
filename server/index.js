@@ -147,7 +147,9 @@ export async function createServerApp({ cfg = loadConfig(), log = (l) => console
     if (name === 'log-rotate') return telemetry.prune();
     return undefined; // telemetry-rollup: the telemetry service already writes minute rows; this job exists so the schedule shows it
   };
-  const scheduler = createScheduler({ schedules: cfg.schedules, dataDir: cfg.dataDir, run: jobRun, log });
+  // digest.json "enabled": false switches the scheduled digest off too
+  const schedules = cfg.digest.enabled === false ? { ...cfg.schedules, jobs: { ...cfg.schedules.jobs, digest: { ...cfg.schedules.jobs.digest, enabled: false } } } : cfg.schedules;
+  const scheduler = createScheduler({ schedules, dataDir: cfg.dataDir, run: jobRun, log });
   registerMemoryTools(router, { mind, conversations, bus });
   registerTaskList(router);
   registerTimeTools(router, { reminders, scheduler, timezone: cfg.schedules.timezone });
