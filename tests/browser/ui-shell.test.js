@@ -218,6 +218,7 @@ test('Chat and Code: the permission mode shows under the input on both (five mod
   await page.click('#mode-chip');
   assert.deepEqual(await page.locator('#mode-menu [data-mode]').evaluateAll((b) => b.map((x) => x.textContent.split(/(?=[A-Z][a-z]+ )/)[0].trim().slice(0, 6))), ['Auto', 'Manual', 'Accept', 'Plan', 'Bypass']);
   await page.click('#mode-menu [data-mode="plan"]');
+  await page.waitForFunction(() => document.getElementById('mode-chip').textContent.trim() !== 'Auto', null, { timeout: 3000 }); // it changes on the server's word, not on the click
   assert.equal((await page.textContent('#mode-chip')).trim(), 'Plan');
   await page.click('#mode-chip'); await page.click('#mode-menu [data-mode="auto"]');
   for (const id of ['changes', 'tasks']) assert.equal(await page.isVisible(`[data-card="${id}"]`), true);

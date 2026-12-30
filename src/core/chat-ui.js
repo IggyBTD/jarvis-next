@@ -16,6 +16,7 @@ import { upsertArtifact } from './artifacts.js';
 import { runCommand, registerCommandHost, hasCommand } from './commands.js';
 import { getModelHealth } from './model-panel.js';
 import { estimateTokens, shouldCompact, trimToolResults, findCut, summaryRequest, applySummary } from './context-manager.js';
+import { planOnly } from './mode-ui.js';
 import { workContext, setPlanMode, isPlanMode, getTasks, setTasks, formatTasks, taskSummary } from './work-state.js';
 import { projectInstructionsContext } from './project-instructions.js';
 import { loadSkills, skillsContext, findSkill, skillPrompt, getSkills } from './skills.js';
@@ -563,8 +564,9 @@ async function drawServerTurn(text, files, body, { id = null, putBack = null, li
           if (e.text) { const { text: said, ended } = splitEnding(e.text); latest = said; pending.className = 'chat-line assistant'; paint(true); stamp(pending, e.stats); if (ended) endNote(ended); } else pending.remove();
           follow(following);
           end();
+          readBack();
           break;
-        case 'chat.error': if (e.reason === 'aborted') stopped(); else fail(e.reason); break;
+        case 'chat.error': if (e.reason === 'aborted') stopped(); else fail(e.reason); readBack(); break;
         case 'status':
           if (link.status !== 'online' && link.status !== 'connecting') {
             const note = 'Lost the connection to the JARVIS server. Reconnecting; the reply continues there.';
@@ -622,6 +624,12 @@ function rejoin() {
   busy = true;
   drawServerTurn('', [], '', { live: renderHistory({ live: true }) });
   if (at !== null) output.scrollTop = at;
+}
+// What the server has of the open chat, for the commands that work on it (/copy, /export, /context). The page shows the reply already, so
+// nothing is drawn again.
+function readBack() {
+  const id = getConvId();
+  loadSession(id).then((saved) => { if (!busy && saved.length && getConvId() === id) history.splice(0, history.length, ...saved); }).catch(() => {}); // the next reply tries again
 }
 // The open chat as it is on the server.
 function redraw() {
@@ -1012,7 +1020,7 @@ function showCopied(btn, ok) {
 
 // Edit and Retry cut the conversation this window holds. With the server on, the server holds it and only ever adds to it, so the
 // model would get the old question and the new one: both are left out there (their buttons too), and the commands say why.
-const needsLocal = (what) => `${what} needs local mode: with the JARVIS server on, the server keeps the chat and would answer both the old message and the new one.`;
+const needsLocal = (what) => (what === 'Branching a chat' ? `${what} needs local mode: with the JARVIS server on, the server keeps the chats and cannot copy one yet.` : `${what} needs local mode: with the JARVIS server on, the server keeps the chat and would answer both the old message and the new one.`);
 function retryLast() {
   if (serverMode()) return needsLocal('Retry');
   if (working) return 'JARVIS is busy. Use /stop first.';
@@ -1290,6 +1298,7 @@ async function exportCommand() {
 
 // --- /btw: a side question that sees the conversation but is not part of it -------
 function btw(question) {
+  if (serverMode()) { addLine('system', '/btw needs local mode: with the JARVIS server on, ask it as a message.', { meta: '' }); return; }
   if (!question) { addLine('system', 'Usage: /btw <question>. It sees this conversation, answers briefly, and is not added to it.', { meta: '' }); return; }
   const line = addLine('system', '', { meta: '' });
   line.classList.add('btw');
@@ -1359,6 +1368,7 @@ document.addEventListener('jarvis:session-op', async (e) => {
       await deleteChat(id);
       changed();
     } else if (op === 'duplicate') {
+      if (serverMode()) { toast('A chat cannot be duplicated while the JARVIS server keeps the chats.'); return; }
       if (mine && history.length) await saveSession({ ...session, updated: Date.now(), messages: history.length }, history);
       await copySession(id);
       changed();
@@ -1476,7 +1486,7 @@ registerCommandHost({
     return 'Conversation cleared. Memories, habits and open panels are untouched. The old one is still saved: /sessions.';
   },
   context: contextReport,
-  compact: (focus) => (working ? 'JARVIS is busy. Use /stop first.' : compactNow(focus)),
+  compact: (focus) => (serverMode() ? 'Nothing to do: with the JARVIS server on, the server leaves out the oldest messages itself when a chat gets long.' : working ? 'JARVIS is busy. Use /stop first.' : compactNow(focus)),
   rewind: rewindCommand,
   sessions: sessionsCommand,
   resume: resumeCommand,
@@ -1490,6 +1500,7 @@ registerCommandHost({
     return `Renamed to "${session.name}".`;
   },
   branch: async (name) => {
+    if (serverMode()) return needsLocal('Branching a chat');
     if (working) return 'JARVIS is busy. Use /stop first.';
     if (!history.length) return 'Nothing to branch yet.';
     session.name ||= sessionTitle(history);
@@ -1502,11 +1513,12 @@ registerCommandHost({
     return `Branched. You are now in "${session.name}"; "${original}" is saved as it was (/resume to go back).`;
   },
   export: exportCommand,
-  plan: (arg) => {
+  plan: async (arg) => {
     const text = arg.trim();
-    if (text.toLowerCase() === 'off') { setPlanMode(false); return 'Plan mode off.'; }
-    setPlanMode(true);
-    if (!text) return 'Plan mode on: JARVIS can read and search but not change anything until you approve a plan. /plan off leaves it.';
+    const off = text.toLowerCase() === 'off';
+    if (!(await planOnly(!off))) return off ? 'Still in plan mode: the mode could not be changed back. Pick one under the message box.' : `Plan mode could not be switched on${text ? ', so your task was not sent' : ''}.`;
+    if (off) return 'Plan mode off.';
+    if (!text) return `Plan mode on: JARVIS can read and search but not change anything ${serverMode() ? 'while it is on' : 'until you approve a plan'}. /plan off leaves it.`;
     setTimeout(() => send(text), 0); // after this command has ended
     return 'Plan mode on. Planning that now.';
   },
