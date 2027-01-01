@@ -146,6 +146,12 @@ export function hush() {
 // Stop, Ctrl+. and Esc (chat-ui.js, shortcuts.js), on whatever page: the sound stops too. Esc while a request waits is "no" to that only.
 document.addEventListener('jarvis:stop', (e) => { if (!(e.detail?.esc && state.pending.length)) hush(); });
 
+let known = false; // whether the voice service has answered, one way or the other, since this window connected
+onLink((e) => {
+  if (e.type === 'status' && state.status !== 'online') { known = false; reportService('voice', 'idle', 'offline'); }
+  else if (e.type === 'state' && !known) reportService('voice', 'idle', 'microphone off');
+  else if (['voice.speech', 'voice.transcript', 'voice.error'].includes(e.type)) known = true;
+});
 onLink((e) => {
   if (e.type === 'voice.audio' && e.frame[0] === 0x02) play(e.frame.subarray(1));
   else if (e.type === 'voice.speech') { reportService('voice', 'ok', 'speaking and listening on the PC'); caption(e.text); }

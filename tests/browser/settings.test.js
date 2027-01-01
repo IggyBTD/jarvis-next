@@ -19,7 +19,7 @@ before(async () => {
 after(async () => { await browser?.close(); await vite?.close(); });
 
 for (const [ui, file] of [['nodes', 'index.html'], ['classic', 'classic.html']]) {
-  test(`${ui}: flat rows, fields end on one edge, the server setting is a keyboard switch`, async () => {
+  test(`${ui}: flat rows, fields end on one edge, a switch works with the keyboard`, async () => {
     const page = await browser.newPage({ viewport: { width: 960, height: 600 }, reducedMotion: 'reduce' });
     await page.addInitScript((u) => localStorage.setItem('jarvis.ui', u), ui);
     await page.goto(`http://localhost:${VITE_PORT}/${file}`);
@@ -28,11 +28,13 @@ for (const [ui, file] of [['nodes', 'index.html'], ['classic', 'classic.html']])
     const g = await page.evaluate(() => {
       const card = getComputedStyle(document.querySelector('#set-server'));
       const right = (s) => Math.round(document.querySelector(s).getBoundingClientRect().right);
-      return { card: [card.borderTopWidth, card.backgroundColor, card.paddingLeft], edges: ['#srv-enabled', '#srv-url', '#srv-pair', '#srv-token', '#srv-mac', '#srv-save'].map(right) };
+      return { card: [card.borderTopWidth, card.backgroundColor, card.paddingLeft], edges: ['#srv-url', '#srv-pair', '#srv-token', '#srv-save'].map(right) };
     });
     assert.deepEqual(g.card, ['0px', 'rgba(0, 0, 0, 0)', '0px']);
     assert.equal(new Set(g.edges).size, 1, `right edges ${g.edges}`);
-    const sw = page.getByRole('switch', { name: 'Use the JARVIS server' });
+    // the app's one toggle (base.css); no setting here is one any more, so a plain one stands in
+    await page.evaluate(() => { const b = Object.assign(document.createElement('input'), { type: 'checkbox', ariaLabel: 'A switch' }); b.setAttribute('role', 'switch'); document.querySelector('#set-server').append(b); });
+    const sw = page.getByRole('switch', { name: 'A switch' });
     const thumb = () => sw.evaluate((e) => getComputedStyle(e, '::after').transform);
     const box = await sw.boundingBox();
     assert.deepEqual([box.width, box.height], [40, 20]);

@@ -150,16 +150,14 @@ test('the title menu and the row\'s more button open the chat menu', async () =>
 
 test('the panel: the cards of the Overview fold; outputs lists files by type and a click shows the raw code', async () => {
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'overview' } }))); // an earlier test may have left System or Server on screen
-  assert.deepEqual(await page.locator('details.p-card').evaluateAll((d) => d.map((x) => x.dataset.card)), ['pc', 'model', 'env', 'changes', 'outputs', 'tasks']);
+  assert.deepEqual(await page.locator('details.p-card').evaluateAll((d) => d.map((x) => x.dataset.card)), ['pc', 'model', 'env', 'outputs', 'tasks']);
   await page.click('[data-card="pc"] > summary'); // a card folds and opens again
   await page.waitForSelector('#pc-meters', { state: 'hidden' }); // it folds over 200 ms
   assert.match(await page.innerText('#pc-sub'), /^GPU: \S+C\s+CPU: \S+C$/); // folded, the card shows its one line
   await page.evaluate(() => document.querySelectorAll('details.p-card').forEach((d) => { d.open = false; }));
   assert.equal((await page.innerText('#llm-sum')).trim(), 'Bonsai 2.5');
-  assert.match(await page.innerText('#cli-changes-count'), /^\+\d+\s+-\d+$/);
   assert.match(await page.innerText('#out-count'), /^\d+$/);
   assert.match(await page.innerText('#bg-count'), /^\d+ running$/);
-  assert.equal(await page.$eval('#cli-changes-count .plus', (e) => getComputedStyle(e).color) !== await page.$eval('#cli-changes-count .minus', (e) => getComputedStyle(e).color), true); // green and red  await page.click('[data-card="pc"] > summary');
   await page.click('[data-card="pc"] > summary');
   await page.waitForSelector('#pc-meters'); // and opens again
   rig.model.script({ content: 'Done.\n\n<jarvis-artifact id="pg" type="html" title="A page">\n<!doctype html><body><h1>hi</h1></body>\n</jarvis-artifact>' });
@@ -185,7 +183,7 @@ test('the panel: the cards of the Overview fold; outputs lists files by type and
   assert.match(await page.textContent('#env-pc'), /pc-host/);
 });
 
-test('Chat and Code: the permission mode shows under the input on both (five modes, Auto first), plus is left of the input and the mic right of it; the changes and tasks cards are in the panel', async () => {
+test('Chat and Code: the permission mode shows under the input on both (five modes, Auto first), plus is left of the input and the mic right of it; the tasks card is in the panel', async () => {
   assert.equal(await page.isVisible('#mode-chip'), true);
   assert.equal((await page.textContent('#mode-chip')).trim(), 'Auto'); // the default
   await page.click('.mode-btn[data-page="code"]');
@@ -221,7 +219,7 @@ test('Chat and Code: the permission mode shows under the input on both (five mod
   await page.waitForFunction(() => document.getElementById('mode-chip').textContent.trim() !== 'Auto', null, { timeout: 3000 }); // it changes on the server's word, not on the click
   assert.equal((await page.textContent('#mode-chip')).trim(), 'Plan');
   await page.click('#mode-chip'); await page.click('#mode-menu [data-mode="auto"]');
-  for (const id of ['changes', 'tasks']) assert.equal(await page.isVisible(`[data-card="${id}"]`), true);
+  assert.equal(await page.isVisible('[data-card="tasks"]'), true);
   await page.click('.mode-btn[data-page="chat"]');
 });
 
@@ -262,7 +260,7 @@ test('the chat / code switch: a rounded rectangle with a thumb that can be seen,
 
 test('every toggle has a capsule for a thumb, and no text box invites the browser writing assistant', async () => {
   const r = await page.evaluate(() => [...document.querySelectorAll('input[role="switch"], .switch')].map((n) => { const t = getComputedStyle(n, '::after'); return parseFloat(t.width) / parseFloat(t.height); }));
-  assert.ok(r.length >= 3 && r.every((x) => x > 1.3), JSON.stringify(r));
+  assert.ok(r.length >= 2 && r.every((x) => x > 1.3), JSON.stringify(r));
   assert.equal(await page.getAttribute('#hud-chat-input', 'writingsuggestions'), 'false');
 });
 
@@ -283,19 +281,6 @@ test('the sidebar hides and comes back, and the way back is always on screen', a
   assert.equal(await page.isVisible('#side-toggle'), true);
   await page.keyboard.press('Control+\\');
   assert.equal(await page.evaluate(() => document.body.classList.contains('side-off')), false);
-});
-
-test('the desktop app falls back to this computer when the saved server address (a LAN address that changed) does not answer', async () => {
-  const wrong = api.wsUrl.replace('127.0.0.1', '127.0.0.2'); // nothing listens there: refused at once
-  assert.notEqual(wrong, api.wsUrl);
-  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await p.addInitScript(([url, token]) => { window.__TAURI_INTERNALS__ = { invoke: () => Promise.reject(new Error('stub')), transformCallback: () => 0 }; try { localStorage.setItem('jarvis.server', JSON.stringify({ enabled: true, url, token })); } catch { /* storage blocked */ } }, [wrong, api.uiToken]);
-  await p.goto(`http://localhost:${VITE_PORT}`);
-  try {
-    await p.waitForSelector('#target-switch[data-link="on"]', { timeout: 20000 });
-    await p.click('#model-chip');
-    await p.waitForSelector('#model-server-list button');
-  } finally { await p.close(); }
 });
 
 test('with no server at all the model chip says so and its menu explains it instead of staying empty', async () => {

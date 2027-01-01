@@ -135,7 +135,7 @@ for (const design of ['index', 'classic']) {
     await page.focus('#svc-toggle'); await page.keyboard.press('Enter');
     assert.equal(await page.getAttribute('#svc-toggle', 'aria-expanded'), 'true');
     assert.ok(await page.isVisible('#mini-services'));
-    assert.match(await page.textContent('#mini-services'), /LM Studio.*Sensors.*Voice.*Off, microphone off.*JARVIS server/);
+    await waitFor(async () => /LM Studio.*Sensors.*Voice ?Off, microphone off.*JARVIS server/.test(await page.textContent('#mini-services'))); // said once the server has answered
     await page.keyboard.press('Escape');
     assert.equal(await page.isVisible('#mini-services'), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'svc-toggle');
@@ -328,11 +328,11 @@ for (const design of ['index', 'classic']) {
   });
 }
 
-test('local mode with no folders and no chats: the sections, the add button, and an honest services line', async () => {
+test('no server yet, with no folders and no chats: the sections, the add button, and an honest services line', async () => {
   const page = await open('index', { folders: [], server: false, size: { width: 960, height: 600 } });
   assert.deepEqual(await names(page, '#chat-list > *'), ['Pinned', 'Pin a chat or add a folder to keep it here.', 'Recents', 'No saved chats yet.']);
   await waitFor(async () => /not answering|running/.test(await page.textContent('#svc-toggle')), { timeout: 9000 });
-  assert.match(await page.textContent('#mini-services'), /JARVIS server ?Off, not in use/);
+  assert.match(await page.textContent('#mini-services'), /JARVIS server ?Off, add the address and token in Settings/);
   await page.click('.sec-toggle[data-section="pinned"]');
   await page.click('#folder-add'); // opens the section again and names the folder
   await page.keyboard.type('Work'); await page.keyboard.press('Enter');
