@@ -40,6 +40,9 @@ export const SCHEMAS = {
       contextChoices: { type: 'array', items: { type: 'integer', minimum: 2048 }, minItems: 1 },
       // the sizes to load at first and to grow through, up to contextLength (llm-client.js)
       contextSteps: { type: 'array', items: { type: 'integer', minimum: 2048 }, minItems: 1 },
+      // effort: this model's own thinking level and budget for each choice in the app (else shared/effort.js THINK_BY_EFFORT); effortLine: the level is said in the prompt
+      effort: obj(Object.fromEntries(['low', 'medium', 'high', 'max'].map((k) => [k, obj({ level: str, budget: { type: 'integer', minimum: 0 } }, ['level', 'budget'])])), ['low', 'medium', 'high', 'max']),
+      effortLine: { type: 'boolean' },
       vision: obj({ textOnly: str, context: obj({ on: { type: 'integer', minimum: 2048 }, off: { type: 'integer', minimum: 2048 } }, ['on', 'off']) }, ['textOnly']) }, []) },
     requestTimeoutMs: { type: 'integer', minimum: 1000 }, maxOutputTokens: { type: 'integer', minimum: 16 },
     preemptInteractive: { type: 'boolean' }, keepThinkInHistory: { type: 'boolean' },

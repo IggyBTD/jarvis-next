@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import http from 'node:http';
 import { startFakeModel } from '../mocks/fake-model.js';
 import { createLlmClient, LlmError, StreamSplitter, SseParser } from '../../server/core/llm-client.js';
 import { createQueue, PreemptedError } from '../../server/core/llm-queue.js';
 import { createLlmProxy } from '../../server/core/llm-proxy.js';
-import { loadConfig } from '../../server/core/config.js';
+import { loadConfig, ROOT } from '../../server/core/config.js';
 import { waitFor, request } from '../helpers.js';
 
 // The thinking policy under test is pinned here, so changing which model models.json points at does not change what these tests mean.
@@ -459,6 +461,27 @@ test('thinking follows the effort: the level is always sent, and a thought past 
     assert.ok(seen.some((d) => d.content));
     assert.equal(r.fake.requests[1].body.max_tokens, 8192); // the second send has as much room for the answer as the first
     assert.deepEqual(seen.filter((d) => d.phase).map((d) => d.phase), ['processing', 'cut']); // and the app is told why it waits again
+  } finally { await r.close(); }
+});
+
+test('a profile with its own levels (Qwen 4): each effort has its level, said as a line in front of the system message', async () => {
+  const r = await rig();
+  try {
+    const shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'server', 'models.json'), 'utf8')).profiles['qwen4-35b-a3b'];
+    const llm = createLlmClient({ config: { ...r.config, maxOutputTokens: 4096, profiles: { 'qwen4-35b-a3b': shipped } }, sleepFn: noSleep });
+    llm.applyProfile('qwen4-35b-a3b');
+    assert.equal(llm.ownEffort, true);
+    const history = [{ role: 'system', content: 'You are JARVIS.' }, { role: 'user', content: 'q' }];
+    for (const [effort, level, line] of [['low', 'none', null], ['medium', 'low', 'low'], ['high', 'high', null], ['max', 'xhigh', 'xhigh']]) {
+      r.fake.script({ content: 'ok' });
+      await llm.chat({ messages: history, effort });
+      const sent = r.fake.requests.at(-1).body;
+      assert.equal(sent.reasoning_effort, level, effort);
+      assert.equal(sent.messages[0].content, line ? `Reasoning effort is set to ${line}.\nYou are JARVIS.` : 'You are JARVIS.', effort);
+    }
+    assert.equal(history[0].content, 'You are JARVIS.', 'the history itself is not touched');
+    llm.applyProfile('another-model');
+    assert.equal(llm.ownEffort, false, 'the other models keep the shared levels');
   } finally { await r.close(); }
 });
 

@@ -184,7 +184,9 @@ export function createOrchestrator({ llm, queue, router, prompts, conversations,
         ctl.signal.throwIfAborted();
         if (queue.active() >= (models.concurrency ?? 1)) emit('chat.phase', { phase: 'queued' });
         const res = await queue.run('interactive', (signal) => llm.chat({
-          messages, fresh: iteration === 1 && users.length === 1, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, think: thinkFor({ effort, think, need, step: iteration, failed, spoken: voiceMode }), signal,
+          messages, fresh: iteration === 1 && users.length === 1, tools: sel.tools.length ? sel.tools : null, use: sel.tools.length ? 'tools' : 'chat', effort, signal,
+          // a model with its own levels decides per message itself: changing the level by the words would change the start of the prompt and read it all again
+          think: thinkFor({ effort, think, need, step: iteration, failed, spoken: voiceMode, own: llm.ownEffort }),
           onDelta: (d) => { if (d.phase) emit('chat.phase', { phase: d.phase, model: d.model, tool: d.tool }); if (d.content) { writing.text += d.content; emit('chat.delta', { text: d.content }); onText?.(writing.text, false); if (Date.now() - keptAt > KEEP_MS) { keptAt = Date.now(); try { conversations.keep(conv); } catch { /* the end of the reply saves it */ } } } if (d.reasoning) emit('chat.reasoning', { text: d.reasoning }); }, // the model's thinking, shown folded above the reply; never stored
         }), { signal: ctl.signal });
 

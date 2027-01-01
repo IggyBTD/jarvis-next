@@ -441,3 +441,13 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - RV-51 An artifact belongs to its chat: two chats that both have a "chart" do not write over each other's. What was made in a private chat is shown only there, and with the saved chats locked only that of the open chat is shown. A tag inside a code block or backticks is text.
 - RV-52 The offline copy of the app is saved whole or not at all, so a build cannot leave a phone with half an app.
 - RV-53 After an update the Mac installs new packages and restarts its agent itself; a failed install is tried again. The Mac bundle now has the package of the Terminal tab.
+
+## Fixes from the owner's list (2027-01-01)
+
+- FX-01 A code fence that opens straight on an artifact with id, type and title is dropped: Qwen 4 wraps the real thing in ```html although the prompt forbids it. A tag shown as an example (no title, or text before it inside the fence) is still text.
+- FX-02 Links inside an HTML artifact stay inside it. A srcdoc frame resolves them against the app's address, so "#about" or "page2.html" loaded the whole app into the preview. The frame's script turns "#..." into a jump and ignores other links; a `<base>` would need the app's CSP loosened. A script that sets location.href is not caught.
+- FX-03 The panel's Browser tab is the browser wherever the server runs. The old picture view ("Playwright" on the Intel page) remains only for the classic design without the server.
+- FX-04 The model menu selects a model, asks about vision, and loads on Load. Thinking is not asked there: it goes with every request and can change at any time (the effort chip).
+- FX-05 Qwen 4 has its own levels in its profile: Low off, Medium low, High high, Max xhigh. LM Studio's API passes only on or off to the template (its log shows "Reasoning effort is set to high" for every level), so JARVIS writes the same sentence as the first line of its system message. Measured over 12 replies each, thinking tokens: low 9.9k, high 11.8k, xhigh 16.1k. With its own levels the words of a message do not change the level (that would change the start of the prompt and read it all again).
+- FX-06 Qwen 4 sampling is the maker's (thinking 1.0 / 0.95 / 20, otherwise 0.7 / 0.8 / 20), except presence penalty 0 where the maker says 1.5: on this PC 1.5 failed 3 of 8 code seeds.
+- FX-07 At Medium, a request to do something on the screen gets a short think whatever numbers it holds: "do 12 x 10 using my screen" was read as a sum and thought about at length.

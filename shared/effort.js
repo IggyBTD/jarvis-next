@@ -16,8 +16,9 @@ export const THINK_BY_EFFORT = {
 // the message (need: shared/think-need.js); Low never thinks, High and Max always do. Spoken: at most a short one, silence is no conversation.
 // step: the model calls of this message so far, this one included; failed: a tool of the last step did not work.
 export const SHORT_THINK = 600;
-export function thinkFor({ effort = DEFAULT_EFFORT, think = true, need = 'full', step = 1, failed = false, spoken = false }) {
+export function thinkFor({ effort = DEFAULT_EFFORT, think = true, need = 'full', step = 1, failed = false, spoken = false, own = false }) {
   if (think === false) return false;
+  if (own) return spoken && effort === 'medium' ? SHORT_THINK : true; // a model with its own levels is not read by the words
   if (EFFORTS.includes(effort) && effort !== 'medium') return true;
   if (need === 'none') return failed || step > 4 ? SHORT_THINK : false; // it went wrong, or it is no single action after all
   return need === 'short' || spoken ? SHORT_THINK : true;

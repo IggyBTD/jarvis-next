@@ -20,7 +20,10 @@ const CSP_SCRIPTS = [...CSP_BASE, "script-src 'unsafe-inline'"].join('; ');
 // One script of ours runs in every frame: it swallows the browser's right-click menu and middle
 // click autoscroll, and tells the app where the right-click happened so the app's own menu opens
 // there (native-chrome.js). It only ever posts two numbers.
-const GUARD = "addEventListener('contextmenu',function(e){e.preventDefault();parent.postMessage({jarvis:'contextmenu',x:e.clientX,y:e.clientY},'*')});addEventListener('mousedown',function(e){if(e.button===1)e.preventDefault()});";
+// It also keeps links inside the page: a srcdoc frame resolves them against the app's own address, so a click on "#about" or
+// "about.html" would load the whole app into the preview. "#..." becomes a jump within the document, any other link does nothing.
+// shortcut: a script that sets location.href itself is not caught; reload the frame from the parent if artifacts start doing that.
+const GUARD = "addEventListener('contextmenu',function(e){e.preventDefault();parent.postMessage({jarvis:'contextmenu',x:e.clientX,y:e.clientY},'*')});addEventListener('mousedown',function(e){if(e.button===1)e.preventDefault()});addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href],area[href]');if(!a)return;var h=a.getAttribute('href').trim();if(/^javascript:/i.test(h))return;var p=false;e.preventDefault();e.preventDefault=function(){p=true};Object.defineProperty(e,'defaultPrevented',{get:function(){return p}});if(h.charAt(0)==='#')setTimeout(function(){if(!p)location.hash=h})},true);";
 const GUARD_TAG = `<script>${GUARD}</script>`;
 
 // Static previews (svg, mermaid) allow no scripts except the guard, pinned by its hash.

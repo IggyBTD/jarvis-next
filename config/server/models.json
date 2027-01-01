@@ -29,6 +29,16 @@
     "repeat_penalty": 1
   },
   "profiles": {
+    "qwen4-35b-a3b": {
+      "thinkingMethod": "request_field",
+      "thinking": { "chat": "effort", "tools": "effort", "digest": false, "agent": "none" },
+      "effort": { "low": { "level": "none", "budget": 0 }, "medium": { "level": "low", "budget": 3000 }, "high": { "level": "high", "budget": 8000 }, "max": { "level": "xhigh", "budget": 16000 } },
+      "effortLine": true,
+      "sampling": { "temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0, "presence_penalty": 0, "repeat_penalty": 1 },
+      "thinkSampling": { "temperature": 1, "top_p": 0.95, "top_k": 20, "min_p": 0, "presence_penalty": 0, "repeat_penalty": 1 },
+      "contextLength": 65536,
+      "contextChoices": [32768, 65536, 98304, 131072]
+    },
     "ternary-bonsai-2.5-27b": {
       "thinkingMethod": "request_field",
       "thinking": { "chat": "effort", "tools": "effort", "digest": false, "agent": "none" },

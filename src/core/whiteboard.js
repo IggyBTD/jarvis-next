@@ -3,7 +3,7 @@
 // button, is dragged to another place, and shrinks when there are many; closing the last one closes the panel. The panel's own tabs and
 // their order come back after a restart (a terminal does not: its shell is gone).
 import { getArtifact, keyOf, isVisible, onArtifactsChange } from './artifacts.js';
-import { chatLock } from './server-link.js';
+import { chatLock, serverMode } from './server-link.js';
 import { parseCsv } from '../../shared/table.js';
 import { buildSrcdoc } from './artifact-renderer.js';
 import { renderMarkdown, highlightCode } from './markdown.js';
@@ -387,12 +387,13 @@ function closeTab(id) {
 }
 
 let count = 0;
-const pathToClassic = !!$('page-intel') && !window.jarvisTabs; // the classic design has its browser on the Intel page, except in JARVIS's own window, whose real tabs are in the panel
+// Only the classic design without the server still uses the old picture view on the Intel page; everywhere else the panel's Browser tab is the browser.
+const pathToClassic = () => !!$('page-intel') && !window.jarvisTabs && !serverMode();
 // One of the panel's own tabs: goes to it when it is open, else opens it (at: the place of the tab it replaces).
 function openOwn(kind, at = null) {
   const k = KINDS.get(kind);
   if (!k) return;
-  if (kind === 'browser' && pathToClassic) { if (at) closeTab(at); setPage('intel'); document.dispatchEvent(new CustomEvent('jarvis:intel-open', { detail: { tab: 'playwright' } })); return; }
+  if (kind === 'browser' && pathToClassic()) { if (at) closeTab(at); setPage('intel'); document.dispatchEvent(new CustomEvent('jarvis:intel-open', { detail: { tab: 'playwright' } })); return; }
   const id = k.many ? `${kind}:${++count}` : kind;
   if (!tabs.has(id)) {
     const fixed = $(`ws-${kind}`);
@@ -541,6 +542,8 @@ document.addEventListener('jarvis:workspace', () => { if (isWhiteboardMode() && 
 const syncToggle = () => toggle.setAttribute('aria-pressed', String(isWhiteboardMode()));
 document.addEventListener('jarvis:workspace', () => { syncToggle(); syncCards(); });
 document.addEventListener('jarvis:page', () => syncCards());
+// the Intel page borrows the one browser view: take it back on returning
+document.addEventListener('jarvis:page', (e) => { if (active === 'browser' && ['chat', 'code'].includes(e.detail.page)) tabs.get(active)?.show?.(); });
 syncToggle();
 
 const split = $('ws-split');
@@ -575,7 +578,7 @@ split.addEventListener('keydown', (e) => {
 
 // after the other modules have loaded: a tab that comes back may need them
 queueMicrotask(() => {
-  const back = (Array.isArray(saved?.open) ? saved.open : ['overview']).filter((id) => KINDS.has(id) && !(id === 'browser' && pathToClassic));
+  const back = (Array.isArray(saved?.open) ? saved.open : ['overview']).filter((id) => KINDS.has(id) && !(id === 'browser' && pathToClassic()));
   back.forEach((id) => openOwn(id));
   if (!tabs.size) { if (isWhiteboardMode()) openOwn('new'); } else activate(tabs.has(saved?.active) ? saved.active : [...tabs.keys()][0]);
 });

@@ -143,13 +143,23 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
   // think: false = the Thinking toggle is off, or nothing to think about; a number = the most thinking for this message, in tokens (thinkFor)
   const thinkPlan = (use, effort, force = null, think = true) => {
     if (flags(use).thinking !== 'effort') return null;
-    const t = THINK_BY_EFFORT[effort] ?? THINK_BY_EFFORT[DEFAULT_EFFORT];
+    const table = config.effort ?? THINK_BY_EFFORT; // a profile can name its own levels (Qwen 4: off, low, high, xhigh)
+    const t = table[effort] ?? table[DEFAULT_EFFORT];
     if (force || think === false) return { level: force ?? 'none', budget: 0 };
     return typeof think === 'number' && t.budget ? { ...t, budget: Math.min(t.budget, think) } : t;
   };
+  // LM Studio passes a model's thinking level on only as on or off (seen in its log: Qwen 4's template always says "high"). The template
+  // writes the level as the first line of the prompt, and the same sentence in our own system message is followed instead (docs/decisions.md).
+  function sayEffort(body, level) {
+    const line = `Reasoning effort is set to ${level}.`;
+    const [first, ...rest] = body.messages ?? [];
+    if (first?.role === 'system') body.messages = [{ ...first, content: `${line}\n${first.content}` }, ...rest];
+    else if (first) body.messages = [{ role: 'system', content: line }, first, ...rest];
+  }
   function applyThinking(body, use, plan = null) {
     const { thinking } = flags(use);
     if (plan) {
+      if (config.effortLine && plan.level !== 'none' && plan.level !== 'high') sayEffort(body, plan.level); // high is what the template says itself
       if (config.thinkingMethod === 'request_field') body.reasoning_effort = plan.level;
       else if (config.thinkingMethod === 'chat_template_kwargs') body.chat_template_kwargs = { ...(body.chat_template_kwargs ?? {}), enable_thinking: plan.level !== 'none' };
       else if (plan.level === 'none') { const msgs = body.messages ?? []; const i = msgs.findLastIndex((m) => m.role === 'user' && typeof m.content === 'string'); if (i !== -1 && !msgs[i].content.endsWith('/no_think')) msgs[i] = { ...msgs[i], content: `${msgs[i].content} /no_think` }; }
@@ -436,6 +446,8 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     config.thinkingMethod = p.thinkingMethod ?? config.thinkingMethod;
     config.thinking = { ...config.thinking, ...p.thinking };
     config.sampling = p.sampling;
+    config.effort = p.effort;
+    config.effortLine = p.effortLine;
     const ctx = context ?? (p.vision?.context ? p.vision.context[vision === false ? 'off' : 'on'] : null) ?? p.contextLength;
     if (ctx) wanted = config.contextLength = ctx;
     if (vision !== undefined || context !== undefined) prefs.set(key, { vision: vision ?? prefs.get(key)?.vision, context: context ?? prefs.get(key)?.context });
@@ -494,5 +506,5 @@ export function createLlmClient({ config, fetchImpl = fetch, sleepFn = sleep, no
     try { return (await rawModels()).find((m) => sameModel(m.key, key))?.hasVision ?? null; } catch { return null; }
   }
 
-  return { chat, maxTokensFor, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
+  return { chat, maxTokensFor, health, raw, canSee, listModels, selectModel, applyProfile, lastStats: () => last, get ownEffort() { return !!config.effort; }, get modelId() { return config.modelId; }, get contextLength() { return config.contextLength; } };
 }
