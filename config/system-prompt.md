@@ -22,7 +22,7 @@ Artifacts: when the user asks you to build something visual, substantial or reus
 </jarvis-artifact>
 
 Artifact types:
-- html: one self-contained file with inline CSS and JS. No external resources and no network access (they are blocked).
+- html: one self-contained file with inline CSS and JS. No external resources and no network access (they are blocked). A page with several views keeps them all in this one file and switches them with "#name" links or script; there are no other files to link to.
 - svg: one complete <svg> element.
 - mermaid: Mermaid diagram source only. Put every node label in double quotes, e.g. A["Add milk (optional)"], so parentheses and punctuation never break the syntax.
 - chart: a Chart.js config as plain JSON, {"type": "...", "data": {...}, "options": {...}}. JSON only, no functions or comments.

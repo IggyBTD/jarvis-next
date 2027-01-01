@@ -8,7 +8,7 @@ import { currentPage } from './whiteboard-mode.js';
 const APPS = {
   start: { label: 'Start', pane: 'intel-start' },
   osint: { label: 'OSINT', pane: 'intel-osint' },
-  playwright: { label: 'Playwright', pane: 'intel-pw' },
+  playwright: { label: 'Browser', pane: 'intel-pw' },
 };
 const KEY = 'jarvis.intel.tabs.v2';
 

@@ -35,13 +35,26 @@ function parseAttrs(source) {
   return attrs;
 }
 
-// The next artifact or board tag from `from`, or -1. A tag written as code is there to be read, not run: one inside a fence (also one not
-// closed yet) or inside backticks is passed over.
+// The next artifact or board tag from `from`, or null. A tag written as code is there to be read, not run: one inside a fence (also one not
+// closed yet) or inside backticks is passed over. The exception is a fence that opens straight on a fully named artifact (id, type and
+// title): that is the model wrapping the real thing, so { textEnd, fence } say where the fence began and what closes it.
+const WRAPPED = /[ \t]*\r?\n\s*(?=<jarvis-artifact)/y;
+function wrappedAt(text, from) {
+  WRAPPED.lastIndex = from;
+  if (!WRAPPED.test(text)) return -1;
+  const start = WRAPPED.lastIndex;
+  const end = tagEndAt(text, start);
+  const a = end === -1 ? {} : parseAttrs(text.slice(start + OPEN.length, end));
+  return a.id && a.type && a.title ? start : -1;
+}
 const MARKS = new RegExp(`^ {0,3}(\`{3,}(?=[^\`\\n]*$)|~{3,})|\`+|${OPEN}|${BOARD}`, 'gm');
 function nextTag(text, from) {
   MARKS.lastIndex = from;
   for (let m = MARKS.exec(text); m; m = MARKS.exec(text)) {
     if (m[1]) { // a fence: on to its closing line
+      const eol = text.indexOf('\n', m.index);
+      const inner = eol === -1 ? -1 : wrappedAt(text, eol);
+      if (inner !== -1) return { start: inner, textEnd: m.index, fence: m[1] };
       const close = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}[ \\t]*$`, 'gm');
       close.lastIndex = text.indexOf('\n', m.index) + 1 || text.length;
       MARKS.lastIndex = close.exec(text) ? close.lastIndex : text.length;
@@ -50,9 +63,9 @@ function nextTag(text, from) {
       const end = new RegExp(`(?<!\`)${m[0]}(?!\`)`).exec(rest.slice(0, /\n[ \t]*\n/.exec(rest)?.index ?? rest.length));
       if (end) MARKS.lastIndex += end.index + end[0].length;
       else if (text.startsWith('<jarvis-', MARKS.lastIndex)) MARKS.lastIndex += 1; // its closing backtick may still be on the way
-    } else return m.index;
+    } else return { start: m.index, textEnd: m.index, fence: '' };
   }
-  return -1;
+  return null;
 }
 // where an opening tag ends: a ">" inside a quoted value is part of the value
 const TAG_END = /(?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["'])|[^>=])*>/y;
@@ -92,18 +105,20 @@ export function parseReply(text) {
   const pushText = (t) => { if (t.trim()) parts.push({ kind: 'text', text: t }); };
   let pos = 0;
   let count = 0;
+  let wrap = ''; // a fence the model wrapped round its artifacts, until its closing line is found
   const named = new Set(); // ids this reply made up so far, for those the model gave none
   const ownId = (id) => { let out = id; for (let n = 2; named.has(out); n++) out = `${id}-${n}`; named.add(out); return out; };
 
   while (pos < text.length) {
-    const start = nextTag(text, pos);
+    const found = nextTag(text, pos);
+    const start = found ? found.start : -1;
     const isBoard = start !== -1 && text.startsWith(BOARD, start);
     if (start === -1) {
       const rest = text.slice(pos);
       pushText(rest.slice(0, rest.length - Math.max(partialSuffix(rest, OPEN), partialSuffix(rest, BOARD))));
       break;
     }
-    pushText(text.slice(pos, start));
+    pushText(text.slice(pos, found.textEnd));
 
     if (isBoard) {
       const end = tagEndAt(text, start);
@@ -128,6 +143,7 @@ export function parseReply(text) {
       break;
     }
 
+    if (found.fence) wrap = found.fence;
     const attrs = parseAttrs(text.slice(start + OPEN.length, tagEnd));
     const bodyStart = tagEnd + 1;
     const closeAt = text.indexOf(CLOSE, bodyStart);
@@ -148,6 +164,15 @@ export function parseReply(text) {
       opening: false,
     });
     pos = complete ? closeAt + CLOSE.length : text.length;
+    if (complete && wrap) { // between and after the wrapped artifacts: blank lines and comments, then the closing line (maybe still arriving)
+      const gap = /^(?:\s|<!--[\s\S]*?-->)*/.exec(text.slice(pos))[0].length;
+      const rest = text.slice(pos + gap);
+      const closing = new RegExp(`^${wrap[0]}{${wrap.length},}[ \\t]*(?:\\r?\\n|$)`).exec(rest);
+      if (closing) { pos += gap + closing[0].length; wrap = ''; }
+      else if ([...rest].every((c) => c === wrap[0])) pos = text.length;
+      else if (rest.startsWith(OPEN) || OPEN.startsWith(rest)) pos += gap;
+      else wrap = '';
+    }
   }
   return parts;
 }

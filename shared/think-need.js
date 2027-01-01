@@ -55,6 +55,9 @@ const [FACT, FACTS] = perLine([
 const GO_ON = /^(?:yes|yep|yeah|sure|ok(?:ay)?|do it|go (?:on|ahead)|continue|please do|correct|exactly|si|claro|vale|hazlo|adelante|sigue|continua|exacto|oui|ouais|d'accord|vas-y|fais-le|continue|exactement)(?:[ ,]+(?:please|sir|jarvis|por favor|s'il te plait|do it|go ahead|hazlo|vas-y|thanks|gracias|merci))*[ .!]*$/;
 const AND = /^(?:and|y|et|what about|how about|que tal|y si|et si|same for|lo mismo|pareil)\b/;
 
+// Done with the programs on the screen ("do 12 x 10 using the calculator"): a thing to do there, whatever numbers it holds.
+const ON_SCREEN = /(?<![\p{L}])(?:(?:using|use|with) (?:the |my )?(?:screen|calculator)|on (?:the |my )?calculator|(?:usando|con) (?:la |mi )?(?:pantalla|calculadora)|en (?:la |mi )?calculadora|(?:avec|sur) (?:la |ma )?calculatrice|avec (?:l'|mon )ecran)(?![\p{L}])/u;
+
 const ORDER = ['none', 'short', 'full'];
 const most = (a, b) => (ORDER.indexOf(a) >= ORDER.indexOf(b) ? a : b);
 
@@ -65,8 +68,9 @@ const most = (a, b) => (ORDER.indexOf(a) >= ORDER.indexOf(b) ? a : b);
  */
 export function thinkNeed(text, { attached = false, previous = '' } = {}) {
   const raw = String(text ?? '');
-  if (attached || CODE.test(raw)) return 'full';
   const all = plain(raw);
+  if (!attached && !raw.includes('```') && ON_SCREEN.test(all) && !HARD.test(all) && !CORRECTION.test(all)) return 'short';
+  if (attached || CODE.test(raw)) return 'full';
   if (GO_ON.test(all)) return previous ? thinkNeed(previous) : 'none';
   const t = strip(all);
   const own = need(all, t);

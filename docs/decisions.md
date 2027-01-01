@@ -451,3 +451,13 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - SO-05 (`server/core/chat-edit.js`) Going back cuts the chat before a message of his and gives its words and images back (Retry, Edit). What he read stays known: a chat keeps its taint, also when the page or mail that caused it was cut away, and a copy has it too. What programs changed on the computer is not undone by it; a coding task has its own Undo.
 - SO-06 A question on the side (`/btw`) has no tools and is saved nowhere. It waits for the model between two steps.
 - SO-07 What no longer fits in the window of the model is summarised after the reply, when nobody needs the model, and the notes stand first in the request; `/compact` does it at once. He always sees the whole chat. In a chat that read outside text the notes are wrapped as untrusted, as that text was.
+
+## Fixes from the owner's list (2027-01-01)
+
+- FX-01 A code fence that opens straight on an artifact with id, type and title is dropped: Qwen 4 wraps the real thing in ```html although the prompt forbids it. A tag shown as an example (no title, or text before it inside the fence) is still text.
+- FX-02 Links inside an HTML artifact stay inside it. A srcdoc frame resolves them against the app's address, so "#about" or "page2.html" loaded the whole app into the preview. The frame's script turns "#..." into a jump and ignores other links; a `<base>` would need the app's CSP loosened. A script that sets location.href is not caught.
+- FX-03 The panel's Browser tab is the browser wherever the server runs. The old picture view ("Playwright" on the Intel page) remains only for the classic design without the server.
+- FX-04 The model menu selects a model, asks about vision, and loads on Load. Thinking is not asked there: it goes with every request and can change at any time (the effort chip).
+- FX-05 Qwen 4 has its own levels in its profile: Low off, Medium low, High high, Max xhigh. LM Studio's API passes only on or off to the template (its log shows "Reasoning effort is set to high" for every level), so JARVIS writes the same sentence as the first line of its system message. Measured over 12 replies each, thinking tokens: low 9.9k, high 11.8k, xhigh 16.1k. With its own levels the words of a message do not change the level (that would change the start of the prompt and read it all again).
+- FX-06 Qwen 4 sampling is the maker's (thinking 1.0 / 0.95 / 20, otherwise 0.7 / 0.8 / 20), except presence penalty 0 where the maker says 1.5: on this PC 1.5 failed 3 of 8 code seeds.
+- FX-07 At Medium, a request to do something on the screen gets a short think whatever numbers it holds: "do 12 x 10 using my screen" was read as a sum and thought about at length.

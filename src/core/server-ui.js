@@ -27,13 +27,45 @@ const sw = $('target-switch');
 const navServer = $('nav-server');
 
 // Model menu in server mode: the models LM Studio on the PC has installed, the loaded ones marked, the active one outlined.
-// Picking one has the PC load it (the others are unloaded) and switch to that model's request settings (config/server/models.json, profiles).
+// Picking one only selects it: under its row stand what has to be chosen before loading (vision, which LM Studio cannot change on a
+// loaded model) and the Load button. Load has the PC load it (the others are unloaded) and switch to that model's request settings
+// (config/server/models.json, profiles). Thinking is not asked here: it goes with every message and follows the effort chip.
 // The rows carry state in attributes, not classes: shell.js re-reads the preset buttons whenever a class changes in the menu.
 let switching = null;
+let picked = null; // { model, active, vision }: the row selected in the menu and the vision choice not loaded yet
+
+const eye = $('dock-vision');
+const loadButton = el('button', { type: 'button', className: 'av-btn menu-load-btn' });
+loadButton.setAttribute('role', 'menuitem');
+const loadBox = el('div', { className: 'menu-load' }, eye, loadButton);
+
+function paintLoad() {
+  if (!picked) { loadBox.remove(); return; }
+  const { model: m, active, vision } = picked;
+  eye.hidden = !m.vision;
+  if (m.vision) {
+    eye.setAttribute('aria-checked', String(vision));
+    eye.disabled = !!switching || !m.vision.available;
+    eye.querySelector('.m-sub').textContent = !m.vision.available ? 'Always on for this model' : vision ? 'Reads images. Takes some video memory' : 'Text only. Leaves more video memory';
+  }
+  const live = m.key === active && m.loaded;
+  const changed = !!m.vision?.available && vision !== m.vision.on;
+  const back = state.codeBackend === 'claude'; // from Claude Code back to a model that is already loaded
+  loadButton.textContent = switching ? 'Loading' : !live ? 'Load' : changed ? 'Reload' : back ? 'Use' : 'Loaded';
+  loadButton.disabled = !!switching || (live && !changed && !back);
+}
+function select(row, model, active) {
+  picked = { model, active, vision: model.vision?.on };
+  for (const b of row.parentNode.querySelectorAll('button[aria-expanded]')) b.setAttribute('aria-expanded', String(b === row));
+  row.after(loadBox);
+  paintLoad();
+}
+eye?.addEventListener('click', () => { if (!picked) return; picked.vision = !picked.vision; paintLoad(); });
+loadButton.addEventListener('click', () => { const m = picked.model; pickModel(m, m.vision?.available ? { vision: picked.vision } : {}); });
 
 async function renderModelList() {
   let box = $('model-server-list');
-  if (!box) { box = document.createElement('div'); box.id = 'model-server-list'; $('model-menu').insertBefore(box, eye); }
+  if (!box) { box = document.createElement('div'); box.id = 'model-server-list'; $('model-menu').insertBefore(box, $('think-btn')); }
   const note = (text, withButton) => { const n = Object.assign(document.createElement('div'), { className: 'menu-note', textContent: text }); if (withButton) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'av-btn', textContent: 'Open the server settings' }); b.addEventListener('click', () => { $('model-menu').hidden = true; $('model-chip').setAttribute('aria-expanded', 'false'); openSettings('server'); }); n.append(b); } return n; };
   if (!box.childElementCount) box.replaceChildren(note('Asking the PC for its models...'));
   const data = await fetchModels();
@@ -52,12 +84,20 @@ async function renderModelList() {
     const name = document.createElement('span'); name.className = 'm-name'; name.textContent = prettyModelName(m.name);
     const sub = document.createElement('span'); sub.className = 'm-sub'; sub.textContent = `${m.key === data.active ? 'active, ' : ''}${m.loaded ? 'loaded' : 'not loaded'}${m.vision ? (m.vision.on ? ' · vision on' : ' · vision off') : ''}`;
     b.append(name, sub);
-    b.addEventListener('click', () => pickModel(m));
+    b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', () => select(b, m, data.active));
+    b.model = m;
     return b;
   }));
+  const again = [...box.children].find((b) => b.model && b.model.key === picked?.model.key) ?? [...box.children].find((b) => b.model?.key === data.active);
+  if (!again) { picked = null; paintLoad(); return; }
+  const kept = picked?.model.key === again.model.key && picked.vision !== picked.model.vision?.on ? picked.vision : again.model.vision?.on; // a choice made while the list was asked for stays
+  select(again, again.model, data.active);
+  picked.vision = kept;
+  paintLoad();
 }
 
-// opts: { vision: true | false } reloads the model; without it this is the plain switch to another model. The context size follows by itself:
+// opts: { vision: true | false } for a model that can be loaded with and without it; empty for the others. The context size follows by itself:
 // the server loads what the profile holds for vision on and off (config/server/models.json, vision.context).
 async function pickModel(m, opts = {}) {
   setCodeBackend('local');
@@ -76,31 +116,14 @@ async function pickModel(m, opts = {}) {
   paintModelChip(true);
 }
 
-// Vision, a toggle in the model menu: only a model that can be loaded with and without it has one (Bonsai). It costs about 1 GB of the card's
-// memory, so off leaves room for more context (profiles.vision.context); either way it is a reload of the model.
-const eye = $('dock-vision');
-function paintVision(on) {
-  const m = state.health?.model;
-  const v = on && state.codeBackend !== 'claude' ? m?.vision : null;
-  eye.hidden = !v;
-  if (!v) return;
-  eye.setAttribute('aria-checked', String(v.on));
-  eye.disabled = !!switching || !v.available;
-  eye.querySelector('.m-sub').textContent = switching ? 'The model is loading' : !v.available ? 'Always on for this model' : v.on ? 'Reads images. Turning it off reloads the model' : 'Cannot read images. Turning it on reloads the model';
-}
-eye?.addEventListener('click', () => {
-  const m = state.health?.model;
-  if (!m?.vision?.available || switching) return;
-  pickModel({ key: m.modelId, name: m.modelId }, { vision: !m.vision.on });
-});
-
 function paintModelChip(on) {
   const chipEl = $('model-chip');
   const menu = $('model-menu');
-  paintVision(on);
+  paintLoad();
   menu.querySelectorAll('[data-preset]').forEach((b) => { b.hidden = on; });
   if (!on) {
     $('model-server-list')?.remove();
+    picked = null; eye.hidden = true;
     if (chipEl.dataset.loaded !== undefined) { delete chipEl.dataset.loaded; chipEl.title = ''; $('model-chip-label').textContent = menu.querySelector('[data-preset].active-mode .m-name')?.textContent ?? 'General'; }
     return;
   }

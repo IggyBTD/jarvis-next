@@ -62,7 +62,7 @@ test('the model chip and the context meter come from the server, not from an LM 
 
 test('the switcher lists only the ticked models; Settings lists all of them with their full names and a checkbox each', async () => {
   await page.click('#model-chip');
-  await waitFor(async () => (await page.locator('#model-server-list button:not(#model-claude)').count()) === 1); // the coder model is not one of the three shown by default
+  await waitFor(async () => (await page.locator('#model-server-list button[aria-expanded]:not(#model-claude)').count()) === 1); // the coder model is not one of the three shown by default
   await page.keyboard.press('Escape');
   await page.click('#sidebar [data-page="settings"]');
   await page.click('#set-nav [data-to="models"]');
@@ -72,7 +72,7 @@ test('the switcher lists only the ticked models; Settings lists all of them with
   await page.locator('#set-models-list input').nth(1).check();
   await page.click('.mode-btn[data-page="chat"]');
   await page.click('#model-chip');
-  await waitFor(async () => (await page.locator('#model-server-list button:not(#model-claude)').count()) === 2);
+  await waitFor(async () => (await page.locator('#model-server-list button[aria-expanded]:not(#model-claude)').count()) === 2);
   await page.keyboard.press('Escape');
 });
 
@@ -86,7 +86,8 @@ test('Claude Code is a row in the model menu; picking it makes it the coder on t
   await page.click('.mode-btn[data-page="code"]');
   assert.equal((await page.textContent('#model-chip-label')).trim(), 'Claude Code');
   await page.click('#model-chip');
-  await page.click('#model-server-list button:not(#model-claude)');
+  await page.click('#model-server-list button[aria-expanded]:not(#model-claude)');
+  await page.click('.menu-load-btn');
   await waitFor(async () => (await page.textContent('#model-chip-label')).trim() !== 'Claude Code');
   await page.click('.mode-btn[data-page="chat"]');
 });
@@ -164,16 +165,19 @@ test('the waiting line says when a thought was cut and asked for again, and no s
 test('the model menu lists the PC\'s models with the loaded one marked; picking one loads it on the PC and renames the chip', async () => {
   rig.model.native.loaded.clear(); rig.model.native.loaded.set('ternary-bonsai-2.5-27b', 98304); rig.model.native.log.length = 0;
   await page.click('#model-chip');
-  await page.waitForSelector('#model-server-list button:not(#model-claude)');
+  await page.waitForSelector('#model-server-list button[aria-expanded]:not(#model-claude)');
   assert.equal(await page.locator('#model-menu [data-preset]:visible').count(), 0); // the preset buttons are for the computer's own LM Studio
-  const rows = await page.locator('#model-server-list button:not(#model-claude)').evaluateAll((bs) => bs.map((b) => ({ name: b.querySelector('.m-name').textContent, loaded: b.dataset.loaded, current: b.getAttribute('aria-current'), sub: b.querySelector('.m-sub').textContent })));
+  const rows = await page.locator('#model-server-list button[aria-expanded]:not(#model-claude)').evaluateAll((bs) => bs.map((b) => ({ name: b.querySelector('.m-name').textContent, loaded: b.dataset.loaded, current: b.getAttribute('aria-current'), sub: b.querySelector('.m-sub').textContent })));
   assert.equal(rows.length, 2);
   const active = rows.find((r) => r.current === 'true');
   assert.equal(active.loaded, 'true');
   assert.match(active.sub, /^active, loaded$/);
   assert.match(rows.find((r) => r.current !== 'true').sub, /^not loaded$/);
   await page.screenshot({ path: path.join(SHOTS, 'server-model-menu.png'), clip: { x: 0, y: 0, width: 520, height: 320 } });
-  await page.click('#model-server-list button:not(#model-claude)[data-loaded="false"]');
+  await page.click('#model-server-list button[aria-expanded]:not(#model-claude)[data-loaded="false"]');
+  assert.deepEqual(rig.model.native.log, [], 'picking a row loads nothing');
+  assert.equal(await page.textContent('.menu-load-btn'), 'Load');
+  await page.click('.menu-load-btn');
   await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Qwen 3 Coder');
   assert.equal(await page.getAttribute('#model-chip', 'data-loaded'), 'yes');
   assert.deepEqual(rig.model.native.log.map((x) => x.path.split('/').pop()), ['unload', 'load']);
@@ -186,10 +190,12 @@ test('vision: a toggle in the model menu, only for the model that has it; off re
   native.log.length = 0;
   const loads = () => native.log.filter((x) => x.path.endsWith('/load')).map((x) => `${x.body.model} ${x.body.context_length}`);
   const eye = page.locator('#dock-vision');
-  const flip = async () => { await page.click('#model-chip'); await waitFor(async () => !(await eye.isDisabled())); await eye.click(); };
+  const flip = async () => { await page.click('#model-chip'); await waitFor(async () => !(await eye.isDisabled())); const before = loads().length; await eye.click(); assert.equal(loads().length, before, 'the switch alone loads nothing'); await page.click('.menu-load-btn'); };
   await page.click('#model-chip');
   assert.equal(await eye.isVisible(), false, 'the Coder has no vision, so there is no toggle');
-  await page.click('#model-server-list button:not(#model-claude)'); // Bonsai is the first row
+  await page.click('#model-server-list button[aria-expanded]:not(#model-claude)'); // Bonsai is the first row
+  assert.equal(await eye.isVisible(), true, 'vision is asked before loading');
+  await page.click('.menu-load-btn');
   await waitFor(async () => (await page.textContent('#model-chip-label')).trim() === 'Bonsai 2.5');
   assert.deepEqual(loads(), ['ternary-bonsai-2.5-27b 32768']);
   await waitFor(async () => (await eye.getAttribute('aria-checked')) === 'true');
@@ -515,3 +521,21 @@ test('an attached image is uploaded and reaches the model; with vision off the m
 });
 
 test('no script errors on the page', () => { assert.deepEqual(errors.filter((e) => !/transformCallback/.test(e)), []); });
+
+test('classic design with the server: Browser opens in the panel, comes back after Intel, and survives a restart', async () => {
+  await page.goto(`http://localhost:${VITE_PORT}`);
+  await page.evaluate(() => localStorage.setItem('jarvis.ui', 'classic'));
+  await page.goto(`http://localhost:${VITE_PORT}/classic.html`);
+  await page.waitForSelector('#target-switch:not([hidden])', { timeout: 15000 });
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:open-tab', { detail: { id: 'browser' } })));
+  const inPanel = () => page.waitForSelector('#workspace .bw-box', { state: 'attached' });
+  await inPanel();
+  assert.equal(await page.isVisible('#page-intel'), false);
+  await page.click('.mode-btn[data-page="intel"]');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('jarvis:intel-open', { detail: { tab: 'playwright' } })));
+  await page.waitForSelector('#intel-pw .bw-box', { state: 'attached' });
+  await page.click('.mode-btn[data-page="chat"]');
+  await inPanel();
+  await page.reload();
+  await inPanel();
+});

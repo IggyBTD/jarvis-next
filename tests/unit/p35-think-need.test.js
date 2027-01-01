@@ -311,3 +311,17 @@ test('what is at stake for the person asks for counsel, a plain question or a ti
   for (const m of lines(`${NOTHING_AT_STAKE}\n${NONE.trim()}\n${FULL.trim()}\n${SHORT.trim()}\n${NO_NEWS.trim()}`)) assert.notEqual(messageKind(m), 'counsel', m);
   for (const [m, l] of [['I want to quit the team', 'en'], ['no sé si decirle a mi madre que quiero dejar la carrera', 'es'], ["mon meilleur ami m'a menti", 'fr']]) assert.equal(languageOf(m), l, m);
 });
+
+test('a sum to be done on the screen is an action, not a calculation to think about', () => {
+  for (const t of ['do 12 x 10 by using my screen', 'use the calculator to add 4 and 9', 'fais 12 x 10 avec la calculatrice', 'haz 12 x 10 en la calculadora']) assert.equal(thinkNeed(t), 'short', t);
+  assert.equal(thinkNeed('what is 12 x 10'), 'full');
+  for (const t of ['If I use my computer 6 hours a day at 300 W, what does it cost a month at 0.30 euros a kWh?', 'how many 200 x 300 tiles fit on the screen at 2560 x 1440?', 'I have 40 videos of 3 GB on my computer, do they fit on a 128 GB stick?']) assert.equal(thinkNeed(t), 'full', t);
+  assert.equal(thinkNeed('why is the fan on my computer so loud'), 'full');
+});
+
+test('a model with its own levels: only a spoken Medium message is held to a short think', async () => {
+  const { thinkFor, SHORT_THINK } = await import('../../shared/effort.js');
+  for (const effort of ['low', 'medium', 'high', 'max']) assert.equal(thinkFor({ effort, spoken: true, own: true }), effort === 'medium' ? SHORT_THINK : true, effort);
+  assert.equal(thinkFor({ effort: 'medium', need: 'none', own: true }), true);
+  assert.equal(thinkFor({ think: false, own: true }), false);
+});

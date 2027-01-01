@@ -262,8 +262,13 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
 .menu-switch .m-sub:empty { display: none; }
 .menu-switch .m-sub { font-family: var(--sans); }
 .menu-switch:disabled .switch { cursor: default; }
-:is(#attach-menu, #model-menu) :is(.menu-switch:not(#think-btn), #dock-vision[hidden] + #think-btn) { margin-top: var(--s-1); border-top: 1px solid var(--border); border-radius: 0 0 var(--r-sm) var(--r-sm); }
+:is(#attach-menu, #model-menu) :is(.menu-switch:not(#think-btn, #dock-vision), #dock-vision[hidden] + #think-btn, #model-server-list + #think-btn) { margin-top: var(--s-1); border-top: 1px solid var(--border); border-radius: 0 0 var(--r-sm) var(--r-sm); }
 
+/* under the picked model: what is chosen before loading, then Load */
+.menu-load { display: flex; flex-direction: column; gap: var(--s-1); padding: 0 0 var(--s-2); margin-bottom: var(--s-1); border-bottom: 1px solid var(--border); }
+.menu-load-btn { align-self: flex-end; margin-right: var(--s-2); }
+.menu-load-btn:disabled { opacity: 0.5; cursor: default; }
+#model-server-list button[aria-expanded="true"] { background: var(--surface-3); }
 .menu-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); color: var(--text-2); font-size: var(--fs-3); line-height: var(--lh-sm); }
 
 /* a short message that fades in over the corner of the window (a chat exported, a chat copied) */

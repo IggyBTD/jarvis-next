@@ -72,3 +72,28 @@ test('a ">" inside a title does not end the tag', () => {
   assert.equal(parseReply('<jarvis-artifact id="c" title="a > b')[0].opening, true);
   assert.equal(parseReply("<jarvis-artifact id=c title=Bob's>x</jarvis-artifact>")[0].content, 'x');
 });
+
+test('a fence wrapped round a real artifact is dropped, so the artifact is an artifact', () => {
+  const open = '<jarvis-artifact id="ci" type="html" title="Interest">';
+  const full = `Done.\n\n\`\`\`html\n${open}\n<!doctype html><p>x</p>\n</jarvis-artifact>\n\`\`\`\n\nDrag it.`;
+  const parts = parseReply(full);
+  assert.deepEqual(parts.map((p) => p.kind), ['text', 'artifact', 'text']);
+  assert.equal(parts[1].content, '<!doctype html><p>x</p>');
+  assert.doesNotMatch(parts[0].text + parts[2].text, /```/);
+  // while it streams: never the closing marks of the wrapper, never the code as text once the tag is whole
+  for (let n = full.indexOf(open) + open.length; n <= full.indexOf('Drag'); n++) {
+    const now = parseReply(full.slice(0, n));
+    assert.deepEqual(now.map((p) => p.kind), ['text', 'artifact'], `at ${n}`);
+  }
+});
+
+
+test('two artifacts or a comment inside one fence leave no closing marks behind', () => {
+  const art = (id) => `<jarvis-artifact id="${id}" type="html" title="${id}">\n<p>x</p>\n</jarvis-artifact>`;
+  for (const inside of [`${art('a')}\n${art('b')}`, `${art('a')}\n<!-- next -->\n${art('b')}`, `${art('a')}\n${art('b')}\n<!-- end -->`]) {
+    const full = `\`\`\`html\n${inside}\n\`\`\`\nBoth are ready.\n\n\`\`\`js\n1\n\`\`\``;
+    const parts = parseReply(full);
+    assert.deepEqual(parts.map((p) => p.kind), ['artifact', 'artifact', 'text'], inside);
+    assert.equal(parts[2].text, 'Both are ready.\n\n```js\n1\n```');
+  }
+});
