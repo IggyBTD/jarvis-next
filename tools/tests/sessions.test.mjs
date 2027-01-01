@@ -11,19 +11,17 @@ globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.addEventListener ??= () => {};
 globalThis.location ??= { href: 'http://localhost/', protocol: 'http:', host: 'localhost', hostname: 'localhost', origin: 'http://localhost', search: '', hash: '' };
 globalThis.CustomEvent ??= class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } };
-const { slimHistory, sessionTitle, toMarkdown } = await import('../../src/core/sessions.js');
+const { sessionTitle, toMarkdown } = await import('../../src/core/sessions.js');
 
-test('history is saved without images; titles and markdown read well', () => {
+test('titles and markdown read well; a picture is named, not written out', () => {
   const h = [
     { role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] },
     { role: 'assistant', content: 'A diagram.' },
   ];
-  const slim = slimHistory(h);
-  assert.equal(JSON.stringify(slim).includes('base64'), false);
-  assert.equal(slim[0].content[1].text, '[image]');
   assert.equal(sessionTitle(h), 'what is this?');
   assert.equal(sessionTitle([]), 'Untitled');
   const md = toMarkdown('T', h);
-  assert.match(md, /\*\*You:\*\* what is this\?/);
+  assert.match(md, /\*\*You:\*\* what is this\?\n\[image\]/);
+  assert.equal(md.includes('base64'), false);
   assert.match(md, /\*\*JARVIS:\*\* A diagram\./);
 });

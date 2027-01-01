@@ -161,7 +161,6 @@ body.side-off #side-toggle { color: var(--text-2); }
 #gate-dialog { border: 1.5px solid var(--accent-mid); }
 #gate-dialog::backdrop { background: var(--scrim); }
 
-
 /* ---- the Code page's usage card: no terminal costume, no tracked capitals; the activity map is a grid of dots ------------------ */
 .ch-title { font: 600 var(--fs-4)/var(--lh-sm) var(--sans); letter-spacing: 0; color: var(--text); }
 .ch-title::before { content: none; }
@@ -171,7 +170,6 @@ body.side-off #side-toggle { color: var(--text-2); }
 
 /* ---- small targets and marks the checks found ------------------------------------------------------------------------------- */
 .link-btn { min-height: 24px; }
-.tc-row.add .tc-sign, .tc-row.del .tc-sign { color: var(--text); font-weight: 600; } /* the row tint carries the colour */
 input[type="checkbox"]:not([role="switch"]) { width: 24px; height: 24px; margin: 0; accent-color: var(--accent-mid); }
 .spark path.area { display: none; } /* the trace is a line only */
 

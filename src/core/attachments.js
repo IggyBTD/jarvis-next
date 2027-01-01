@@ -121,7 +121,7 @@ export async function addFile(file, { items } = queue, { onFail, onNote } = {}) 
         text = pages.map((p) => `--- Page ${p.n} ---\n${p.text}`).join('\n\n');
         // loaded only here: the phone takes sentParts from this file and must not get the desktop's link to the server with it
         const link = pages.some((p) => needsOcr(p.text)) ? await import('./server-link.js') : null;
-        if (link?.serverMode() && link.isOnline()) { // the File, not the buffer: pdf.js has taken that one
+        if (link?.isOnline()) { // the File, not the buffer: pdf.js has taken that one
           readScan(link, items, file, { name: file.name, kind: 'text', content: '', thumb: preview.src }, { text: any ? text : '' }, { onFail, onNote });
           return null;
         }
@@ -143,7 +143,6 @@ export function removeAttachment(index) {
   notify();
 }
 
-export const hasImages = () => queue.items.some((i) => i.kind === 'image');
 export const hasAttachments = () => queue.items.length > 0;
 export const readingScan = () => queue.items.find((i) => i.scan)?.name ?? null;
 export const attachmentNames = () => queue.items.map((i) => i.name);

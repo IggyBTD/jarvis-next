@@ -3,7 +3,7 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { onLink, serverMode, isOnline, termSend, state } from './server-link.js';
+import { onLink, isOnline, termSend, state } from './server-link.js';
 import { el } from './panel-ui.js';
 
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -23,7 +23,7 @@ export function mount(pane, tab) {
   const say = (text) => term.write(`\r\n\x1b[2m${text}\x1b[0m\r\n`);
   function start(pin = '') {
     if (phase !== 'off') return;
-    if (!serverMode() || !isOnline()) { say('The JARVIS server is not connected. Press Enter to try again.'); return; }
+    if (!isOnline()) { say('The JARVIS server is not connected. Press Enter to try again.'); return; }
     phase = 'opening';
     fit.fit();
     termSend('open', { id, cols: term.cols, rows: term.rows, ...(pin ? { pin } : {}) });

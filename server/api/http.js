@@ -262,6 +262,14 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         if (Number(req.headers['content-length']) > MAX_IMAGE_BYTES) return json(res, 413, { error: 'The image is over 10 MB.' }, cors);
         try { return json(res, 200, { id: conversations.saveImage(img[1], await readBytes(req, MAX_IMAGE_BYTES)) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); }
       }
+      // one attached picture back, for Edit: it goes into the message field again
+      const pic = req.method === 'GET' && p.match(/^\/api\/conversations\/([\w-]{1,64})\/images\/([\w.-]{1,80})$/);
+      if (pic) {
+        const c = conversations.get(pic[1]);
+        if (c && shut() && who.own !== c.id) return locked();
+        const url = c && conversations.imageUrl(c.id, pic[2]);
+        return url ? json(res, 200, { url }, cors) : json(res, 404, { error: 'no such image' }, cors);
+      }
       if (req.method === 'GET' && p === '/api/conversations' && shut()) return locked();
       if (req.method === 'GET' && p === '/api/conversations') return json(res, 200, { conversations: conversations.list() }, cors);
       // go back to before a message, copy, ask on the side, summarise (server/core/chat-edit.js)

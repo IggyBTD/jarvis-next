@@ -110,10 +110,7 @@ const sys = $('ws-system');
 let stale = false;
 if (sys) new MutationObserver(() => { if (!sys.hidden && stale) { stale = false; render(latest); } }).observe(sys, { attributes: true, attributeFilter: ['hidden'] });
 
-// Where readings come from: this computer's own sensors ('local', the Tauri stream) or the JARVIS server ('server', the PC's
-// readings, which is how a client on the Mac sees them). Only the chosen source is drawn.
-let source = 'local';
-export function useTelemetrySource(next) { source = next; }
+// The readings are the JARVIS server's (the PC's, which is how a client on the Mac sees them), and are drawn here.
 function onReading(payload) {
   sawData = true;
   lastUpdate = Date.now();
@@ -124,32 +121,15 @@ function onReading(payload) {
 }
 // The Mac reports once a minute, the PC every second: `slow` allows the longer silence before "Sensors offline".
 let staleMs = STALE_MS;
-export function ingestTelemetry(payload, slow = false) { if (source === 'server') { staleMs = slow ? 150_000 : STALE_MS; onReading(payload ?? {}); } }
+export function ingestTelemetry(payload, slow = false) { staleMs = slow ? 150_000 : STALE_MS; onReading(payload ?? {}); }
 
-export async function initTelemetry() {
+export function initTelemetry() {
   showUnavailable(''); // N/A until the first real reading arrives
   const started = Date.now();
 
-  // Watchdog: the Rust side only emits while the sensor source answers.
+  // Watchdog: readings only come while the sensor source answers.
   setInterval(() => {
     const quiet = sawData ? Date.now() - lastUpdate > staleMs : Date.now() - started > INITIAL_GRACE_MS;
     if (quiet) showUnavailable('Sensors offline');
   }, 1000);
-
-  if (!window.__TAURI_INTERNALS__) return; // a browser window gets its readings from the server (ingestTelemetry)
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    const { listen } = await import('@tauri-apps/api/event');
-    invoke('start_telemetry').catch((e) => console.warn('[jarvis] telemetry failed to start:', e));
-    listen('telemetry-update', (e) => {
-      sawData = true;
-      lastUpdate = Date.now();
-      if (notchMeta && notchMeta.textContent === 'Sensors offline') notchMeta.textContent = '';
-      if (sys?.hidden) stale = true; else render(e.payload ?? {});
-      publish(e.payload ?? {}, false);
-      reportService('sensors', 'ok', 'readings arriving');
-    });
-  } catch (e) {
-    console.warn('[jarvis] Tauri API not available:', e);
-  }
 }

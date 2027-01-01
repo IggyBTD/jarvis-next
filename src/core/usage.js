@@ -1,10 +1,9 @@
 // What JARVIS has been used for, kept as small per-day counts in this browser's storage:
 // messages sent, tokens written (token-days.js says what counts), which hours, which model. Nothing about the content is stored.
-// With the server, tokens come from its saved chats (measured where a reply kept its stats, else estimated from the text).
-// Without it they are counted live, and chats saved before that are estimated once.
-import { onEvent } from './llm-client.js';
+// Tokens come from the server's saved chats (measured where a reply kept its stats, else estimated from the text).
+// The model is noted here for the replies this window saw.
 import { listSessions, loadSession } from './sessions.js';
-import { serverMode } from './server-link.js';
+import { onLink, state as link } from './server-link.js';
 import { chatDays, dayKey } from './token-days.js';
 
 const KEY = 'jarvis.usage';
@@ -26,15 +25,13 @@ document.addEventListener('jarvis:message-sent', () => {
   changed();
 });
 
-// a reply came back: its tokens and the model that wrote it
-onEvent((e) => {
-  if (e.type !== 'stats') return;
-  const tokens = e.stats.completionTokens ?? 0;
-  const d = dayOf(dayKey());
-  d.o = (d.o ?? 0) + tokens;
-  const mo = model(d, e.model.split('/').pop());
+// a reply came back: the model that wrote it (its tokens are counted from the saved chat, syncTokens)
+onLink((e) => {
+  const id = link.health?.model?.modelId;
+  if (e.type !== 'chat.done' || !id) return;
+  const mo = model(dayOf(dayKey()), id.split('/').pop());
   mo.r += 1;
-  mo.o = (mo.o ?? 0) + tokens;
+  mo.o = (mo.o ?? 0) + (e.stats?.completionTokens ?? 0);
   save();
   changed();
 });
@@ -56,29 +53,23 @@ async function seed() {
 }
 seed();
 
-// Brings the token counts up to date with the saved chats. With the server each chat is read again only when it has changed
-// (so what the phone or a schedule did counts too), and a deleted chat keeps its count.
+// Brings the token counts up to date with the saved chats. Each chat is read again only when it has changed (so what the phone or a
+// schedule did counts too), and a deleted chat keeps its count.
 let syncing = false;
 async function syncTokens(sessions) {
-  const server = serverMode();
-  if (syncing || (!server && store.estimated)) return;
+  if (syncing) return;
   syncing = true;
   let touched = false;
   for (const s of sessions) {
-    if (server && store.chats?.[s.id]?.u === s.updated) continue;
+    if (store.chats?.[s.id]?.u === s.updated) continue;
     let days;
     try { days = chatDays(await loadSession(s.id), s.updated); } catch { continue; }
-    if (server) (store.chats ??= {})[s.id] = { u: s.updated, d: days };
-    else Object.entries(days).forEach(([k, [o, e]]) => { const d = dayOf(k); d.e = (d.e ?? 0) + o + e; });
+    (store.chats ??= {})[s.id] = { u: s.updated, d: days };
     touched = true;
   }
-  if (!server) store.estimated = true;
   syncing = false;
   if (touched) { save(); changed(); }
 }
-
-// Without the server, chats saved before counting began are estimated at start, before any new reply could be counted twice.
-if (!serverMode()) listSessions().then((list) => syncTokens(list ?? [])).catch(() => {});
 
 // Tokens of every day, from both places: { day: [measured, estimated] }.
 function tokenDays() {

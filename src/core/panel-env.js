@@ -1,5 +1,5 @@
 // The Environment tab: the computer JARVIS is working on, its working folder, the git branch of that folder, and the remote control.
-import { serverFetch, serverMode, state, onLink } from './server-link.js';
+import { serverFetch, state, onLink } from './server-link.js';
 import { $, el, row, dot, note, fill, onTabPaint } from './panel-ui.js';
 import { openMenuAt } from './native-chrome.js';
 import { openChooser } from './folder-chooser.js';
@@ -15,7 +15,7 @@ let turn = 0; // goes up when what was asked is out of date (another computer, a
 const forget = () => { at = 0; turn += 1; };
 
 async function load() {
-  if (!serverMode() || asking || Date.now() - at < 4000) return;
+  if (asking || Date.now() - at < 4000) return;
   asking = true;
   const asked = turn;
   let got = null;
@@ -30,7 +30,7 @@ async function load() {
 // the folder and branch under the message box; the folder opens its menu
 function paintBar() {
   const folder = env?.project ?? env?.folder;
-  $('bar-env').hidden = !serverMode() || !folder;
+  $('bar-env').hidden = !folder;
   if ($('bar-env').hidden) return;
   const b = $('bar-folder');
   b.querySelector('.val').textContent = leaf(folder);
@@ -70,17 +70,6 @@ $('bar-folder').addEventListener('click', folderMenu);
 
 function paint() {
   paintBar();
-  const server = serverMode();
-  if (!server) {
-    $('env-sum').textContent = '';
-    $('env-pc-title').textContent = 'Computer';
-    fill('env-pc', [dot('ok'), el('span', { className: 'v', textContent: 'This computer' })]);
-    fill('env-folder', [row('Folder and branch', 'needs the server', { icon: 'folder' })]);
-    fill('env-branch', []);
-    fill('env-remote', [row('Remote control', 'needs the server', { icon: 'wifi', state: 'idle' })]);
-    fill('env-more', [row('Model server', 'LM Studio on this PC')]);
-    return;
-  }
   const m = state.machines?.[state.target];
   $('env-sum').textContent = env?.project ? leaf(env.project) : '';
   $('env-pc-title').textContent = env?.label ? `This ${env.label}` : 'This computer';

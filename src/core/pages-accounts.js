@@ -5,7 +5,7 @@
 import { logoUrl } from './brands.js';
 import { currentPage } from './whiteboard-mode.js';
 import { currentSection } from './settings-page.js';
-import { serverFetch, serverMode, onLink } from './server-link.js';
+import { serverFetch, isSetUp, onLink } from './server-link.js';
 import { ask } from './ask.js';
 const toast = (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } }));
 
@@ -48,7 +48,7 @@ const blockedHelp = () => (/settings/.test(blocked)
 const STATUS = { connected: 'Connected', expired: 'Login ended', pending: 'Waiting for you to approve in the browser. If this browser is not on the PC, paste the address it ends on below.', error: 'Sign-in failed' };
 
 async function loadRemote({ quiet = false, check = false } = {}) {
-  if (!serverMode()) { state = 'off'; paint(); return; }
+  if (!isSetUp()) { state = 'off'; paint(); return; }
   try {
     blocked = '';
     const both = await Promise.all(PROVIDERS.map(async ({ id }) => {
@@ -102,21 +102,17 @@ async function connectRemote(provider, body, tab = null) {
     const res = await serverFetch(`/accounts/${provider}/start`, { method: 'POST', body: JSON.stringify(body) });
     const j = await res.json();
     if (!res.ok) { if (res.status === 403) blocked = j.error ?? 'the server refused'; throw new Error(j.error ?? 'could not start sign-in'); }
-    if (window.__TAURI_INTERNALS__) await (await import('@tauri-apps/api/core')).invoke('open_signin', { url: j.url });
-    else if (window.ipc) window.open(j.url, '_blank', 'noopener'); // our own window sends it to the default browser and never returns a tab
+    if (window.ipc) window.open(j.url, '_blank', 'noopener'); // our own window sends it to the default browser and never returns a tab
     else if (tab && !tab.closed) tab.location.href = j.url;
     else if (!window.open(j.url, '_blank')) notice = 'The browser blocked the sign-in tab. Allow pop-ups for this page and try again.';
   } catch (e) { tab?.close(); notice = e.message; }
   await loadRemote();
 }
 
-const signinTab = () => (window.__TAURI_INTERNALS__ || window.ipc ? null : window.open('about:blank', '_blank')); // must come straight from the click
+const signinTab = () => (window.ipc ? null : window.open('about:blank', '_blank')); // must come straight from the click
 
-// A page of the service, in the default browser (the desktop app may only open the ones listed in src-tauri/src/open.rs).
-async function openPage(url) {
-  if (!window.__TAURI_INTERNALS__) { window.open(url, '_blank', 'noopener'); return; }
-  try { await (await import('@tauri-apps/api/core')).invoke('open_signin', { url }); } catch (e) { notice = String(e?.message ?? e); paint(); }
-}
+// A page of the service, in the default browser (our own window sends a new tab there).
+const openPage = (url) => window.open(url, '_blank', 'noopener');
 // again: the account whose token ended; only the new token is asked for
 function tokenForm(p, again) {
   const t = p.token;

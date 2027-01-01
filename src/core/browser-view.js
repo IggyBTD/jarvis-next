@@ -1,6 +1,6 @@
 // A live view of JARVIS's guarded browser: click and scroll on the picture, type while it is focused, use the address bar. The elements are
 // the pw-* ones, in the panel's Browser tab (panel-browser.js) or on the classic design's Intel page (intel-page.js). inView: is it on screen.
-import { ensureBrowser, openUrl, doAction, health, shot } from './browser-client.js';
+import { openUrl, doAction, shot } from './browser-client.js';
 
 const $ = (id) => document.getElementById(id);
 export function browserView(inView) {
@@ -82,14 +82,11 @@ view.addEventListener('keydown', (e) => {
   e.stopPropagation();
 });
 
-// start the sidecar when the view is first shown, then follow the page about twice a second while it is on screen
+// follow the page about twice a second while the view is on screen
 let started = false;
 setInterval(refresh, 400);
-return async function shown() {
-  if (started) { refresh(); return; }
-  started = true;
-  say('Starting the browser...');
-  try { await ensureBrowser(); const h = await health(); say(h.running ? h.url : 'Ready'); } catch (err) { started = false; say(err.message ?? String(err), true); }
+return function shown() {
+  if (!started) { started = true; say('Ready'); }
   refresh();
 };
 }

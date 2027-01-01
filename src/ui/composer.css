@@ -82,7 +82,7 @@ body:has(#dock-stop:not([hidden])) #send-btn { display: none; }
 body.dragging-files iframe { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { #drop-hint { transition: none; } }
 
-/* attachments and the voice wave sit above the text, inside the card */
+/* attachments sit above the text, inside the card */
 #attach-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-2); max-height: 264px; overflow-y: auto; }
 #attach-row:empty { display: none; }
 .attach-chip { display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text-2); font-size: var(--fs-2); line-height: var(--lh-xs); }
@@ -101,8 +101,6 @@ button.attach-chip:hover { color: var(--danger); border-color: var(--danger); }
 .file-type { position: absolute; left: var(--s-2); bottom: var(--s-2); padding: 0 var(--s-1); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-2); font: 500 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-2); }
 button.file-card::after { content: 'x' / ''; position: absolute; top: var(--s-1); right: var(--s-1); width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border-strong); font-size: var(--fs-2); line-height: 1; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); } /* optical: one glyph in the middle of its circle */
 button.file-card:hover::after, button.file-card:focus-visible::after { opacity: 1; }
-#voice-wave { display: block; width: 100%; height: 48px; border-radius: var(--r-md); opacity: 0.6; transition: opacity var(--dur) var(--ease-out); }
-#voice-wave.on { opacity: 1; background: var(--warm-wash); }
 
 /* the "/" menu opens above the card */
 #command-palette { position: absolute; left: 0; right: 0; bottom: calc(100% + var(--s-2)); z-index: 30; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); overflow: hidden; font-size: var(--fs-3); line-height: var(--lh-sm); }

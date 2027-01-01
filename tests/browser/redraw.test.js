@@ -25,7 +25,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await vite?.close(); await api?.close(); await rig?.close(); });
 
-async function open(ui, { width = 1280, theme = 'dark', server = true, init } = {}) {
+async function open(ui, { width = 1280, theme = 'dark', init } = {}) {
   const phone = ui === 'phone';
   const ctx = await browser.newContext(phone ? devices['iPhone 15'] : { viewport: { width, height: 800 } });
   const page = await ctx.newPage();
@@ -33,15 +33,15 @@ async function open(ui, { width = 1280, theme = 'dark', server = true, init } = 
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   if (init) await page.addInitScript(init);
-  await page.addInitScript(([url, token, design, look, enabled]) => {
-    localStorage.setItem('jarvis.server', JSON.stringify({ enabled, url, token }));
+  await page.addInitScript(([url, token, design, look]) => {
+    localStorage.setItem('jarvis.server', JSON.stringify({ url, token }));
     localStorage.setItem('jarvis.ui', design);
     localStorage.setItem('jarvis.theme', look);
     localStorage.setItem('jarvis.zoom', '1.3');
     localStorage.setItem('jarvis.christmas', 'off');
-  }, [api.wsUrl, api.uiToken, ui, theme, server]);
+  }, [api.wsUrl, api.uiToken, ui, theme]);
   await page.goto(`http://localhost:${PORT}/${phone ? `mobile.html#token=${api.uiToken}` : ui === 'classic' ? 'classic.html' : 'index.html'}`);
-  if (server) await page.waitForSelector(phone ? '#m-app[data-state="online"]' : '#target-switch[data-link="on"]', { timeout: 30000 });
+  await page.waitForSelector(phone ? '#m-app[data-state="online"]' : '#target-switch[data-link="on"]', { timeout: 30000 });
   if (width < 1100) await page.evaluate(() => document.getElementById('ws-toggle').click()); // there the panel lies over the conversation
   return page;
 }
@@ -228,37 +228,5 @@ test('opened while a step runs: the logo is in the run row, not over the words; 
   assert.deepEqual(await page.evaluate(faults, '#chat-output'), []);
   assert.equal(await page.locator('#chat-output .chat-line').count(), 3);
   assert.deepEqual(page.errors, []);
-  await page.context().close();
-});
-
-// ---- local mode: the window keeps its chats itself (the stub stands in for the desktop app) ----------------------------------------------
-test('local mode: how a reply and its steps ended is read back from the saved chat', async () => {
-  const page = await open('classic', { server: false, init: () => {
-    const call = (id) => [{ role: 'assistant', content: 'Looking.', tool_calls: [{ id, type: 'function', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } }] }];
-    const all = window.__saved = { old: { meta: '{"id":"old","name":"old"}', history: JSON.stringify([{ role: 'user', content: [{ type: 'text', text: 'read it' }, { type: 'text', text: '[image]' }] }, ...call('1'), { role: 'tool', tool_call_id: '1', content: 'the file' }, { role: 'assistant', content: 'Half\n\n(Stopped by the user.)' }, { role: 'user', content: 'again' }, ...call('2'), { role: 'tool', tool_call_id: '2', content: 'Failed: no such file' }, { role: 'assistant', content: '(No answer: gone)' }]) } };
-    window.__TAURI_INTERNALS__ = { transformCallback: () => 0, metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, invoke: async (cmd, x) => {
-      if (cmd === 'session_save') { all[x.id] = { meta: x.meta, history: x.history }; return null; }
-      if (cmd === 'session_list') return Object.values(all).map((s) => JSON.parse(s.meta));
-      if (cmd === 'session_load') return all[x.id].history;
-      throw new Error('not in this stub');
-    } };
-  } });
-  await page.route('http://localhost:1234/**', (r) => (/completions/.test(r.request().url()) ? undefined : r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { models: [{ type: 'llm', key: 'ternary-bonsai-2.5-27b', loaded_instances: [{ id: 'one', config: { context_length: 32768 } }] }] } })));
-  await page.waitForSelector('#send-btn');
-  await resume(page, 'old');
-  const lines = await page.locator('#chat-output .chat-line').evaluateAll((l) => l.map((e) => (e.querySelector('.steps-label') ?? e.querySelector('.chat-text')).innerText));
-  assert.deepEqual(lines.map((t) => t.trim()), ['read it', 'Looking.', 'Read "a.txt"', 'Half', 'Stopped', 'again', 'Looking.', 'Reading "a.txt" (failed)', 'Could not reach the model: gone']);
-  assert.equal(await page.locator('#chat-output .file-card').count(), 1);
-  await page.click('#new-chat');
-  await page.fill('#hud-chat-input', 'never answered');
-  await page.press('#hud-chat-input', 'Enter');
-  await page.click('#dock-stop');
-  await settled(page);
-  const live = await look(page);
-  assert.equal(live.at(-1).words, 'Stopped');
-  const id = await waitFor(() => page.evaluate(() => Object.keys(window.__saved).find((k) => /Stopped by the user/.test(window.__saved[k].history) && k !== 'old')));
-  await resume(page, id);
-  await settled(page);
-  assert.deepEqual((await look(page)).map(({ kind, words, at }) => ({ kind, words, at })), live.map(({ kind, words, at }) => ({ kind, words, at })));
   await page.context().close();
 });

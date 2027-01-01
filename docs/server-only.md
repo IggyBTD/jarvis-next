@@ -1,5 +1,20 @@
 # Deleting local mode: what moved, what goes, what stays
 
+Done. The list below is what it was deleted by. What the list did not have, or had wrong:
+
+- Retry, Edit, `/rewind`, `/branch`, Duplicate, `/btw` and `/compact` got server routes (`server/core/chat-edit.js`) and are
+  connected. A picture of a cut message comes back through `GET /api/conversations/<id>/images/<name>`.
+- The Overview's Changes card, the file tree of its Environment card and the floating diff and approval panels showed only
+  local work. They went, with `cli-page.js`, `tool-cards.js`, `diff.js` and `voice-wave.js`. The task checklist is drawn by
+  `panel-tasks.js`.
+- The mic button of the composer (and Ctrl+M) opened the local microphone. It now talks to the server, as Ctrl+Space does.
+- The Code page's model counts came from the local client. They are now noted when a reply ends.
+- "Export as Markdown" of another chat needed the desktop app. Like `/export` it now copies to the clipboard.
+- `tools/ui-checks` (all but `sidecar-start.mjs`) and `scripts/versions.mjs` with `tools/versions` drove the desktop app.
+- `data-tauri-drag-region` stays: the strips of `window/` are marked with it.
+- Still naming Tauri, on purpose: the origins the voice sidecar accepts, and `scripts/launch-old.js`, which starts the old
+  JARVIS project.
+
 Local mode is the app without the server: the page talks to LM Studio itself and uses the Tauri backend (`src-tauri`). RV-43 says it
 is to be deleted. This is the list to delete by.
 

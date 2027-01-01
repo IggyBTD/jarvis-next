@@ -1,4 +1,4 @@
-// web_search and web_fetch for the model, run by the server itself (what src-tauri/src/web.rs does for the app without it). A page is
+// web_search and web_fetch for the model, run by the server itself (it replaced the desktop app's own). A page is
 // read only over http and https and only from a public address: each address and every redirect is checked (checkUrl of the browser
 // guard), and the connection is made to what the checked lookup returns, so a name cannot point somewhere else in between. The router
 // wraps what comes back as untrusted, and it marks the chat like a page of the browser tools (taint.js).

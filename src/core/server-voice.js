@@ -3,7 +3,7 @@
 // frames (0x02 + PCM16 at 24 kHz) that play as they arrive. What is said is a message in the open chat. The microphone is open only
 // while the person talks. The loudness of whoever is talking moves the node mesh (mesh-state.js).
 import { opening as firstMessage } from './private-chat.js';
-import { onLink, serverMode, isOnline, state, voiceStart, voiceStop, voiceBargeIn, sendBinary } from './server-link.js';
+import { onLink, isOnline, state, voiceStart, voiceStop, voiceBargeIn, sendBinary } from './server-link.js';
 import { setSpeechLevel } from './mesh-state.js';
 import { reportService } from './service-status.js';
 import { micProblem } from './switches.js';
@@ -32,7 +32,7 @@ function openMic() {
     const s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true } });
     ctx = new AudioContext({ sampleRate: 16000 });
     const src = ctx.createMediaStreamSource(s);
-    // ponytail: ScriptProcessor is deprecated but works everywhere; the existing pcm-worklet can replace it for lower latency
+    // ponytail: ScriptProcessor is deprecated but works everywhere; an AudioWorklet would give lower latency
     node = ctx.createScriptProcessor(512, 1, 1);
     node.onaudioprocess = (e) => {
       if (!holding) return;
@@ -139,12 +139,12 @@ export function hush() {
   release();
   closeMic(); // also the moment it is kept open after a talk; one still opening is closed by startTalk
   flush();
-  if (serverMode()) voiceStop(true); // also when nothing plays yet: an answer still being written is then not spoken
+  voiceStop(true); // also when nothing plays yet: an answer still being written is then not spoken
   turn = 'idle';
   tell({ type: 'phase' });
 }
 // Stop, Ctrl+. and Esc (chat-ui.js, shortcuts.js), on whatever page: the sound stops too. Esc while a request waits is "no" to that only.
-document.addEventListener('jarvis:stop', (e) => { if (serverMode() && !(e.detail?.esc && state.pending.length)) hush(); });
+document.addEventListener('jarvis:stop', (e) => { if (!(e.detail?.esc && state.pending.length)) hush(); });
 
 onLink((e) => {
   if (e.type === 'voice.audio' && e.frame[0] === 0x02) play(e.frame.subarray(1));
@@ -165,7 +165,7 @@ onLink((e) => {
 
 let byKey = false;
 document.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || !e.ctrlKey || e.repeat || !serverMode() || !state.voice?.enabled) return;
+  if (e.code !== 'Space' || !e.ctrlKey || e.repeat || !state.voice?.enabled) return;
   e.preventDefault();
   byKey = true;
   startTalk();

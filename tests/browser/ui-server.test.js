@@ -356,7 +356,7 @@ test('the Server tab shows the connection, the model and both computers', async 
 test('settings card is filled from the saved settings', async () => {
   await page.click('[data-page="settings"].nav-item');
   await page.click('#set-nav [data-to="server"]');
-  assert.equal(await page.isChecked('#srv-enabled'), true);
+  assert.equal(await page.locator('#srv-enabled').count(), 0, 'there is no way to run without the server');
   assert.match(await page.inputValue('#srv-url'), /^ws:\/\/127\.0\.0\.1/);
   assert.equal(await page.inputValue('#srv-token'), api.uiToken);
   assert.equal((await page.textContent('#srv-status')).trim(), 'Connected');

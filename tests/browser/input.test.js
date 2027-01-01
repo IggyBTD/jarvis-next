@@ -14,7 +14,7 @@ const PAGE = process.env.UI_PAGE ?? 'index.html';
 const URL_ = `http://localhost:${VITE_PORT}/${PAGE}`;
 let rig; let api; let vite; let browser; let page; const errors = [];
 
-// server: null is local mode. The settings are only written when there are none, so a test may change them and reload.
+// server: null is a window that was never connected. The settings are only written when there are none, so a test may change them and reload.
 async function open(server, { init } = {}) {
   const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   p.on('pageerror', (e) => errors.push(e.message));
@@ -258,45 +258,18 @@ test('a wrong token has its own words and leads to Settings', async () => {
   await p.context().close();
 });
 
-test('local mode: no line about a server, a new chat\'s draft survives a reload, Esc is Deny for the floating request on the Code page and leaves the card in the chat alone', async () => {
-  const p = await open(null);
-  await type('local draft', p);
-  await p.reload();
-  await fieldIs('local draft', p);
+test('a new chat\'s draft survives a reload and New chat, and each mode has its own', async () => {
+  const p = await open({ url: api.wsUrl, token: api.uiToken });
+  await online(p);
   await newChat(p);
-  assert.equal(await field(p), 'local draft', 'still the same unsent chat');
+  await type('unsent draft', p);
+  await p.reload();
+  await online(p);
+  await fieldIs('unsent draft', p);
+  await newChat(p);
+  assert.equal(await field(p), 'unsent draft', 'still the same unsent chat');
   await p.click('.mode-btn[data-page="code"]');
   await fieldIs('', p);
-  await p.waitForTimeout(2300);
-  assert.equal(await p.textContent('#link-banner'), '');
-  // a small fake LM Studio: the first answer asks for a command that needs approval
-  let asked = 0;
-  const sse = (delta, first) => `${first ? `data: ${JSON.stringify({ choices: [{ delta: first }] })}\n\n` : ''}data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`;
-  await p.route('http://localhost:1234/**', (r) => {
-    const headers = { 'access-control-allow-origin': '*' };
-    if (!/completions/.test(r.request().url())) return r.fulfill({ headers, json: { models: [{ type: 'llm', key: 'ternary-bonsai-2.5-27b', loaded_instances: [{ id: 'one', config: { context_length: 32768 } }] }] } });
-    asked += 1;
-    return r.fulfill({ headers, contentType: 'text/event-stream', body: asked === 1 ? sse({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'run_command', arguments: '{"command":"rm -rf build"}' } }] }) : sse({ content: 'I left it.' }, { reasoning_content: 'They said no.' }) });
-  });
-  for (const pg of ['code', 'chat']) {
-    asked = 0;
-    await p.click(`.mode-btn[data-page="${pg}"]`);
-    if (pg === 'chat') await newChat(p);
-    await type('clean up', p);
-    await p.press('#hud-chat-input', 'Enter');
-    await p.waitForSelector('.tool-card.approval button:has-text("Deny")');
-    await p.focus('#hud-chat-input');
-    await p.keyboard.press('Escape');
-    if (pg === 'chat') {
-      await p.waitForTimeout(200);
-      assert.equal(await p.isVisible('#dock-stop'), true, 'still running');
-      assert.equal(asked, 1, 'not answered');
-      await p.locator('#chat-output button:has-text("Deny")').last().click();
-    } else assert.equal(await p.locator('#chat-output .tool-card.approval.approved').count(), 0, 'never a yes');
-    await p.waitForSelector('#chat-output .chat-line.assistant:has-text("I left it.")');
-    await p.waitForSelector('#dock-stop', { state: 'hidden' });
-    assert.match(await p.locator('#chat-output > :last-child').textContent(), /I left it\./, 'the answer is the last thing, nothing comes after it');
-  }
   await p.context().close();
 });
 

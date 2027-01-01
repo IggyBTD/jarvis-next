@@ -138,3 +138,19 @@ test('over http: with the token only, and not from a window that may not see the
     delete api.chatLock.locked;
   } finally { await api.close(); await r.close(); }
 });
+
+test('an attached picture comes back for Edit: with the token, to a window that may see the chat, and nothing else of the folder', async () => {
+  const r = await makeRig(); const api = await startApi(r);
+  try {
+    r.llm.canSee = async () => true;
+    const img = r.conversations.saveImage('a', PNG);
+    await say(r, 'a', 'look at this', 'seen', { images: [img] });
+    const get = (path, h = {}) => fetch(`${api.url}/api/conversations/${path}`, { headers: { authorization: `Bearer ${api.uiToken}`, ...h } });
+    assert.equal((await (await get(`a/images/${img}`)).json()).url, `data:image/png;base64,${PNG.toString('base64')}`);
+    assert.equal((await get(`a/images/${img}`, { authorization: 'Bearer nope' })).status, 401);
+    for (const bad of ['a/images/img-00.png', 'a/images/..%2F..%2Fa.json', `nobody/images/${img}`]) assert.equal((await get(bad)).status, 404, bad);
+    api.chatLock.locked = () => true;
+    assert.equal((await get(`a/images/${img}`)).status, 423);
+    delete api.chatLock.locked;
+  } finally { await api.close(); await r.close(); }
+});

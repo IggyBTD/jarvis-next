@@ -1,6 +1,6 @@
 // Splits a streamed reply into chat text and artifacts.
 //
-// Artifact convention (see config/system-prompt.md):
+// Artifact convention (see config/server/prompts/ui.md):
 //   <jarvis-artifact id="kebab-id" type="html|svg|mermaid|chart|markdown|code" title="..." lang="py">
 //   ...content...
 //   </jarvis-artifact>

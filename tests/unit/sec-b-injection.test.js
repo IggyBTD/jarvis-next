@@ -220,12 +220,3 @@ test('F1-7: a tool that was not offered in that request is refused as unknown', 
     assert.equal(r.events.filter((e) => e.type === 'gate.request').length, 0);
   } finally { await r.close(); }
 });
-
-test('F2-1: the desktop window has a CSP: no remote images, media, fonts or styles', () => {
-  const conf = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'));
-  const csp = conf.app.security.csp;
-  assert.equal(typeof csp, 'string');
-  const d = directives(csp);
-  for (const k of ['img-src', 'media-src', 'font-src', 'style-src']) assert.ok(d[k] && noRemote(d[k]), `${k} ${d[k]}`);
-  assert.deepEqual(d['object-src'], ["'none'"]);
-});

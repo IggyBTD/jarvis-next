@@ -5,7 +5,7 @@ import { phaseText } from '../../shared/steps.js';
 import { parseReply, splitEnding, quietEnding } from '../core/tool-router.js';
 import { sentParts } from '../core/attachments.js';
 import { cardHtml, register, openArtifact } from './artifacts.js';
-import { meshIcon, feedMesh, resetMeshFeed, restMesh } from '../core/node-mesh.js';
+import { meshIcon, feedMesh, restMesh } from '../core/node-mesh.js';
 import { createWork, agentEvent } from '../core/run-row.js';
 import { state, onLink, getConvId, undoStep } from './link.js';
 import { createUndoButton } from '../core/undo-button.js';
@@ -215,7 +215,6 @@ export function beginTurn() {
   if (turn) return;
   turn = { thinking: addThinking(), live: null, work: newWork(), between: false, text: '', frame: 0 };
   log.setAttribute('aria-busy', 'true'); // VoiceOver waits for the finished reply instead of reading every fragment
-  resetMeshFeed();
   app.dataset.busy = 'true';
   onBusy(true);
   if (stick) scrollToEnd();

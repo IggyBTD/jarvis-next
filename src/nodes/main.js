@@ -11,7 +11,6 @@ import '../core/chat-ui.js';
 import '../core/model-panel.js';
 import '../core/dock-ui.js';
 import '../core/window-controls.js';
-import '../core/cli-page.js';
 import '../core/native-chrome.js';
 import '../core/shortcuts.js';
 import '../core/sysview.js';

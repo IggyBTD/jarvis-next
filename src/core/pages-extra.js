@@ -1,6 +1,6 @@
 // The Scheduled page: what runs by itself (the morning digest, reminders, the coding agent's background tasks). The data is the
 // JARVIS server's, so without it the page says so.
-import { state, serverMode, requestDigest, onLink, dismissReminder } from './server-link.js';
+import { state, isSetUp, NOT_SET_UP, requestDigest, onLink, dismissReminder } from './server-link.js';
 import { currentPage, openSettings } from './whiteboard-mode.js';
 import { teachCard } from './teach.js'; // tasks the person showed: its own card, under what this page draws
 
@@ -22,8 +22,8 @@ const act = (text, fn) => { const b = el('button', { type: 'button', className: 
 function paint() {
   if (currentPage() !== 'scheduled') return;
   const head = el('h1', { textContent: 'Scheduled' });
-  if (!serverMode()) {
-    body.replaceChildren(head, emptyState('Nothing scheduled here yet', 'Scheduled work runs on the JARVIS server. Turn the server on in Settings to see the morning digest, reminders and background tasks.', 'Open Settings', () => openSettings('server')));
+  if (!isSetUp()) {
+    body.replaceChildren(head, emptyState('Nothing scheduled here yet', NOT_SET_UP, 'Open Settings', () => openSettings('server')));
     return;
   }
   const d = state.digest;

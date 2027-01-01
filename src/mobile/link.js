@@ -215,6 +215,7 @@ function handle(m) {
       if (/^(unknown or already answered|expired)$/.test(m.reason) && state.pending.some((p) => p.id === m.id)) { state.pending = state.pending.filter((p) => p.id !== m.id); emit({ type: 'gate.resolved', id: m.id }); return; }
       emit({ type: 'server-error', id: m.id, reason: m.reason }); return;
     case 'chat-lock.changed': chatLock.refresh(); return;
+    case 'chat.cut': if (m.convId === convId) hello(convId); return; // another window went back in this chat: it is read again
     case 'memory.changed': askThread(); checkThread(); emit(m); return;
     default: emit(m);
   }

@@ -1,5 +1,4 @@
-// One SKILL.md: YAML-ish frontmatter with name and description, then the instructions. Used by the server (server/core/skills.js)
-// and by the app without the server (src/core/skills.js).
+// One SKILL.md: YAML-ish frontmatter with name and description, then the instructions. Used by the server (server/core/skills.js).
 const MAX_BODY = 12000;
 
 // "---\nname: x\ndescription: y\n---\nbody". Returns null when there is no usable name.

@@ -1,4 +1,4 @@
-// LibreHardwareMonitor data.json -> flat metrics. Same keys as the original Rust mapping (src-tauri/src/telemetry.rs), so the
+// LibreHardwareMonitor data.json -> flat metrics. Same keys as the original Rust mapping, so the
 // HUD's telemetry view and the server's telemetry stream stay compatible. Sensor ids are stable across languages; labels are not.
 // Windows set to Spanish or French writes "45,3 %". The sensor program writes no separators between thousands.
 const dotted = (s) => String(s ?? '').trim().replace(',', '.');

@@ -4,20 +4,18 @@ import { registerContext } from './native-chrome.js';
 import { closePanelById, allTabs } from './whiteboard.js';
 import { setPage } from './whiteboard-mode.js';
 import { run } from './chat-list.js';
-import { serverMode } from './server-link.js';
 
 const copy = (text) => navigator.clipboard.writeText(text).catch(() => {});
 const selected = () => String(window.getSelection() || '').trim();
 const lastOf = (line) => { const all = [...document.querySelectorAll('#chat-output .chat-line.assistant')]; return all[all.length - 1] === line; };
 
-// a message: copy what was picked or the whole text; in local mode the last answer can be redone, your own message edited (chat-ui.js needsLocal)
+// a message: copy what was picked or the whole text; the last answer can be redone, your own message edited
 registerContext('#chat-output .chat-line.user, #chat-output .chat-line.assistant', (line) => {
   const box = line.querySelector('.chat-text');
   const text = (box?.dataset.raw ?? box?.innerText)?.trim() ?? '';
   const items = [];
   if (selected()) items.push(['Copy selection', () => copy(selected()), true]);
   items.push(['Copy message', () => copy(text), !!text]);
-  if (serverMode()) return items;
   if (line.classList.contains('user')) {
     const edit = line.querySelector('.chat-edit');
     if (edit) items.push(['Edit and resend', () => edit.click(), true]);

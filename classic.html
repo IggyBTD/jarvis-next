@@ -101,13 +101,12 @@
         </div>
         <div id="chat-host">
           <div id="chat-stack">
-            <div id="chat-empty"><span class="logo logo-lg" data-mesh-logo="hero" aria-label="JARVIS"></span><h2><span id="greet">Hello</span><b>.</b></h2><p id="greet-sub">Running locally on this PC.</p></div>
+            <div id="chat-empty"><span class="logo logo-lg" data-mesh-logo="hero" aria-label="JARVIS"></span><h2><span id="greet">Hello</span><b>.</b></h2><p id="greet-sub"></p></div>
             <div id="chat-output" role="log" aria-live="polite" aria-label="Conversation"></div>
             <div id="composer-dock">
               <div id="link-banner" role="status"></div>
               <div id="composer-card">
                 <div id="attach-row" aria-live="polite"></div>
-                <canvas id="voice-wave" aria-hidden="true" hidden></canvas>
                 <div id="composer">
                   <div id="attach-wrap">
                     <button id="dock-attach" class="tool-btn" type="button" title="Add" aria-label="Add" aria-haspopup="true" aria-expanded="false"><span class="icon" data-icon="plus"></span></button>
@@ -139,11 +138,8 @@
                   <div id="ctx-pop" role="group" aria-label="Context used" hidden><div class="ctx-head"><span>Context</span><span id="ctx-share"></span></div><div id="ctx-numbers" class="mono-data"></div><div id="ctx-bar" aria-hidden="true"><i></i></div></div>
                 </div>
                 <div id="model-wrap">
-                  <button type="button" class="chip-btn" id="model-chip" aria-haspopup="true" aria-expanded="false" title="Model"><span id="model-chip-label" class="val">General</span></button>
+                  <button type="button" class="chip-btn" id="model-chip" aria-haspopup="true" aria-expanded="false" title="Model"><span id="model-chip-label" class="val">Model</span></button>
                   <div id="model-menu" hidden role="menu">
-                    <button type="button" id="btn-code" class="matrix-btn active-mode" data-preset="coding" role="menuitem"><span class="m-name">Bonsai 2.5</span><span class="m-sub">ternary 2-bit, with vision</span></button>
-                    <button type="button" id="btn-abliterated" class="matrix-btn" data-preset="abliterated" role="menuitem"><span class="m-name">Qwen 3.8 Abliterated</span><span class="m-sub">iq3_s, no refusals</span></button>
-                    <button type="button" id="btn-general" class="matrix-btn" data-preset="general" role="menuitem"><span class="m-name">Qwen 3</span><span class="m-sub">q6_k</span></button>
                     <button type="button" id="dock-vision" class="matrix-btn menu-switch" role="menuitemcheckbox" aria-checked="true" hidden><span class="m-name">Vision</span><span class="m-sub"></span><span class="switch" aria-hidden="true"></span></button>
                     <button type="button" id="think-btn" class="matrix-btn menu-switch" role="menuitemcheckbox" aria-checked="false"><span class="m-name">Thinking</span><span class="m-sub"></span><span class="switch" aria-hidden="true"></span></button>
                   </div>
@@ -182,12 +178,11 @@
               </details></div></details>
             <details class="p-card" data-card="env" open><summary><span class="p-title">Environment</span><span class="sub p-sum" id="env-sum"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body">
               <div class="info-row"><span class="icon" data-icon="computer" data-size="16"></span><span class="k" id="env-pc-title">This PC</span><span class="v-group" id="env-pc"></span></div>
-              <div id="env-folder" class="info-rows"></div><details class="env-tree"><summary><span class="icon" data-icon="file" data-size="16"></span><span class="p-title">Files</span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div id="cli-tree" class="cli-body"></div></details>
+              <div id="env-folder" class="info-rows"></div>
               <div id="env-branch" class="info-rows"></div>
               <div id="env-remote" class="info-rows"></div>
               <details class="p-more"><summary><span class="p-title">More</span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div id="env-more" class="info-rows"></div></details>
             </div></details>
-            <details class="p-card" data-card="changes" open><summary><span class="p-title">Changes</span><span class="sub p-sum" id="cli-changes-count"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body"><div id="cli-changes" class="cli-body"></div></div></details>
             <details class="p-card" data-card="outputs"><summary><span class="p-title">Outputs</span><span class="sub p-sum" id="out-count"></span><span class="icon p-chev" data-icon="chevron-down" data-size="16"></span></summary><div class="p-body">
               <div id="out-list-view"><div id="out-list" class="out-groups"></div></div>
               <div id="out-viewer" class="out-viewer" hidden>
@@ -208,7 +203,6 @@
           </div>
         </div>
       </aside>
-      <div id="cli-float"></div>
     </section>
 
     
@@ -314,12 +308,10 @@
         </div>
         <div class="set-card" id="set-server" data-section="server">
           <h2>JARVIS server</h2>
-          <p>Run the model, the tools and the approvals on your PC, and use this app as a light client. Off keeps the original behaviour: this app talks to LM Studio directly and controls only this computer.</p>
-          <div class="set-row"><label for="srv-enabled">Use the JARVIS server</label><input type="checkbox" role="switch" id="srv-enabled"></div>
+          <p>The model, the tools, the approvals and your chats are on the PC, in the JARVIS server. This window connects to it.</p>
           <div class="set-row"><label for="srv-url">Server address</label><input type="text" id="srv-url" class="set-input" placeholder="ws://pc:7410" autocomplete="off" spellcheck="false"></div>
           <div class="set-row"><label for="srv-code">Pairing code</label><input type="text" id="srv-code" class="set-input" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" spellcheck="false" autocapitalize="characters"><button type="button" class="av-btn" id="srv-pair">Pair</button></div>
           <div class="set-row"><label for="srv-token">Device token</label><input type="password" id="srv-token" class="set-input" placeholder="filled in by pairing" autocomplete="off" spellcheck="false"></div>
-          <div class="set-row"><label for="srv-mac">PC MAC address (for Wake-on-LAN)</label><input type="text" id="srv-mac" class="set-input" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off" spellcheck="false"></div>
           <div class="set-row"><span id="srv-status" class="does" aria-live="polite">Off</span><button type="button" class="av-btn" id="srv-save">Save and connect</button></div>
         </div>
         <div class="set-card" data-section="appearance">
@@ -341,7 +333,7 @@
         </div>
         <div class="set-card" data-section="shortcuts">
           <h2>Shortcuts and commands</h2>
-          <div class="set-row"><div class="set-label">Slash commands<span class="does">Type <span class="mono">/</span> in the message field for the full list: memories, habits, sessions, voice, project folder, plan mode, skills. <span class="mono">/help</span> explains each one.</span></div><button type="button" class="av-btn" id="open-commands">Open the list</button></div>
+          <div class="set-row"><div class="set-label">Slash commands<span class="does">Type <span class="mono">/</span> in the message field for the full list: the conversation, saved chats, plan mode, skills. <span class="mono">/help</span> explains each one.</span></div><button type="button" class="av-btn" id="open-commands">Open the list</button></div>
           <h3 class="set-sub">Keyboard shortcuts</h3>
           <div id="set-keys"></div>
         </div>

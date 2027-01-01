@@ -33,15 +33,6 @@ export function feedMesh(text, weight = 1) {
   if (calm.matches || !text) return;
   if (here()) { feed(text, weight); start(); }
 }
-// The chat gives the text so far, not the new part: feed only what is new. A shorter text means a new round started.
-const lengths = new Map();
-export function feedMeshTotal(key, full, weight = 1) {
-  const from = Math.min(lengths.get(key) ?? 0, full.length);
-  lengths.set(key, full.length);
-  if (full.length > from) feedMesh(full.slice(from), weight);
-}
-export const resetMeshFeed = () => lengths.clear();
-
 // ---- colours from the tokens ------------------------------------------------------------------------------------------------------
 const probe = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
 const token = (name, fallback) => {

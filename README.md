@@ -1,6 +1,6 @@
 # JARVIS Next
 
-A personal, mostly local AI assistant. The model and the brain run on the PC; this app (Tauri, `src/`) is a thin client that normally runs on the Mac and works unchanged on the PC. JARVIS can control either computer, chosen by a switcher that only you can move.
+A personal, mostly local AI assistant. The model and the brain run on the PC; the app (`src/`) is a thin client that normally runs on the Mac and works unchanged on the PC. JARVIS can control either computer, chosen by a switcher that only you can move.
 
 ## What it controls
 
@@ -22,11 +22,12 @@ npm test                # unit and integration tests, no real machine needed
 npm run server          # on the PC
 npm run agent           # on each machine (the PC and the Mac)
 node scripts/doctor.js  # pass/fail table
+node scripts/launch-app.js  # builds the app if needed, starts what is not running and opens it in its own window
 ```
 
 Setup details: `docs/setup-pc.md`, `docs/setup-mac.md`, `docs/network.md`. Everything only you can do: `HUMAN_TODO.md`. The design is in `docs/JARVIS_BUILD_SPEC.md`; judgment calls in `docs/decisions.md`; open issues in `docs/known-issues.md`.
 
-In the app, Settings has a "JARVIS server" card (address and UI token). With it on, the app talks to the server; with it off the app keeps its original local behaviour.
+The app always works through the server: it has no model, tools or chats of its own, and only the server talks to LM Studio. A window that is not connected yet says so; Settings has a "JARVIS server" card for the address and a pairing code or token.
 
 ## What was cut
 
