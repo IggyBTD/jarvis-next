@@ -1,6 +1,6 @@
 // "Show JARVIS a task" on the Scheduled page: start and stop the watching, look through what was seen, and the saved tasks with Run, Rename
 // and Delete. Only in a window on the PC the server runs on; the server holds everything (server/core/shown-routines.js).
-import { onLink, serverMode, isOnline, onServerPc, teachSend, state } from './server-link.js';
+import { onLink, isOnline, onServerPc, teachSend, state } from './server-link.js';
 import { currentPage, setPage } from './whiteboard-mode.js';
 import { ask } from './ask.js';
 import '../ui/teach.css';
@@ -12,7 +12,7 @@ const button = (text, fn, cls = '', label = '') => { const b = el('button', { ty
 export const teachCard = el('section', { className: 'set-card teach', hidden: true });
 let data = null; // { recording, draft, routines }
 let dialog = null;
-const here = () => serverMode() && isOnline() && onServerPc();
+const here = () => isOnline() && onServerPc();
 
 async function send(type, body) {
   const r = await teachSend(type, body);

@@ -15,6 +15,7 @@ import { createPromptBuilder } from '../server/core/prompt-builder.js';
 import { createLlmClient } from '../server/core/llm-client.js';
 import { createQueue } from '../server/core/llm-queue.js';
 import { createOrchestrator } from '../server/core/orchestrator.js';
+import { createChatEdit } from '../server/core/chat-edit.js';
 import { createMind } from '../server/memory/index.js';
 import { registerMemoryTools } from '../server/memory/tools.js';
 import { createMemoryRoutes } from '../server/api/memory-routes.js';
@@ -50,6 +51,7 @@ export async function makeRig({ edit = () => {}, clients = 1, enableAll = false,
   const mind = memory ? createMind({ dataDir: t.dataDir, llm, queue, conversations, bus, timezone: cfg.schedules.timezone, ...(now ? { now } : {}) }) : null;
   if (mind) registerMemoryTools(router, { mind, conversations, bus });
   const orchestrator = createOrchestrator({ llm, queue, router, prompts, conversations, targetState: target, bus, models: cfg.models, mind, ...(now ? { now } : {}) });
+  const chatEdit = createChatEdit({ conversations, orchestrator, llm, queue, prompts, targetState: target, bus, models: cfg.models, mind, ...(now ? { now } : {}) });
   const approveNext = (decision = 'approve') => {
     const seen = new Set(events.filter((e) => e.type === 'gate.request').map((e) => e.request.id));
     const timer = setInterval(() => {
@@ -57,7 +59,7 @@ export async function makeRig({ edit = () => {}, clients = 1, enableAll = false,
     }, 5);
     return () => clearInterval(timer);
   };
-  return {
+  return { chatEdit,
     cfg, pc, mac, model, bus, events, audit, gate, policy, router, target, conversations, prompts, llm, queue, orchestrator, mind, state, approveNext, tokens: { pc: pcToken, mac: macToken },
     async close() { mind?.keeper.stop(); gate.denyAll(); await Promise.all([pc.close(), mac.close(), model.close()]); t.cleanup(); },
   };
@@ -91,7 +93,7 @@ export async function startApi(r, extra = {}) {
   const telemetry = extra.telemetry ?? createTelemetry({ bus: r.bus, dataDir: r.cfg.dataDir, providers: {} });
   const wsApi = attachWs({ server, cfg: r.cfg, auth, bus: r.bus, gate: r.gate, orchestrator: r.orchestrator, targetState: r.target, prompts: r.prompts, router: r.router, terminals: extra.terminals ?? null, conversations: r.conversations, telemetry, health, modes: createPermissionMode({ dataDir: r.cfg.dataDir, bus: r.bus }), backend: createCodeBackend({ dataDir: r.cfg.dataDir, bus: r.bus }), devices, ...extra, chatLock });
   let build = wsApi.buildState;
-  const handler = createHttpHandler({ cfg: r.cfg, auth, llmProxy, models: { list: () => r.llm.listModels(), select: (k, o) => r.llm.selectModel(k, o), canSee: () => r.llm.canSee() }, environment: async () => ({ machine: 'pc', label: 'PC', hostname: 'pc-host', os: 'Windows 11', user: 'tester', folder: '/ws', branch: 'main', dirty: 2, repo: true, remote: { on: true, url: 'http://100.1.2.3:7410', devices: 1 } }), health, audit: r.audit, conversations: r.conversations, stopChat: (id) => r.orchestrator.abort(id), projects: createProjects({ dir: r.cfg.dataDir }), digest: extra.digest, day: extra.day, osint: extra.osint, buildState: (convId, w) => build(convId, w), devices, chatLock, chatLockChanged: () => r.bus.publish('chat-lock.changed'), accounts: extra.accounts, msAccounts: extra.msAccounts, tokenAccounts: extra.tokenAccounts, project: extra.project ?? null, browserView: extra.browserView, devicesChanged: () => wsApi.sweep(), memory: r.mind ? createMemoryRoutes({ mind: r.mind, bus: r.bus }) : null });
+  const handler = createHttpHandler({ cfg: r.cfg, auth, llmProxy, models: { list: () => r.llm.listModels(), select: (k, o) => r.llm.selectModel(k, o), canSee: () => r.llm.canSee() }, environment: async () => ({ machine: 'pc', label: 'PC', hostname: 'pc-host', os: 'Windows 11', user: 'tester', folder: '/ws', branch: 'main', dirty: 2, repo: true, remote: { on: true, url: 'http://100.1.2.3:7410', devices: 1 } }), health, audit: r.audit, conversations: r.conversations, stopChat: (id) => r.orchestrator.abort(id), chatEdit: r.chatEdit, projects: createProjects({ dir: r.cfg.dataDir }), digest: extra.digest, day: extra.day, osint: extra.osint, buildState: (convId, w) => build(convId, w), devices, chatLock, chatLockChanged: () => r.bus.publish('chat-lock.changed'), accounts: extra.accounts, msAccounts: extra.msAccounts, tokenAccounts: extra.tokenAccounts, project: extra.project ?? null, browserView: extra.browserView, devicesChanged: () => wsApi.sweep(), memory: r.mind ? createMemoryRoutes({ mind: r.mind, bus: r.bus }) : null });
   server.on('request', handler);
   await new Promise((ok) => server.listen(extra.port ?? 0, '127.0.0.1', ok));
   const port = server.address().port;

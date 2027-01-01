@@ -94,7 +94,7 @@ const readBody = async (req, max = 20_000) => {
   return v;
 };
 
-export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, stopChat = () => {}, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, chatLock = null, chatLockChanged = () => {}, log = () => {} }) {
+export function createHttpHandler({ cfg, auth, llmProxy, models, environment, setProject, browseFolders = null, reveal = null, project = null, health, audit, conversations, projects = null, digest, osint, browserView, bundle, latex, accounts, msAccounts, tokenAccounts = {}, day = null, buildState, promptInfo = null, stopChat = () => {}, chatEdit = null, setPersonal = null, memory = null, devices = null, devicesChanged = () => {}, chatLock = null, chatLockChanged = () => {}, log = () => {} }) {
   const origins = cfg.machines.server.origins ?? [];
   return async function handle(req, res) {
     try {
@@ -262,8 +262,30 @@ export function createHttpHandler({ cfg, auth, llmProxy, models, environment, se
         if (Number(req.headers['content-length']) > MAX_IMAGE_BYTES) return json(res, 413, { error: 'The image is over 10 MB.' }, cors);
         try { return json(res, 200, { id: conversations.saveImage(img[1], await readBytes(req, MAX_IMAGE_BYTES)) }, cors); } catch (e) { return json(res, e.status ?? 500, { error: e.message }, cors); }
       }
+      // one attached picture back, for Edit: it goes into the message field again
+      const pic = req.method === 'GET' && p.match(/^\/api\/conversations\/([\w-]{1,64})\/images\/([\w.-]{1,80})$/);
+      if (pic) {
+        const c = conversations.get(pic[1]);
+        if (c && shut() && who.own !== c.id) return locked();
+        const url = c && conversations.imageUrl(c.id, pic[2]);
+        return url ? json(res, 200, { url }, cors) : json(res, 404, { error: 'no such image' }, cors);
+      }
       if (req.method === 'GET' && p === '/api/conversations' && shut()) return locked();
       if (req.method === 'GET' && p === '/api/conversations') return json(res, 200, { conversations: conversations.list() }, cors);
+      // go back to before a message, copy, ask on the side, summarise (server/core/chat-edit.js)
+      const edit = chatEdit && req.method === 'POST' && p.match(/^\/api\/conversations\/([\w-]{1,64})\/(back|copy|ask|compact)$/);
+      if (edit) {
+        const [, id, what] = edit;
+        if (shut() && (who.own !== id || what === 'copy')) return locked();
+        const gone = new AbortController();
+        res.on('close', () => { if (!res.writableFinished) gone.abort(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+        const b = await readBody(req);
+        try {
+          const r = what === 'back' ? chatEdit.back(id, typeof b.at === 'string' ? b.at : null) : what === 'copy' ? chatEdit.copy(id, typeof b.title === 'string' ? b.title : '')
+            : what === 'ask' ? await chatEdit.aside(id, b.question, { locked: shut(), signal: gone.signal }) : await chatEdit.compact(id, typeof b.focus === 'string' ? b.focus : '');
+          return json(res, 200, r, cors);
+        } catch (e) { return gone.signal.aborted ? undefined : json(res, e.status ?? 502, { error: e.message }, cors); }
+      }
       const one = p.match(/^\/api\/conversations\/([\w-]{1,64})$/);
       if (one) {
         const c = conversations.get(one[1]);

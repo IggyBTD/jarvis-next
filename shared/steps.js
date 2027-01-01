@@ -127,6 +127,7 @@ const T = {
   edit_file: (a) => [`Editing ${q(base(a.path), 50)}`, `Edited ${q(base(a.path), 50)}`],
   run_command: (a) => [`Running ${clipText(a.command ?? 'a command', 70)}`, `Ran ${clipText(a.command ?? 'a command', 70)}`],
   run_routine: (a) => [`Running the routine ${q(a.name)}`, `Ran the routine ${q(a.name)}`],
+  use_skill: (a) => [`Reading the skill ${q(a.name)}`, `Read the skill ${q(a.name)}`],
   web_search: (a) => [`Searching the web for ${q(a.query)}`, `Searched the web for ${q(a.query)}`],
   web_fetch: (a) => [`Reading ${host(a.url)}`, `Read ${host(a.url)}`],
   screenshot: () => ['Taking a screenshot of the screen', 'Took a screenshot of the screen'],

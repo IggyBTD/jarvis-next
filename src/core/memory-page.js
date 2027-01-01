@@ -1,7 +1,7 @@
 // The Memory page of the desktop app: memory-book.js in the app's own page, with the server's data.
 import { icon } from '../icons/index.js';
 import { mountMemory } from './memory-book.js';
-import { serverMode, serverFetch, onLink, isOnline, chatLock } from './server-link.js';
+import { isSetUp, NOT_SET_UP, serverFetch, onLink, isOnline, chatLock } from './server-link.js';
 import { currentPage, openSettings } from './whiteboard-mode.js';
 import { listSessions } from './sessions.js';
 import { openSession } from './chat-list.js';
@@ -19,7 +19,7 @@ async function api(path, init) {
 const book = mountMemory(document.getElementById('memory-root'), {
   api,
   ask,
-  blocked: () => (serverMode() ? null : { title: 'The memory lives on the JARVIS server', text: 'Turn the server on in Settings to see what JARVIS remembers, to correct it or to have him forget it.', label: 'Open Settings', fn: () => openSettings('server') }),
+  blocked: () => (isSetUp() ? null : { title: 'The memory lives on the JARVIS server', text: NOT_SET_UP, label: 'Open Settings', fn: () => openSettings('server') }),
   chats: async () => { sessions = await listSessions(); return sessions; },
   openChat: (id) => { const s = sessions.find((x) => x.id === id); if (s) openSession(s); },
   say: (text) => document.dispatchEvent(new CustomEvent('jarvis:toast', { detail: { text } })),

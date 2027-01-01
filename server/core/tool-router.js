@@ -184,7 +184,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
       .map((a) => { const h = a.internal ? internal.get(a.name) : null; return h?.named ? { ...a, description: `${a.description} Saved: ${h.named().map((n) => JSON.stringify(n)).join(', ')}.`, named: h.named() } : a; })
       .map((a) => (a.name === 'run_user_script' && scripts ? { ...a, description: `${a.description} They are ready-made and exact: when one fits, run it instead of working the answer out yourself. args is a JSON object written as text. Listed now:\n${scripts}` } : a.name === 'open_app' && apps ? { ...a, description: `${a.description} Known by name: ${apps}. Any other app that is installed works by its name in the Start menu or Applications.` } : { ...a }));
     const { tools, categories } = selectTools({ defs: [...regDefs, ...browserDefs()], text, recent, unlocked, max, kept: kept[target] ??= {}, turn, hold });
-    const always = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.alwaysOn);
+    const always = [...internal.values()].filter((d) => !contract.has(d.name) && !d.modelHidden && d.alwaysOn && d.available?.() !== false);
     const list = [...always, listCategoriesDef, ...tools];
     return { tools: list.map(toolFn), names: list.map((d) => d.name), registryCount: tools.filter((d) => d.category !== 'browser').length, categories };
   }
@@ -251,7 +251,7 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     // the chat holds anything private from somewhere else.
     const inLent = def.lent && ['user', 'voice'].includes(source) ? await def.lent(args, { caps: toolCaps(def, target, ctx) }).catch(() => null) : null;
     const lent = inLent ? { tab: inLent.tab, words: !ctx.tainted || ctx.taintWeb === true || ctx.taintLent === inLent.site } : null;
-    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { computes: computesOnly(call.name, args, target), allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), memory: ctx.holdsMemory === true, page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
+    const taintAsk = ctx.tainted && !lent ? askWhenTainted(call.name, args, { computes: computesOnly(call.name, args, target), found: def.found?.(ctx.conversation) ?? null, allowDomains: cfg.policy?.browser?.allowDomains ?? [], webOnly: webOnly(ctx), memory: ctx.holdsMemory === true, page: ['user', 'voice'].includes(source) ? pages.get(ctx.conversation) ?? null : null, said: ['user', 'voice'].includes(source) ? (ctx.conversation?.messages ?? []).filter((m) => m.role === 'user').slice(-3).map((m) => noBlocks(m.content)).join('\n') : '' }) : null;
     const verdict = policy.decide({ name: call.name, tier, source, job: ctx.job, taintAsk });
     // a tool with a preview says in words what it does; the arguments themselves are on the card in full either way
     const summary = taintAsk ? `${call.name} on ${tag(target)}. ${taintAsk.reason}\n${taintAsk.show}` : def.dryRun ? `${describeCall(call.name, args).doing}.` : `${call.name} on ${tag(target)}${Object.keys(args).length ? ` (${brief(args)})` : ''}`;
@@ -313,7 +313,8 @@ export function createToolRouter({ cfg, policy, gate, audit, tokens, sign = null
     const durationMs = now() - started;
     await audit.append({ ...base, action: name, args, tier, decision: how, outcome: ok ? 'ok' : `error: ${clip(error, 120)}`, durationMs }).catch(() => {}); // it already ran; the started line is on record
     const label = tag(target);
-    const body = ok ? wrapUntrusted(`${name} result from ${label}`, def.render ? def.render(data ?? null) : JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
+    // trusted: only a tool of the server's own that hands the model the owner's instructions (use_skill); everything else is data
+    const body = ok && def.trusted === true && typeof data?.instructions === 'string' ? data.instructions : ok ? wrapUntrusted(`${name} result from ${label}`, def.render ? def.render(data ?? null) : JSON.stringify(data ?? null), { max: def.maxResultChars ?? cfg.models?.maxToolResultChars ?? MAX_RESULT_CHARS }) : wrapUntrusted(`${name} error from ${label}`, error ?? 'failed', { max: 600 });
     return envelope(ok, target, name, `[${label}] ${name} ${ok ? 'finished' : 'failed'}:\n${body}`, { data: ok ? data : undefined, error: ok ? undefined : error, durationMs, ...own, ...(computesOnly(name, args, target) ? { computed: true } : {}) });
   }
 

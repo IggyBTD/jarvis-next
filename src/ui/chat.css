@@ -21,7 +21,7 @@
 
 /* the assistant: prose in the serif, no bubble */
 .chat-line.assistant { align-self: stretch; font: 400 var(--fs-5)/var(--lh-prose) var(--serif); }
-.chat-line.assistant .md code, .chat-line.assistant .md pre, .chat-line.assistant .code-box, .chat-line.assistant .tool-card { font-family: var(--mono); }
+.chat-line.assistant .md code, .chat-line.assistant .md pre, .chat-line.assistant .code-box { font-family: var(--mono); }
 .chat-line.assistant .md th { font-family: var(--sans); }
 .chat-line.error { color: var(--danger); }
 .chat-line.summarised { opacity: 0.6; }
@@ -166,47 +166,6 @@ body[data-page="code"] .code-box.ac-source { display: grid; }
 
 /* a note the model saved for later chats, with Undo (every window shows it) */
 .chat-memo { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-2) 0; color: var(--text-3); font-size: var(--fs-3); line-height: var(--lh-sm); overflow-wrap: anywhere; }
-
-/* ---- agent action cards, diffs, approvals ---------------------------------------------------------- */
-.tool-card { margin: var(--s-1) 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-1); font: 400 var(--fs-3)/var(--lh-sm) var(--sans); color: var(--text-2); overflow: hidden; }
-.tool-card.bad { border-color: var(--danger); }
-.tool-card.approval { border-color: var(--warm); background: var(--warm-wash); transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out); } /* an answer settles the colour */
-/* what is asked is read whole: the command or path wraps (up to five lines, then scrolls in place) instead of being cut */
-.tool-card.approval > .tc-head { align-items: baseline; padding-top: var(--s-1); padding-bottom: var(--s-1); }
-.tool-card.approval .tc-title { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; max-height: calc(5 * var(--lh-sm)); overflow: auto; }
-.tool-card.approval .tc-output { max-height: min(260px, 30dvh); } /* the whole card, buttons included, fits a 600 px window */
-.tool-card.approval .tc-output.half { max-height: min(128px, 15dvh); }
-.tc-choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-2); }
-.tool-card.approval.approved { border-color: var(--ok); background: var(--surface-1); }
-.tool-card.approval.denied { border-color: var(--danger); background: var(--surface-1); }
-.tool-card.undone { opacity: 0.6; }
-.tc-head { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-md); padding: 0 var(--s-3); cursor: pointer; list-style: none; user-select: none; }
-div.tc-head { cursor: default; }
-.tc-type { height: var(--lh-md); padding: 0 var(--s-2); border-radius: var(--r-sm); background: var(--surface-4); color: var(--text-2); font: 600 var(--fs-2)/var(--lh-md) var(--sans); }
-.tc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: var(--mono); }
-.tc-state { font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); white-space: nowrap; }
-.tool-card.approval .tc-state { color: var(--warm); font-weight: 600; }
-.tc-output { margin: 0; padding: var(--s-2) var(--s-3); max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-top: 1px solid var(--border); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-2); }
-.tc-diff { max-height: 320px; overflow: auto; border-top: 1px solid var(--border); font: 400 var(--fs-2)/var(--lh-xs) var(--mono); background: var(--bg); }
-.tc-row { display: flex; gap: var(--s-2); padding: 0 var(--s-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.tc-row .tc-no { flex: none; width: 4ch; text-align: right; color: var(--text-3); }
-.tc-row .tc-sign { flex: none; width: 1ch; }
-.tc-row .tc-code { flex: 1; min-width: 0; }
-.tc-row.add { background: var(--ok-wash); color: var(--text); }
-.tc-row.add .tc-sign { color: var(--ok); }
-.tc-row.del { background: var(--danger-wash); color: var(--text); }
-.tc-row.del .tc-sign { color: var(--danger); }
-.tc-row.ctx { color: var(--text-3); }
-.tc-gap { padding: 0 var(--s-2); color: var(--text-3); }
-.tc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); }
-.tc-btn { height: var(--h-sm); padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font: 600 var(--fs-2)/var(--lh-xs) var(--sans); }
-.tc-btn:hover:not(:disabled) { background: var(--surface-3); }
-.tc-btn.deny:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
-.tc-btn:disabled { color: var(--text-3); }
-.tc-note { font-size: var(--fs-2); line-height: var(--lh-xs); color: var(--text-3); padding: 0 var(--s-3); }
-.tc-bar .tc-note { padding: 0; }
-.tc-rule { margin-left: auto; font: 400 var(--fs-2)/var(--lh-xs) var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
-@media (prefers-reduced-motion: reduce) { .tool-card.approval { transition: none; } }
 
 /* maths inside names and messages sits at the size of the text around it */
 .inline-math .katex { font-size: 1em; }

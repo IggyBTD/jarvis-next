@@ -3,7 +3,7 @@
 // button, is dragged to another place, and shrinks when there are many; closing the last one closes the panel. The panel's own tabs and
 // their order come back after a restart (a terminal does not: its shell is gone).
 import { getArtifact, keyOf, isVisible, onArtifactsChange } from './artifacts.js';
-import { chatLock, serverMode } from './server-link.js';
+import { chatLock } from './server-link.js';
 import { parseCsv } from '../../shared/table.js';
 import { buildSrcdoc } from './artifact-renderer.js';
 import { renderMarkdown, highlightCode } from './markdown.js';
@@ -142,7 +142,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defau
 window.addEventListener('message', (e) => { if (full && e.data?.jarvis === 'restore' && e.source === document.querySelector('.av.is-full .wb-frame')?.contentWindow) leaveByEsc(); });
 document.addEventListener('jarvis:page', () => full?.leave());
 document.addEventListener('jarvis:workspace', () => full?.leave());
-document.addEventListener('jarvis:approval', () => { if (currentPage() !== 'code') full?.leave(); }); // on the Chat page the request is a card in the conversation, which would be covered
 
 export function artifactView(id) {
   const el = document.createElement('div');
@@ -209,24 +208,16 @@ export function artifactView(id) {
     setIconBtn(copyBtn, ok ? 'check' : 'close', ok ? 'Copied' : 'Failed');
     setTimeout(() => setIconBtn(copyBtn, 'copy', 'Copy'), 1200);
   });
-  // Save: native Save dialog + write in the desktop app; plain download when run in a browser.
-  saveBtn.addEventListener('click', async () => {
+  // Save: a download.
+  saveBtn.addEventListener('click', () => {
     const a = getArtifact(id);
     const name = fileNameFor(a);
     const { content } = a.versions[state.idx];
     let ok = true;
     try {
-      if (window.__TAURI_INTERNALS__) {
-        const { save } = await import('@tauri-apps/plugin-dialog');
-        const { writeTextFile } = await import('@tauri-apps/plugin-fs');
-        const path = await save({ defaultPath: name });
-        if (!path) return; // cancelled
-        await writeTextFile(path, content);
-      } else {
-        const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
-        Object.assign(document.createElement('a'), { href: url, download: name }).click();
-        URL.revokeObjectURL(url);
-      }
+      const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
+      Object.assign(document.createElement('a'), { href: url, download: name }).click();
+      URL.revokeObjectURL(url);
     } catch (e) {
       console.warn('[jarvis] save failed:', e);
       ok = false;
@@ -387,13 +378,10 @@ function closeTab(id) {
 }
 
 let count = 0;
-// Only the classic design without the server still uses the old picture view on the Intel page; everywhere else the panel's Browser tab is the browser.
-const pathToClassic = () => !!$('page-intel') && !window.jarvisTabs && !serverMode();
 // One of the panel's own tabs: goes to it when it is open, else opens it (at: the place of the tab it replaces).
 function openOwn(kind, at = null) {
   const k = KINDS.get(kind);
   if (!k) return;
-  if (kind === 'browser' && pathToClassic()) { if (at) closeTab(at); setPage('intel'); document.dispatchEvent(new CustomEvent('jarvis:intel-open', { detail: { tab: 'playwright' } })); return; }
   const id = k.many ? `${kind}:${++count}` : kind;
   if (!tabs.has(id)) {
     const fixed = $(`ws-${kind}`);
@@ -578,7 +566,7 @@ split.addEventListener('keydown', (e) => {
 
 // after the other modules have loaded: a tab that comes back may need them
 queueMicrotask(() => {
-  const back = (Array.isArray(saved?.open) ? saved.open : ['overview']).filter((id) => KINDS.has(id) && !(id === 'browser' && pathToClassic()));
+  const back = (Array.isArray(saved?.open) ? saved.open : ['overview']).filter((id) => KINDS.has(id));
   back.forEach((id) => openOwn(id));
   if (!tabs.size) { if (isWhiteboardMode()) openOwn('new'); } else activate(tabs.has(saved?.active) ? saved.active : [...tabs.keys()][0]);
 });

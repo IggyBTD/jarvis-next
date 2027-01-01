@@ -1,4 +1,4 @@
-// The rules for a chat's name, the same for the server (server/core/chat-names.js) and local mode (src/core/chat-ui.js).
+// The rules for a chat's name, used by the server (server/core/chat-names.js) and the app.
 
 // A name is looked at again after the person's 3rd, 8th and then every 10th message. at: how many messages there were at the last look.
 export function nameDue(at, messages) {

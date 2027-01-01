@@ -442,6 +442,20 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - RV-52 The offline copy of the app is saved whole or not at all, so a build cannot leave a phone with half an app.
 - RV-53 After an update the Mac installs new packages and restarts its agent itself; a failed install is tried again. The Mac bundle now has the package of the Terminal tab.
 
+## The server is the only brain (branch claude/server-only, 2026-12-30)
+
+- SO-01 (RV-43) What only the app without the server had is moved first, then that app goes. The inventory is docs/server-only.md. LM Studio stays: the server runs the model through it.
+- SO-02 Skills (`server/core/skills.js`): read from `skills/` of this install and from nowhere else; only the owner writes there, no tool may. Their names stand in the stable start of the prompt; `use_skill` is the one tool whose result is not wrapped as untrusted. A chat keeps what he typed ("/review the diff"), not the text of the skill.
+- SO-03 `web_search` and `web_fetch` (`server/core/web-tools.js`) follow the rules of the browser tools: T1, public addresses only, checked on every redirect and in the connection's own lookup, the result untrusted. In a tainted chat a search, its results and an address he named run; any other address asks, in every mode. The internet switch of the app takes both away; the browser tools do not look at it.
+- SO-04 The instructions of a project were kept by the server and never given to the model. Now they stand in the prompt of its chats.
+- SO-05 (`server/core/chat-edit.js`) Going back cuts the chat before a message of his and gives its words and images back (Retry, Edit). What he read stays known: a chat keeps its taint, also when the page or mail that caused it was cut away, and a copy has it too. What programs changed on the computer is not undone by it; a coding task has its own Undo.
+- SO-06 A question on the side (`/btw`) has no tools and is saved nowhere. It waits for the model between two steps.
+- SO-07 What no longer fits in the window of the model is summarised after the reply, when nobody needs the model, and the notes stand first in the request; `/compact` does it at once. He always sees the whole chat. In a chat that read outside text the notes are wrapped as untrusted, as that text was.
+
+- SO-08 The window without a server does nothing but say so: there is no switch and no fallback, and an old saved "off" is ignored. What is typed stays.
+- SO-09 Left behind on purpose, because the server has its own or safer way: the model running any shell command by itself (the coding agent does that, and asks), typed routines without a model, unloading the model in game mode, rules per command ("Always allow"), the hooks, the choice of voice and speed from the chat, F8 and F9. Instruction files of a project folder (`CLAUDE.md`) are read by the coding agent only: a downloaded project would else give JARVIS orders.
+- SO-10 The commits from before 22 November 2026 were joined to the history again by a merge that takes none of their files.
+
 ## Fixes from the owner's list (2027-01-01)
 
 - FX-01 A code fence that opens straight on an artifact with id, type and title is dropped: Qwen 4 wraps the real thing in ```html although the prompt forbids it. A tag shown as an example (no title, or text before it inside the fence) is still text.

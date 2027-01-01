@@ -1,19 +1,13 @@
 // The permission mode, as plain text under the input (every page): Auto, Manual, Accept edits, Plan, Bypass
-// permissions. It looks like text until you hover it (then a button outline); a click opens the five modes. With the JARVIS server on, the
-// server holds and enforces the mode (opencode-bridge.js) and tells every app; without it the choice is only kept here (Plan still
-// switches the old local plan mode).
+// permissions. It looks like text until you hover it (then a button outline); a click opens the five modes. The server holds and enforces the
+// mode (opencode-bridge.js) and tells every app.
 import { MODES, DEFAULT_MODE, MODE_LABELS, MODE_HINTS } from '../../shared/permission-modes.js';
-import { state, onLink, serverMode, isOnline, setPermissionMode } from './server-link.js';
-import { setPlanMode, setPermMode, onPlanMode } from './work-state.js';
+import { state, onLink, isOnline, setPermissionMode } from './server-link.js';
 
-const KEY = 'jarvis.mode';
 const chip = document.getElementById('mode-chip');
 const menu = document.getElementById('mode-menu');
-const saved = () => { try { const v = localStorage.getItem(KEY); return MODES.includes(v) ? v : DEFAULT_MODE; } catch { return DEFAULT_MODE; } };
-let local = saved();
+export const getMode = () => (MODES.includes(state.permissionMode) ? state.permissionMode : DEFAULT_MODE);
 let before = DEFAULT_MODE; // the mode Plan was switched on from, to go back to
-const keep = (m) => { local = m; try { localStorage.setItem(KEY, m); } catch { /* storage blocked */ } };
-export const getMode = () => (serverMode() && MODES.includes(state.permissionMode) ? state.permissionMode : local);
 
 function paint() {
   const now = getMode();
@@ -21,21 +15,18 @@ function paint() {
   chip.title = `Permissions: ${MODE_HINTS[now]}`;
   chip.dataset.mode = now;
   menu.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.mode === now)));
-  setPlanMode(now === 'plan');
-  setPermMode(now === 'manual' ? 'careful' : 'normal'); // local mode: Manual asks before every change (action-runner.js effect floor)
 }
-// Resolves to whether the mode holds now. With the server that is its word, never this window's guess: it can refuse (no PIN, a device that may
+// Resolves to whether the mode holds now. That is the server's word, never this window's guess: it can refuse (no PIN, a device that may
 // not), and what is sent next must not run under the old mode.
 export function setMode(m) {
   const was = getMode();
   if (m === 'plan' && was !== 'plan') before = was;
-  if (!serverMode()) { keep(m); paint(); return Promise.resolve(true); }
   if (was === m) return Promise.resolve(true);
   if (!isOnline()) return Promise.resolve(false);
   return new Promise((done) => {
     let timer = 0;
     const off = onLink((e) => { if (e?.type === 'mode' || e?.type === 'server-error' || e?.type === 'status') end(); });
-    const end = () => { clearTimeout(timer); off(); const ok = state.permissionMode === m; if (ok) keep(m); paint(); done(ok); };
+    const end = () => { clearTimeout(timer); off(); paint(); done(state.permissionMode === m); };
     timer = setTimeout(end, 4000);
     setPermissionMode(m);
   });
@@ -72,11 +63,5 @@ if (chip && menu) {
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !e.target.closest('#mode-wrap')) setMenu(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setMenu(false); chip.focus(); } });
   onLink((e) => { if (e?.type === 'mode' || e?.type === 'state') paint(); });
-  // plan mode ended or began somewhere else (a plan was approved, a new chat): the chip says so, and a reload does not bring it back
-  onPlanMode((on) => {
-    if (on === (getMode() === 'plan')) return;
-    if (!serverMode()) { if (on) before = local; keep(on ? 'plan' : before === 'plan' ? DEFAULT_MODE : before); }
-    paint(); // with the server its mode stands
-  });
   paint();
 }

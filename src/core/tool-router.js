@@ -1,6 +1,6 @@
 // Splits a streamed reply into chat text and artifacts.
 //
-// Artifact convention (see config/system-prompt.md):
+// Artifact convention (see config/server/prompts/ui.md):
 //   <jarvis-artifact id="kebab-id" type="html|svg|mermaid|chart|markdown|code" title="..." lang="py">
 //   ...content...
 //   </jarvis-artifact>
@@ -89,7 +89,7 @@ function unfence(content) {
 const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 // A saved reply can carry the reason it ended in its own words: they are for the model. Shown, they are a note under the reply, as when it
-// happened: { text, ended }. The first is the server's (orchestrator.js), the others are local mode's (chat-ui.js).
+// happened: { text, ended }. The first is the server's (orchestrator.js), the others are in chats saved before 2027.
 export function splitEnding(text) {
   const m = /\s*(?:\[(The reply was cut off by the output limit\.)\]|\((Stopped) by the user\.\)|\((Cut off: [\s\S]*)\)|\(No answer: ([\s\S]*)\))$/.exec(text);
   return m ? { text: text.slice(0, m.index), ended: m[1] ?? m[2] ?? m[3] ?? `Could not reach the model: ${m[4]}` } : { text, ended: '' };

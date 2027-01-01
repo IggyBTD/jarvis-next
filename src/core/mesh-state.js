@@ -17,16 +17,10 @@ let nextRetarget = 0;
 let depth = 0.8;      // swell depth variation per "syllable group"
 let depthTarget = 0.8;
 let external = null;  // real level from a future TTS volume tracker
-let thinking = false;
 let level = 0;        // smoothed value the renderer reads
 
 export function pulse() {
   holdLeft = HOLD;
-}
-
-export function setThinking(value) {
-  if (value && !thinking) document.dispatchEvent(new CustomEvent('jarvis:thinking')); // Jarvis Mode says so (jarvis-activity.js)
-  thinking = value;
 }
 
 export function setSpeechLevel(value) {
@@ -58,8 +52,7 @@ export function updateLevel(dt, t) {
   const osc = 0.5 + 0.5 * Math.sin(phase);
   const speech = activity * SPEECH_PEAK * (0.2 + 0.8 * depth * osc);
 
-  const idle = thinking ? 0.1 + 0.06 * Math.sin(t * 2.2) : 0;
-  const target = external ?? Math.max(speech, idle);
+  const target = external ?? speech;
   level += (target - level) * Math.min(1, dt * 9);
   return level;
 }

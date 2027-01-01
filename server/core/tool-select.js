@@ -64,6 +64,7 @@ const WORDS = {
     near('school', 'account|messages?'), String.raw`\b(?:anything|any|new|something) (?:\w+ )?from (?:the |my )?school\b`, near('citas?', 'medico|dentista|tengo|pide|anade|cancela|hoy|manana|proxima|a las'), String.raw`\breply (?:to|saying|and say|that)\b`, near('invite|invitation|invitacion', 'accept|decline|send|event|envia|acepta|accepte|envoie'), near('courriers?|borrador|brouillon', 'mes|nouveaux?|lire|guarda|envia|envoie|enregistre|carpeta')],
 };
 // The tools of a group that are not in every chat from the start (BASE) stand in a group of their own, asked for by the same words.
+WORDS.web = WORDS.browser; // web_search and web_fetch come with the browser's words
 for (const c of ['apps', 'workspaces', 'audio', 'power', 'performance', 'files', 'time']) WORDS[`${c}_more`] = WORDS[c];
 const COMPILED = Object.fromEntries(Object.entries(WORDS).map(([cat, list]) => [cat, list.map((s) => new RegExp(s, 'im'))]));
 

@@ -1,7 +1,7 @@
 // The greeting as the app uses it: greetings.js picks, this keeps what was said and the last facts from the server's
 // calendar (GET /api/day). The line never waits for the server: what arrives is for the next time.
 import { greeting, dayKey } from './greetings.js';
-import { serverMode, serverFetch, onLink, isOnline, getConvId, chatLock } from './server-link.js';
+import { serverFetch, onLink, isOnline, getConvId, chatLock } from './server-link.js';
 import { getSwitches } from './switches.js';
 import { newDraft } from './drafts.js';
 
@@ -10,7 +10,7 @@ const FRESH_MS = 15 * 60_000;
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? null; } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } };
 
-const allowed = () => serverMode() && getSwitches().internet;
+const allowed = () => getSwitches().internet;
 let asked = 0;
 async function refresh() {
   if (!allowed() || Date.now() - asked < FRESH_MS) return;
@@ -28,7 +28,7 @@ refresh();
 let next = null;          // from the server, not on screen yet
 let shown = read(THREAD); // { id, text, conv, day }: it was, in that new chat; a reload shows it there again. conv null: held back by a private chat
 async function askThread() {
-  if (!serverMode() || !isOnline()) return;
+  if (!isOnline()) return;
   try {
     const res = await serverFetch('/memory/greeting');
     const { thread } = res.ok ? await res.json() : {};
@@ -51,7 +51,7 @@ async function checkThread() {
 }
 export const shownThread = () => (shown && newDraft() === 'new-chat' && shown.conv === getConvId() ? shown : null);
 // The follow-up that may greet the open chat. One that a private chat held back waits for the next ordinary one, that day.
-export const followUp = () => (newDraft() !== 'new-chat' || !serverMode() || chatLock.status !== 'open' ? null : shownThread() ?? (shown && !shown.conv && shown.day === dayKey(new Date()) ? shown : next));
+export const followUp = () => (newDraft() !== 'new-chat' || chatLock.status !== 'open' ? null : shownThread() ?? (shown && !shown.conv && shown.day === dayKey(new Date()) ? shown : next));
 export function holdThread() { if (shownThread()) { shown.conv = null; write(THREAD, shown); } }
 // A greeting is on screen, for the person to see. The server is told once, when it was the follow-up.
 export function greetingSeen(text) {

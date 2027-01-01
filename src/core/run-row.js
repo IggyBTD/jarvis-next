@@ -164,13 +164,7 @@ export function createRun(host, { still = false, open = null } = {}) {
         say(q('.step-name'), s === 'ok' ? did : doing);
         q('.step-flag').textContent = r.flag ?? STATE_WORD[s];
         const out = q('.step-detail');
-        if (r.card) { // the local app draws a file change or a command itself, with its Undo
-          const card = r.card.querySelector('.tool-card') ?? r.card;
-          card.open = true;
-          q('.step-args')?.remove();
-          q('.step-body').querySelectorAll('.step-part').forEach((n) => n.remove());
-          out.replaceWith(card);
-        } else if (out) {
+        if (out) {
           const text = r.detail ?? '';
           out.innerHTML = result(text);
           if (!text) out.textContent = s === 'running' ? 'Running' : s === 'queued' ? 'Waiting for your approval' : s === 'denied' || s === 'stopped' ? 'Did not run' : 'No output';

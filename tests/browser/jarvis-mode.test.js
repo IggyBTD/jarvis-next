@@ -373,42 +373,6 @@ test('the classic design has it too', async () => {
   await p.close();
 });
 
-test('without the server: the same buttons, with no voice service the person is told, replies are shown, and a request floats on top', async () => {
-  const p = await (await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: 'dark', permissions: ['microphone'] })).newPage(); p.setDefaultTimeout(8000);
-  p.on('pageerror', (e) => errors.push(`local: ${e.message}`));
-  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, key = 'ternary-bonsai-2.5-27b';
-  await p.route('http://localhost:1234/**', (r) => { // a stand-in for LM Studio: the real one is never asked
-    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
-    if (!r.request().url().endsWith('/v1/chat/completions')) return r.fulfill({ headers, json: { data: [], models: [{ key, type: 'llm', max_context_length: 40960, loaded_instances: [{ id: key, config: { context_length: 40960 } }] }] } });
-    return r.fulfill({ headers: { ...headers, 'Content-Type': 'text/event-stream' }, body: 'data: {"choices":[{"delta":{"content":"At your service, sir. As ever."}}]}\n\ndata: [DONE]\n\n' });
-  });
-  await p.addInitScript(() => localStorage.setItem('jarvis.voice.port', '18799')); // nobody listens there
-  await p.goto(`http://localhost:${VITE_PORT}/index.html`); await p.waitForSelector('#jm-talk', { state: 'attached' });
-  await p.keyboard.press('Control+Shift+J'); await p.waitForFunction(() => document.body.dataset.page === 'jarvis' && !document.querySelector('.jw-overlay'));
-  const cap = () => p.textContent('#jm-caption');
-  await p.click('#jm-talk');
-  await waitFor(async () => /Voice is off: .*npm run voice/.test(await cap()));
-  assert.equal(await p.getAttribute('#jm-talk', 'aria-pressed'), 'false');
-  await p.click('#jm-keys'); await p.keyboard.type('are you there'); await p.keyboard.press('Enter');
-  await waitFor(async () => await cap() === 'At your service, sir. As ever.');
-  await waitFor(async () => /npm run voice/.test(await p.textContent('#toast')));
-  await p.keyboard.press('Escape');
-  const answer = p.evaluate(async () => { // what chat-ui.js does when an action needs a yes
-    const { approvalCard } = await import('/src/core/tool-cards.js');
-    const card = approvalCard({ name: 'run_command', args: { command: 'dir' } });
-    document.getElementById('chat-output').append(card.el);
-    document.dispatchEvent(new CustomEvent('jarvis:approval', { detail: { el: card.el } }));
-    return card.answer;
-  });
-  await p.waitForSelector('#page-jarvis .cli-float-panel.approval');
-  await p.waitForTimeout(300); await shot('approval-local', p);
-  await p.click('.cli-float-panel.approval .cli-act.deny');
-  assert.equal(await answer, 'deny');
-  await p.keyboard.press('Escape'); await p.waitForFunction(() => document.body.dataset.page === 'chat');
-  assert.equal(await p.locator('#page-chat #cli-float').count(), 1);
-  await p.context().close();
-});
-
 test('a press sends a ripple that fades out before the canvas ends: its edge is never seen', async () => {
   if (!await on()) await enter();
   const b = await page.locator('.jm-sphere').boundingBox();

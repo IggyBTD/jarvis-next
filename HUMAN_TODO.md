@@ -38,7 +38,7 @@ New-NetFirewallRule -DisplayName "JARVIS server" -Direction Inbound -Protocol TC
 ## 5. Mac
 ```bash
 xcode-select --install
-# install Node 22+, Rust and the Tauri prerequisites, then:
+# install Node 22+, then:
 git clone <your private remote> ~/jarvis && cd ~/jarvis   # not inside iCloud Desktop or Documents
 npm install
 node scripts/install.js --os darwin --apply
@@ -68,7 +68,7 @@ The voice sidecar (`sidecars/voice`, port 8765) now serves the OpenAI-style rout
 ## 10. Other decisions
 - Decide whether the PC should wake for the 07:00 digest (BIOS wake timer) or stay on.
 - Sync method between machines: a private git remote.
-- Desktop build: `npm run tauri build` on each OS. Store the UI token in the OS keychain (see docs/setup-mac.md); the browser build keeps it in localStorage.
+- The window: `npm run window` on the PC (Rust); the launcher then uses it instead of Chrome.
 
 ## 11. Light Mac setup (the short path)
 1. On the PC: `node scripts/make-mac-bundle.js` (makes `dist-mac\jarvis-mac.zip`, about 80 KB) and `node scripts/client-link.js` (the link for the Mac browser; treat it like a password).
@@ -152,7 +152,7 @@ Restart the server and the agents first. Update the Mac too.
    - Two windows of one program (two Word documents): let him work in one, click on the other while he works. He must stop and look again.
    - Type in another window while he starts a step: your letters must not land in his program.
    - If he now asks too often in a program you use a lot (rekordbox, Spotify), write down which step.
-5. The app without the server, on Windows (nothing of this could be built for Windows here): `cd src-tauri && cargo test --lib`. Then let him run `npm run dev` in a project and press Stop: no `node` of it may stay in the Task Manager. A command that prints é or ñ must show them.
+5. (Gone: the app without the server was removed.)
 6. Voice: press and let go of F8 quickly with the microphone off (the light of the microphone must go out). Leave Jarvis Mode while Windows asks for the microphone, then allow it: it must not stay on. Say "switch to the Mac", then "ok what is the weather": he must answer the weather and stay on the PC.
 7. Accounts: "Connect again" on School, and pick the Personal address in Google's window: he must refuse. The digest the next morning must have the calendars and mail of all accounts.
 8. Scripts, on the PC: open VS Code on this folder and run `npm run dev` in another project, then `Stop-Jarvis`: both must stay, and JARVIS must be gone. Then `Start-Jarvis` again.
@@ -165,3 +165,15 @@ Restart the server and the agents first. Update the Mac too.
 15. Backup: `node scripts/backup-data.js`, stop JARVIS, then `node scripts/backup-data.js <name of the folder it made>`. Reminders, memory and accounts must be there afterwards, and your phone must still be paired.
 16. Mac: open the app once after this update (it installs packages by itself, which takes a minute), then the Terminal tab must open a shell.
 17. Phone, if it is on the home screen: open it twice while the PC is on, then once with the PC off. It must open and say that it is not connected.
+
+## 18. The server is the only way (branch claude/server-only)
+
+Before you switch: `node scripts/backup-data.js`. Then `npm install` and restart everything with `Start-Jarvis`, on the PC and on the Mac.
+
+1. Chats, memories and rules that were made only in the old app without the server are not copied to the server. The files stay where they were (`data/sessions/`, `memory/`).
+2. Start from the JARVIS NEXT shortcut: the app opens and is connected. Stop the server: the app must say so, and what you type must stay in the field.
+3. Retry and Edit on a message with a picture, Duplicate in the chat list, `/btw what did I just ask` while he is writing, `/compact` in a long chat.
+4. `/` shows your skills; run one with a task. Ask him something that needs a web search, then switch Internet off and ask again.
+5. Pick another model in the model menu, with vision on and off, then Load.
+6. The microphone button and Ctrl+Space. F8 and F9 are gone.
+7. Write in a project chat something its instructions decide (for example the language): he must follow them now.

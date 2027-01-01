@@ -1,12 +1,12 @@
 // The panel's Browser tab: a real Chrome on the active computer, shown live and driven from here (sidecars/browser-guard/view.js on the other
 // end). It has the person's pages and JARVIS's side by side; both can be watched and used. The picture comes as a stream of frames drawn on a
 // canvas; the mouse, the keys, choices, questions and files go back. What Chrome would open as a window of its own (a choice list, a question,
-// the menu of the right button) is drawn here. The classic design has its simpler view on the Intel page (browser-view.js).
+// the menu of the right button) is drawn here. The classic design also shows it on its Intel page (intel-page.js).
 // In JARVIS's own window on this PC there is no picture: the tabs are real browser views of the window (panel-web.js), shared by the person and
 // JARVIS. The strip, the bar and the notices are the same; what they do goes to the window, and the person can lend JARVIS a tab there.
 import { pageZoom } from './zoom.js';
 import { icon } from '../icons/index.js';
-import { serverFetch, serverMode, state as link, onLink, isOnline } from './server-link.js';
+import { serverFetch, state as link, onLink, isOnline } from './server-link.js';
 import { el } from './panel-ui.js';
 import { hasTabs, tell, follow } from './panel-web.js';
 import { record as remember } from './browser-history.js';
@@ -76,7 +76,7 @@ function create() {
     if (real !== hasTabs()) { stop(); real = hasTabs(); now = { tabs: [], shown: null, width: 1000, height: 700 }; canvas.dataset.on = ''; box.toggleAttribute('data-real', real); past.close(); pastBtn.hidden = !real; }
     if (real) { startReal(); return; }
     if (on) { size(); canvas.focus({ preventScroll: true }); return; }
-    if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
+    if (!isOnline()) { blank('The browser needs the JARVIS server.'); return; }
     on = true;
     ctl = new AbortController();
     const mine = ctl;
@@ -123,7 +123,7 @@ function create() {
     }
     if (!on) { on = true; tell('hello'); view.start(); } else view.look();
     if (now.ready) { if (page()) tell('in'); return; }
-    if (!serverMode() || !isOnline()) { blank('The browser needs the JARVIS server.'); return; }
+    if (!isOnline()) { blank('The browser needs the JARVIS server.'); return; }
     const r = await post({ type: 'window' }).catch((e) => ({ reason: e.message })); // wakes the helper, whose proxy every page goes through
     if (r.window) paint(); else if (real && on && !now.ready) blank(r.reason ?? 'The browser helper of this computer does not know this window yet. Restart JARVIS\'s helper.', true);
   }
@@ -367,7 +367,7 @@ function create() {
     const w = stage.clientWidth, h = stage.clientHeight, dpr = Math.min(4, Math.max(0.5, (window.devicePixelRatio || 1) * pageZoom()));
     if (w < 40 || h < 40 || (!force && sized === `${w} ${h} ${dpr}`)) return;
     sized = `${w} ${h} ${dpr}`; ratio = dpr;
-    send({ t: 'size', w, h, dpr, near: /^(127\.0\.0\.1|localhost|tauri\.localhost)$/.test(location.hostname) });
+    send({ t: 'size', w, h, dpr, near: /^(127\.0\.0\.1|localhost)$/.test(location.hostname) });
   }
   let later = 0;
   const resized = () => { clearTimeout(later); later = setTimeout(size, 120); };

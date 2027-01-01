@@ -1,7 +1,7 @@
 // What the plus of the panel can open, and what each of these tabs shows. whiteboard.js owns the strip and calls mount() the first time a
 // tab is opened: mount(pane, { id, close, title }) fills the pane and may return { show, dispose }. Tabs with an element of their own in the
 // page (Overview, System, Server) have none. many: every pick opens another one (terminals).
-import { serverFetch, serverMode, state, onLink } from './server-link.js';
+import { serverFetch, isSetUp, NOT_SET_UP, state, onLink } from './server-link.js';
 import { icon } from '../icons/index.js';
 import { highlightCode } from './markdown.js';
 import { el } from './panel-ui.js';
@@ -20,7 +20,7 @@ export const KINDS = new Map([
 export const kindOf = (id) => KINDS.get(String(id).split(':')[0]);
 
 const ask = async (path) => {
-  if (!serverMode()) throw new Error('This needs the JARVIS server. Turn it on in Settings.');
+  if (!isSetUp()) throw new Error(NOT_SET_UP);
   const r = await serverFetch(`/project/${path}`).catch(() => null);
   const j = await r?.json().catch(() => null);
   if (!r?.ok) throw new Error(j?.error ?? 'The JARVIS server did not answer.');
@@ -55,7 +55,7 @@ function mountNew(pane, tab) {
   });
   return { show: async () => {
     list.querySelector('.nt-row').focus({ preventScroll: true });
-    if (!serverMode()) return;
+    if (!isSetUp()) return;
     try { const c = await ask('changes'); list.querySelector('[data-open="changes"] .nt-extra').replaceChildren(...(c.total ? [counts(c)] : [])); } catch { /* no repository, or no answer: the row stays plain */ }
   } };
 }

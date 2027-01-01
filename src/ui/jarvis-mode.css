@@ -66,7 +66,7 @@ body[data-page="jarvis"] :is(#sidebar, #main) { display: none; }
 /* the corners: what is worth a glance, quiet. One system: the same edges, lines of --jm-row with 8 px between, a label in text-3 and its value in text-2 */
 .jm-corner { position: absolute; margin: 0; font: 400 var(--jm-text)/var(--jm-row) var(--sans); color: var(--text-3); }
 /* where the window buttons are ours they stand in the top right corner: both upper corners start under them */
-html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) { --jm-clear: calc(var(--strip-h) + var(--s-3)); }
+html[data-shell="own"] { --jm-clear: calc(var(--strip-h) + var(--s-3)); }
 .jm-tl, .jm-tr { top: max(var(--jm-edge), var(--jm-clear, 0px)); } .jm-bl, .jm-br { bottom: var(--jm-edge); }
 .jm-tl, .jm-bl { left: var(--jm-side); } .jm-tr, .jm-br { right: var(--jm-side); }
 .jm-tl { display: grid; gap: var(--s-1); }
@@ -121,10 +121,6 @@ body:has(#app-tip.on) .jm-tip { visibility: hidden; } /* the button's own hint i
 
 /* a message in the corner would cover the buttons here: it comes under the notch and what is written there */
 body[data-page="jarvis"] #toast { top: calc(var(--s-8) + var(--s-4)); bottom: auto; }
-
-/* a request to approve something (without the server; with it, it is the dialog) floats under the notch, and no message may cover it */
-#page-jarvis #cli-float { top: calc(var(--s-8) + var(--s-4)); }
-body[data-page="jarvis"]:has(.cli-float-panel.approval) #toast { top: auto; bottom: var(--s-6); }
 
 @media (forced-colors: active) {
   .jm-notch-body { fill: Canvas; }

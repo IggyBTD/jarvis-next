@@ -11,8 +11,8 @@ body.side-off #sidebar { overflow: visible; /* the fixed show button lives insid
 #titlebar { position: fixed; top: 0; right: 0; z-index: 60; display: none; user-select: none; }
 /* Our own window buttons exist only in a window without a frame: JARVIS's own on Windows (window/) and the Windows and Linux desktop app; everywhere else the window already has them (see window-controls.js). --wc-w is the room the strips leave for them. */
 :root { --wc-w: 0px; }
-html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) { --wc-w: 96px; }
-html:is([data-shell="tauri"]:not([data-os="mac"]), [data-shell="own"]) #titlebar { display: flex; }
+html[data-shell="own"] { --wc-w: 96px; }
+html[data-shell="own"] #titlebar { display: flex; }
 .window-controls-cluster { display: flex; height: var(--strip-h); }
 .win-control-btn { position: relative; width: var(--h-md); height: var(--strip-h); display: grid; place-items: center; padding: 0; background: none; border: solid transparent; border-width: calc((var(--strip-h) - var(--s-5)) / 2) var(--s-1); border-radius: var(--r-md); background-clip: padding-box !important; /* the lit box is 24; the whole cell takes the click, right into the corner */ color: var(--text-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .win-control-btn:hover { background: var(--surface-3); color: var(--text); }
@@ -216,7 +216,7 @@ body.ws-off .col-head { padding-right: var(--wc-w); }
 .col-nav { display: flex; gap: var(--s-1); flex: none; margin-left: calc(-1 * var(--s-2)); }
 .col-nav + .col-title-btn { margin-left: 0; }
 /* everything in a title strip is 28: 4 of air over and under it */
-:is(.side-top, .col-head, #ws-head, .intel-strip, .panel-head) .icon-btn { width: var(--h-sm); height: var(--h-sm); }
+:is(.side-top, .col-head, #ws-head, .intel-strip) .icon-btn { width: var(--h-sm); height: var(--h-sm); }
 .col-head .icon-btn:disabled { opacity: .4; pointer-events: none; }
 .col-head .icon-btn[aria-pressed="true"] { color: var(--accent); }
 .col-grow { flex: 1; align-self: stretch; }

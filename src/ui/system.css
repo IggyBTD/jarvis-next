@@ -63,7 +63,3 @@
 .model-note { font-size: var(--fs-3); line-height: var(--lh-sm); color: var(--text-3); padding: var(--s-2) 0; }
 
 /* unload: a small square button with the eject triangle, at the end of the model's name row */
-.model-eject { flex: none; width: var(--h-sm); height: var(--h-sm); border: 1px solid var(--border-strong); background: var(--surface-1); color: var(--text-2); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.model-eject:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
-.model-eject:disabled { opacity: 0.4; }
-.model-eject .icon { width: var(--icon-sm); height: var(--icon-sm); }

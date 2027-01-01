@@ -317,27 +317,6 @@ test('"I want you to create an artifact that will simulate ..." is not cut off a
   }
 });
 
-// --- the thinking note --------------------------------------------------------
-import { pulseSamples, TONE } from '../../src/core/thinking-tone.js';
-
-test('the thinking note is quiet, starts and ends at silence so it loops without a click', () => {
-  const s = pulseSamples(48000);
-  assert.equal(s.length, Math.round(48000 * TONE.period));
-  assert.equal(s[0], 0);
-  assert.ok(Math.abs(s[s.length - 1]) < 1e-3, 'ends practically silent');
-  const peak = s.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-  assert.ok(peak > 0.03 && peak <= TONE.peak, `peak ${peak}`);
-});
-
-test('the speech recognizer hears no words in the thinking note, even after a minute of it', { skip }, async () => {
-  const period = pulseSamples(16000);
-  const audio = new Float32Array(16000 + period.length * 35); // 1 s of room, then 35 repeats (about a minute)
-  for (let i = 0; i < 35; i++) audio.set(period, 16000 + i * period.length);
-  const events = await helpers.transcribe(audio, { speedup: 40, trailingSilenceS: 2 });
-  const heard = events.filter((e) => e.type === 'partial' || e.type === 'final').map((e) => e.text);
-  assert.deepEqual(heard, [], `the recognizer heard: ${JSON.stringify(heard)}`);
-});
-
 // --- only English, Spanish, French and Italian are listened for ----------------------------------
 const ALLOWED = ['en', 'es', 'fr', 'it'];
 

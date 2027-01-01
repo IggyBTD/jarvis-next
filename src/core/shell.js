@@ -9,8 +9,7 @@ import { getTelemetry, onTelemetry } from './telemetry-view.js';
 import { getModelHealth, onModelHealth } from './model-panel.js';
 import { getServices, servicesLine } from './service-status.js';
 import { SHORTCUTS } from './shortcuts.js';
-import { getPreset } from './llm-client.js';
-import { serverMode, state as link, onLink, chatLock } from './server-link.js';
+import { state as link, onLink, chatLock } from './server-link.js';
 import './chat-lock-settings.js';
 import { run } from './chat-list.js';
 import './context-menus.js';
@@ -47,7 +46,6 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--wc-w', `$
 // A control that is on (pressed, listening) carries data-active; its icon then uses the set's filled variant.
 const isOn = (b) => b.id !== 'dock-attach' && (b.getAttribute('aria-pressed') === 'true' || (b.id === 'dock-mic' && b.classList.contains('is-on')) || b.classList.contains('recording'));
 function syncActive(b) {
-  if (b.closest('#cli-float, .cli-float-panel')) return;
   const was = b.hasAttribute('data-active');
   const now = isOn(b);
   if (was === now) return;
@@ -88,7 +86,6 @@ document.addEventListener('jarvis:page', () => {
 // --- model menu ---------------------------------------------------------------------
 const chip = $('model-chip');
 const menu = $('model-menu');
-const presets = [...menu.querySelectorAll('[data-preset]')];
 // The menu opens above the chip (the chip sits at the bottom of the window); below it when there is no room above.
 const setMenu = (open) => {
   menu.hidden = !open;
@@ -99,13 +96,8 @@ const setMenu = (open) => {
   if (menu.offsetHeight > room) menu.dataset.dir = 'down';
 };
 chip.addEventListener('click', () => setMenu(menu.hidden));
-presets.forEach((b) => b.addEventListener('click', () => setMenu(false)));
 document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !e.target.closest('#model-wrap')) setMenu(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setMenu(false); chip.focus(); } });
-const syncChip = () => { $('model-chip-label').textContent = presets.find((b) => b.classList.contains('active-mode'))?.querySelector('.m-name').textContent ?? 'General'; };
-new MutationObserver(syncChip).observe(menu, { subtree: true, attributes: true, attributeFilter: ['class'] });
-syncChip();
-
 // --- composer ---------------------------------------------------------------------
 $('send-btn').addEventListener('click', () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 192)}px`; });
@@ -295,7 +287,7 @@ function paintMachine() {
   if (document.getElementById('chat-stack')?.querySelector('.chat-line')) return;
   const { data: d, offline } = getTelemetry();
   const { ctxMax } = getModelHealth();
-  const facts = [fact('Model', serverMode() ? (link.health?.model?.modelId ? prettyModelName(link.health.model.modelId) : 'server') : prettyModelName(getPreset().model))];
+  const facts = [fact('Model', link.health?.model?.modelId ? prettyModelName(link.health.model.modelId) : 'server')];
   if (ctxMax) facts.push(fact('Context', fmtK(ctxMax)));
   if (!offline && Number.isFinite(d.GPU_Temperature)) facts.push(fact('GPU', `${Math.round(d.GPU_Temperature)} °C`));
   if (!offline && Number.isFinite(d.Memory_Usage)) facts.push(fact('RAM', `${d.Memory_Usage.toFixed(1)} of ${Math.round(d.Memory_Total)} GB`));

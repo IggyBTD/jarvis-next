@@ -1,11 +1,11 @@
-// Bottom dock: microphone, attach files, internet access.
-import { getSwitches, onSwitchChange, setMic, setInternet } from './switches.js';
+// Bottom dock: microphone (talking to the server, as Ctrl+Space does), attach files, internet access, thinking.
+import { getSwitches, onSwitchChange, setInternet } from './switches.js';
+import { startTalk, stopTalk, onServerVoice, serverVoicePhase } from './server-voice.js';
 import { addFile, removeAttachment, onAttachmentsChange, currentQueue, fileCard, previewOf } from './attachments.js';
 import { setIcon } from '../icons/index.js';
-import { getThink, setThink, onEvent } from './llm-client.js';
 import { cycleMode } from './mode-ui.js';
 import { getThinking, setThinking } from './effort-ui.js';
-import { serverMode, state as link, onLink } from './server-link.js';
+import { state as link, onLink } from './server-link.js';
 
 const $ = (id) => document.getElementById(id);
 const micBtn = $('dock-mic');
@@ -14,29 +14,24 @@ const webBtn = $('dock-web');
 const fileInput = $('attach-input');
 const attachRow = $('attach-row');
 
-function paint(btn, on, glyphOn, glyphOff, titleOn, titleOff) {
-  btn.classList.toggle('is-on', on);
-  btn.classList.toggle('is-off', !on);
-  setIcon(btn.firstElementChild, on ? glyphOn : glyphOff);
-  btn.title = on ? titleOn : titleOff;
-  btn.setAttribute('aria-label', btn.title);
-  btn.setAttribute('aria-pressed', String(on));
+const talking = () => ['listening', 'opening'].includes(serverVoicePhase());
+function paintMic() {
+  const on = talking();
+  micBtn.classList.toggle('is-on', on);
+  setIcon(micBtn.firstElementChild, on ? 'arrow-up' : 'mic');
+  micBtn.title = on ? 'Send what I said' : 'Talk (press again to send)';
+  micBtn.setAttribute('aria-label', micBtn.title);
+  micBtn.setAttribute('aria-pressed', String(on));
 }
 
 function renderSwitches(s) {
-  paint(micBtn, s.mic, 'mic', 'mic_off', 'Microphone on (click to turn off)', 'Microphone off (click to turn on)');
   webBtn.setAttribute('aria-checked', String(s.internet)); // a toggle in the plus menu; the menu stays open
   webBtn.querySelector('.m-sub').textContent = s.internet ? 'This app may reach websites' : 'This app stays off the web';
 }
 
-micBtn.addEventListener('click', async () => {
-  try {
-    await setMic(!getSwitches().mic);
-  } catch (e) {
-    console.warn('[jarvis] microphone unavailable:', e);
-    micBtn.title = `Microphone unavailable: ${e.message}`;
-  }
-});
+micBtn.addEventListener('click', () => (talking() ? stopTalk() : startTalk()));
+onServerVoice(paintMic);
+paintMic();
 webBtn.addEventListener('click', () => setInternet(!getSwitches().internet));
 
 // --- attachments ---------------------------------------------------------
@@ -165,19 +160,17 @@ onAttachmentsChange((files) => {
 onSwitchChange(renderSwitches);
 renderSwitches(getSwitches());
 
-// Thinking, a toggle in the model menu. With the server on it is sent with each message (effort-ui.js); a model whose profile never thinks
-// says so and cannot be switched. Without the server it is the local setting (off by default, capped at models.json think_budget).
+// Thinking, a toggle in the model menu. It is sent with each message (effort-ui.js); a model whose profile never thinks says so and
+// cannot be switched.
 const thinkBtn = $('think-btn');
 const paintThink = () => {
-  const server = serverMode();
-  const able = !server || link.health?.model?.settings?.thinking === 'effort';
-  const on = able && (server ? getThinking() : getThink());
+  const able = link.health?.model?.settings?.thinking === 'effort';
+  const on = able && getThinking();
   thinkBtn.disabled = !able;
   thinkBtn.setAttribute('aria-checked', String(on));
   thinkBtn.querySelector('.m-sub').textContent = !able ? 'This model answers without thinking' : on ? 'Reasons first, as long as the effort allows' : 'Answers at once';
 };
-thinkBtn.addEventListener('click', () => (serverMode() ? setThinking(!getThinking()) : setThink(!getThink())));
-onEvent((e) => { if (e.type === 'think') paintThink(); });
+thinkBtn.addEventListener('click', () => setThinking(!getThinking()));
 document.addEventListener('jarvis:thinking', paintThink);
 onLink((e) => { if (['health', 'state', 'status', 'settings'].includes(e?.type)) paintThink(); });
 $('model-chip').addEventListener('click', paintThink); // current whenever the menu opens

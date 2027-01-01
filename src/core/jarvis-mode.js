@@ -1,6 +1,6 @@
 // Jarvis Mode: the whole window for JARVIS and the person's voice. The notch, the node sphere in the exact middle, a caption, a few buttons.
 // It has no conversation of its own: what is said or typed here is a message in the open chat (chat-ui.js draws it there as always), and
-// this page only shows the last line of it. Voice is the server's (server-voice.js) or, without the server, the local one (voice.js).
+// this page only shows the last line of it. The voice is the server's (server-voice.js).
 // The microphone opens with a press here and nothing else, and leaving closes it. A reload starts in the chat (the page is not kept).
 import { waveTo } from './wave-transition.js';
 import { setPage, currentPage } from './whiteboard-mode.js';
@@ -8,10 +8,8 @@ import { hydrateIcons, setIcon } from '../icons/index.js';
 import { mountLogos } from './node-mesh.js';
 import { getServices, servicesLine } from './service-status.js';
 import { getTelemetry } from './telemetry-view.js';
-import { serverMode, isOnline, onLink, state } from './server-link.js';
+import { isOnline, onLink, state } from './server-link.js';
 import { startTalk, stopTalk, hush, onServerVoice, serverVoicePhase } from './server-voice.js';
-import { startTalking, stopTalking, stopSpeaking, isSpeaking, voicePhase, onVoiceChange } from './voice.js';
-import { setMic } from './switches.js';
 import { toSpeech } from './speech-text.js';
 import { quietEnding } from './tool-router.js';
 import { sendText } from './chat-ui.js';
@@ -53,20 +51,19 @@ const activity = mountActivity(page, { onChange: () => paint() });
 
 const $ = (id) => document.getElementById(id);
 const [talkBtn, keysBtn, stopBtn, line, field, caption, live, tip] = ['jm-talk', 'jm-keys', 'jm-stop', 'jm-line', 'jm-text', 'jm-caption', 'jm-live', 'jm-tip-key'].map($);
-const dockStop = $('dock-stop'), floats = $('cli-float'), floatsHome = floats.parentElement;
+const dockStop = $('dock-stop');
 const shown = () => currentPage() === 'jarvis';
 const working = () => !dockStop.hidden; // a message is with the model (chat-ui.js)
 
-// ---- the two voices behind one set of names ----------------------------------------------------------------------------------------
-const LOCAL = { starting: 'opening', hearing: 'listening', thinking: 'thinking', speaking: 'speaking' };
-const phase = () => (serverMode() ? serverVoicePhase() : LOCAL[voicePhase()] ?? (isSpeaking() ? 'speaking' : 'idle'));
+// ---- the voice -------------------------------------------------------------------------------------------------------------------------
+const phase = serverVoicePhase;
 const talking = () => ['listening', 'opening'].includes(phase());
-const quiet = () => (serverMode() ? hush() : stopSpeaking());
+const quiet = hush;
 function begin() {
   if (working()) stop(); // talking over a reply ends it
-  (serverMode() ? startTalk : startTalking)();
+  startTalk();
 }
-const finish = () => (serverMode() ? stopTalk : stopTalking)();
+const finish = stopTalk;
 function stop() { document.dispatchEvent(new CustomEvent('jarvis:stop')); } // the reply (chat-ui.js) and, below, the speech
 document.addEventListener('jarvis:stop', () => { if (shown()) quiet(); });
 
@@ -119,7 +116,7 @@ let last = 'idle';
 function paint() {
   if (!shown()) return;
   const now = phase(), on = talking();
-  $('jm-state').textContent = (now === 'thinking' && activity.word() || WORD[now]) ?? activity.word() ?? (working() ? (writing ? 'Answering' : 'Thinking') : serverMode() && !isOnline() ? 'Offline' : 'Ready');
+  $('jm-state').textContent = (now === 'thinking' && activity.word() || WORD[now]) ?? activity.word() ?? (working() ? (writing ? 'Answering' : 'Thinking') : !isOnline() ? 'Offline' : 'Ready');
   $('jm-state').toggleAttribute('data-on', !['Ready', 'Offline'].includes($('jm-state').textContent));
   page.dataset.phase = now;
   activity.mood(now === 'transcribing' ? 'hearing' : ['listening', 'speaking'].includes(now) ? now : working() ? (writing ? 'writing' : 'thinking') : now === 'thinking' ? 'thinking' : 'idle');
@@ -143,7 +140,6 @@ function paint() {
 }
 new MutationObserver(paint).observe(dockStop, { attributes: true, attributeFilter: ['hidden'] });
 onServerVoice(paint);
-onVoiceChange(paint);
 onLink((e) => { if (e.type === 'status') paint(); });
 
 let servicesSeen = '';
@@ -176,7 +172,7 @@ function around() {
     ticks.forEach((l, i) => l.toggleAttribute('data-gone', i <= minute));
   }
   put('jm-model', $('model-chip-label')?.textContent.trim() || 'None');
-  put('jm-target', serverMode() ? state.machines[state.target]?.label ?? state.target.toUpperCase() : 'This PC');
+  put('jm-target', state.machines[state.target]?.label ?? state.target.toUpperCase());
   put('jm-chat', ($('chat-title')?.textContent.trim() || 'New chat') + (isPrivate() ? ', not remembered' : ''));
   const { data, offline } = getTelemetry();
   const v = (k) => (typeof data[k] === 'number' && Number.isFinite(data[k]) ? data[k] : null);
@@ -214,7 +210,7 @@ talkBtn.addEventListener('pointercancel', up);
 talkBtn.addEventListener('click', (e) => { if (e.detail === 0) { down(); downAt = 0; } }); // Enter, or a screen reader's press: no hold
 window.addEventListener('blur', up); // let go in another window
 
-const asking = () => document.querySelector('dialog[open], .cli-float-panel.approval');
+const asking = () => document.querySelector('dialog[open]');
 const free = () => [document.body, page, talkBtn, null].includes(document.activeElement);
 window.addEventListener('keydown', (e) => {
   if (!shown() || e.isComposing || e.defaultPrevented) return;
@@ -222,10 +218,9 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (!e.repeat) down();
   } else if (e.key === 'Escape' && !e.repeat) {
-    if (document.querySelector('dialog[open]')) return; // the approval: Esc is Deny there
+    if (asking()) return; // the approval: Esc is Deny there
     e.preventDefault();
-    if (asking()) document.dispatchEvent(new CustomEvent('jarvis:stop', { detail: { esc: true } }));
-    else if (!line.hidden) typing(false);
+    if (!line.hidden) typing(false);
     else go(false);
   }
 });
@@ -248,7 +243,7 @@ line.addEventListener('submit', (e) => {
   const text = field.value.trim();
   if (!text) return;
   if (working()) { say('hint', 'JARVIS is still answering. Stop it first, or wait.', { tell: true }); return; }
-  if (serverMode() && !isOnline()) { say('note', 'The JARVIS server is not reachable. Nothing was sent.'); return; } // the text stays
+  if (!isOnline()) { say('note', 'The JARVIS server is not reachable. Nothing was sent.'); return; } // the text stays
   field.value = '';
   quiet();
   sendText(text);
@@ -272,7 +267,6 @@ let timer = 0, open = false;
 document.addEventListener('jarvis:page', () => { // however the page was reached or left
   if (shown() === open) return;
   open = shown();
-  (open ? page : floatsHome).append(floats); // requests to approve something, without the server, float over the page in use
   clearInterval(timer);
   if (open) {
     reply = ''; last = 'idle'; aloud = false; writing = false;
@@ -286,7 +280,5 @@ document.addEventListener('jarvis:page', () => { // however the page was reached
     downAt = 0;
     quiet();
     activity.mood(working() ? 'thinking' : 'idle'); // paint() is over: the sphere in the chat must not go on listening
-    stopTalking();
-    setMic(false); // with the server too: F8 here opens the local microphone
   }
 });
