@@ -125,7 +125,7 @@ for (const [name, file, ui] of [['nodes', 'index.html', 'nodes'], ['classic', 'c
     const shown = () => page.locator('#pc-meters .metric-group:visible').count();
     await waitFor(async () => (await page.isVisible('#pc-hint')) && (await shown()) === 0);
     assert.match(await page.textContent('#pc-hint'), /not answering/);
-    await on(async (d) => { const t = await import('/src/core/telemetry-view.js'); t.useTelemetrySource('server'); window.feed = setInterval(() => t.ingestTelemetry(d), 300); }, READING);
+    await on(async (d) => { const t = await import('/src/core/telemetry-view.js'); window.feed = setInterval(() => t.ingestTelemetry(d), 300); }, READING);
     await waitFor(async () => (await shown()) === 5);
     assert.equal(await page.isVisible('#pc-hint'), false);
     assert.deepEqual(await page.locator('#pc-meters .progress-fill').evaluateAll((b) => b.map((x) => x.dataset.level ?? '')), ['mid', 'high', 'high', 'mid', '']);

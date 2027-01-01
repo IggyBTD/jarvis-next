@@ -26,19 +26,19 @@ const idle = (page) => page.waitForSelector('#dock-stop', { state: 'hidden' });
 const opacity = (loc) => loc.evaluate((e) => Number(getComputedStyle(e).opacity));
 const menuItems = async (page, sel) => { await page.locator(sel).last().click({ button: 'right' }); const t = await page.locator('#app-menu button').allTextContents(); await page.keyboard.press('Escape'); return t; };
 
-async function open(ui, { server }) {
+async function open(ui) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
-  await page.addInitScript(([url, token, enabled, design]) => {
-    if (!localStorage.getItem('jarvis.server')) localStorage.setItem('jarvis.server', JSON.stringify({ enabled, url, token }));
+  await page.addInitScript(([url, token, design]) => {
+    if (!localStorage.getItem('jarvis.server')) localStorage.setItem('jarvis.server', JSON.stringify({ url, token }));
     localStorage.setItem('jarvis.ui', design);
-  }, [api.wsUrl, api.uiToken, server, ui]);
+  }, [api.wsUrl, api.uiToken, ui]);
   return page;
 }
 
 for (const [ui, file] of [['nodes', 'index.html'], ['classic', 'classic.html']]) {
-  test(`${ui}, server on: one row under a reply, Edit under each message and Retry under the newest reply, also in a chat opened again`, async () => {
-    const page = await open(ui, { server: true });
+  test(`${ui}: one row under a reply, Edit under each message and Retry under the newest reply, also in a chat opened again`, async () => {
+    const page = await open(ui);
     await page.goto(`http://localhost:${VITE_PORT}/${file}`);
     await page.waitForSelector('#target-switch:not([hidden])', { timeout: 15000 });
     assert.ok(await page.evaluate(() => { const h = document.getElementById('composer-card').offsetHeight; return h >= 46 && h <= 50; }), 'the input card is about 48 high with one line');
@@ -99,74 +99,3 @@ for (const [ui, file] of [['nodes', 'index.html'], ['classic', 'classic.html']])
     await page.context().close();
   });
 }
-
-test('local mode: Edit and Retry work, also after the server was switched off with a chat on screen, and in a chat opened again', async () => {
-  const page = await open('nodes', { server: false });
-  const asked = []; // the user messages of every request: what the model really saw
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-  await page.route('http://localhost:1234/**', (route) => {
-    const url = route.request().url();
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    if (url.endsWith('/api/v1/models')) { const m = (key) => ({ key, type: 'llm', max_context_length: 40960, loaded_instances: [{ id: key, config: { context_length: 40960 } }] }); return route.fulfill({ headers: cors, json: { models: ['ternary-bonsai-2.5-27b', 'qwen/qwen3-14b'].map(m) } }); }
-    if (!url.endsWith('/v1/chat/completions')) return route.fulfill({ headers: cors, json: {} });
-    const users = JSON.parse(route.request().postData()).messages.filter((m) => m.role === 'user').map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => p.text ?? '').join('')));
-    asked.push(users);
-    return route.fulfill({ headers: { ...cors, 'Content-Type': 'text/event-stream' }, body: `data: ${JSON.stringify({ choices: [{ delta: { content: `answer ${asked.length}` } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } })}\n\ndata: [DONE]\n\n` });
-  });
-  await page.addInitScript(() => { // the desktop backend, only what saving a chat needs
-    const saved = {};
-    window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, a) => {
-      if (cmd === 'session_save') { saved[a.id] = { meta: JSON.parse(a.meta), history: a.history }; return null; }
-      if (cmd === 'session_list') return Object.values(saved).map((s) => s.meta);
-      if (cmd === 'session_load') return saved[a.id].history;
-      if (cmd === 'agent_rules_read') return '{}';
-      if (cmd === 'memory_search') return { results: [] };
-      if (cmd === 'skills_list' || cmd === 'instinct_top') return [];
-      throw new Error(`not here: ${cmd}`);
-    } };
-  });
-  await page.goto(`http://localhost:${VITE_PORT}/index.html`);
-  await page.waitForSelector('#hud-chat-input');
-  const send = async (text) => { const n = asked.length; await page.fill('#hud-chat-input', text); await page.keyboard.press('Enter'); await waitFor(() => asked.length > n); await waitFor(async () => await page.locator('.chat-line.assistant > .chat-meta').count() >= 1); await idle(page); };
-  await send('one');
-  await send('two');
-  assert.equal(await page.locator('.chat-edit').count(), 2);
-  assert.equal(await page.locator('.chat-regen').count(), 1, 'only the newest reply can be asked again');
-  assert.match(await page.locator('.chat-stats').last().textContent(), /\d+ tokens/);
-
-  await page.locator('.chat-regen').click();
-  await waitFor(() => asked.length === 3);
-  await idle(page);
-  assert.equal(asked[2].filter((t) => /two/.test(t)).length, 1, 'the old question is gone: the model sees it once');
-
-  const menu = await menuItems(page, '.chat-line.assistant .chat-text');
-  assert.ok(menu.includes('Regenerate answer'), menu.join());
-
-  const editLast = async () => {
-    await page.locator('.chat-line.user').last().hover();
-    await page.locator('.chat-edit').last().click();
-    await waitFor(async () => await page.inputValue('#hud-chat-input') !== '');
-  };
-  await editLast();
-  assert.equal(await page.inputValue('#hud-chat-input'), 'two');
-  await send('two, again');
-  assert.equal(asked.at(-1).length, 2);
-  assert.match(asked.at(-1)[1], /two, again/);
-
-  // opened again from the saved chats
-  await page.waitForTimeout(700); // the save waits 400 ms
-  for (const cmd of ['/clear', '/resume 1']) { await page.fill('#hud-chat-input', cmd); await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); await page.waitForTimeout(400); }
-  await waitFor(async () => await page.locator('.chat-line.user .chat-edit').count() === 2);
-  const mine = await menuItems(page, '.chat-line.user:has(.chat-edit) .chat-text');
-  assert.ok(mine.includes('Edit and resend'), mine.join());
-
-  // the switch in Settings: Edit is there with the server on and off
-  const enable = (on) => page.evaluate(async (v) => (await import('/src/core/server-link.js')).saveSettings({ enabled: v }), on);
-  await enable(true);
-  assert.equal(await page.locator('.chat-edit').count(), 2);
-  await enable(false);
-  assert.equal(await page.locator('.chat-edit').count(), 2);
-  await editLast();
-  assert.equal(await page.inputValue('#hud-chat-input'), 'two, again');
-  await page.context().close();
-});

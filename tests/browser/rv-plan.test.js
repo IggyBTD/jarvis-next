@@ -20,20 +20,20 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await vite?.close(); await api?.close(); await rig?.close(); });
 
-const open = async (server) => {
+const open = async () => {
   await page?.context().close();
   page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  if (server) await page.addInitScript(([url, token]) => { localStorage.setItem('jarvis.server', JSON.stringify({ enabled: true, url, token })); }, [api.wsUrl, api.uiToken]);
+  await page.addInitScript(([url, token]) => { localStorage.setItem('jarvis.server', JSON.stringify({ url, token })); }, [api.wsUrl, api.uiToken]);
   await page.goto(`http://localhost:${VITE_PORT}`);
-  await page.waitForSelector(server ? '#target-switch:not([hidden])' : '#mode-chip', { timeout: 15000 });
+  await page.waitForSelector('#target-switch[data-link="on"]', { timeout: 15000 });
 };
 const say = async (text) => { await page.waitForSelector('#dock-stop', { state: 'hidden' }); await page.fill('#hud-chat-input', text); await page.keyboard.press('Enter'); };
 const chip = async (want) => { await waitFor(async () => (await page.textContent('#mode-chip')).trim() === want); };
 const held = async () => (await api.wsApi.buildState()).permissionMode;
 
-test('with the server on, /plan sets its mode before the task goes out, and /plan off brings the old one back', async () => {
-  await open(true);
+test('/plan sets its mode before the task goes out, and /plan off brings the old one back', async () => {
+  await open();
   await page.click('#mode-chip'); await page.click('#mode-menu [data-mode="manual"]'); await chip('Manual');
   let mode = null; const run = rig.orchestrator.runTurn; const states = [];
   rig.orchestrator.runTurn = async (o) => { mode = await held(); return run(o); };
@@ -47,7 +47,7 @@ test('with the server on, /plan sets its mode before the task goes out, and /pla
 });
 
 test('a mode the server refuses is never shown, and the task of a refused /plan is not sent', async () => {
-  await open(true);
+  await open();
   const can = api.devices.can;
   api.devices.can = (p, what, o) => (what === 'settings' || what === 'admin' ? { ok: false, reason: 'this device may not do that' } : can.call(api.devices, p, what, o));
   try {
@@ -61,7 +61,7 @@ test('a mode the server refuses is never shown, and the task of a refused /plan 
 });
 
 test('after a reply, /context and /export work on the chat that is on the page; /branch, /compact and /btw are done by the server', async () => {
-  await open(true);
+  await open();
   rig.model.script({ content: 'The answer is forty-two.' });
   await say('what is the answer');
   await waitFor(async () => /forty-two/.test(await page.textContent('#chat-output')));
@@ -71,12 +71,4 @@ test('after a reply, /context and /export work on the chat that is on the page; 
   for (const [cmd, says] of [['/compact', /Nothing to compact yet/], ['/btw what', /On the side\./], ['/branch', /Branched\. You are now in/]]) { await say(cmd); await waitFor(async () => says.test(await page.textContent('#chat-output'))); }
 });
 
-test('without the server: a new chat ends plan mode, and the chip says so, also after a reload', async () => {
-  await open(false);
-  await page.click('#mode-chip'); await page.click('#mode-menu [data-mode="manual"]');
-  await page.click('#mode-chip'); await page.click('#mode-menu [data-mode="plan"]'); await chip('Plan');
-  await say('/clear'); await chip('Manual');
-  await say('/plan'); await chip('Plan'); await say('/plan off'); await chip('Manual');
-  await page.reload(); await page.waitForSelector('#mode-chip'); await chip('Manual');
-  assert.deepEqual(errors, []);
-});
+test('no script errors', () => { assert.deepEqual(errors, []); });

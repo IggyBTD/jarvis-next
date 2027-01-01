@@ -31,7 +31,7 @@ try {
 
 let open = null; // the open chat's id, null while nothing was sent in it
 const keyOf = (id) => id ?? (currentPage() === 'code' ? 'new-code' : 'new-chat');
-{ try { if (localStorage.getItem(UNSENT) !== getConvId()) open = getConvId(); } catch { open = getConvId(); } }
+try { if (localStorage.getItem(UNSENT) !== getConvId()) open = getConvId(); } catch { /* storage blocked: the conversation is a new one every time */ }
 let key = keyOf(open);
 openQueue(key);
 

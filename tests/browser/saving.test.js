@@ -1,5 +1,5 @@
 // Every chat is saved, whatever happens around it: left before the reply, opened again while it is written, a page reload, a connection that
-// drops with a message in it, a refusal, a failing model, a server that stops, and local mode. Real Chrome against the fake model and server.
+// drops with a message in it, a refusal, a failing model, and a server that stops. Real Chrome against the fake model and server.
 // Run alone: node --test tests/browser/saving.test.js (UI_PAGE=classic.html for the other design)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -335,43 +335,4 @@ test('more chats than the list shows: it says how many there are and shows them 
   await waitFor(async () => (await page.locator('#chat-list .chat-item').count()) < total);
 });
 
-// Local mode: the window keeps its chats itself, through the desktop app. The stub stands in for it.
-const STORE = () => {
-  const all = JSON.parse(localStorage.getItem('test.sessions') ?? '{}');
-  window.__TAURI_INTERNALS__ = { transformCallback: () => 0, metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, invoke: async (cmd, a) => {
-    if (cmd === 'session_save') { all[a.id] = { meta: a.meta, history: a.history }; localStorage.setItem('test.sessions', JSON.stringify(all)); return null; }
-    if (cmd === 'session_list') return Object.values(all).map((s) => JSON.parse(s.meta));
-    if (cmd === 'session_load') return all[a.id].history;
-    throw new Error('not in this stub');
-  } };
-};
-test('local mode: saved as it is sent, also when the model never answers, fails, or the chat is left at once', async () => {
-  const p = await open(null, { init: STORE });
-  let mode = 'hang';
-  await p.route('http://localhost:1234/**', (r) => {
-    const headers = { 'access-control-allow-origin': '*' };
-    if (!/completions/.test(r.request().url())) return r.fulfill({ headers, json: { models: [{ type: 'llm', key: 'ternary-bonsai-2.5-27b', loaded_instances: [{ id: 'one', config: { context_length: 32768 } }] }] } });
-    if (mode === 'hang') return undefined;
-    if (mode === 'fail') return r.fulfill({ status: 500, headers, json: { error: { message: 'no' } } });
-    return r.fulfill({ headers, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: { content: 'Quick answer.' } }] })}\n\ndata: [DONE]\n\n` });
-  });
-  const kept = () => p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('test.sessions') ?? '{}')).map((s) => JSON.parse(s.history).map((m) => `${m.role}: ${m.content}`)));
-  await press('Local and hanging', p);
-  await waitFor(async () => (await kept()).some((h) => h[0] === 'user: Local and hanging'));
-  await p.reload(); // closed while it waits
-  await waitFor(() => row('Local and hanging', p).count());
-  mode = 'fail';
-  await press('Local and failing', p);
-  await p.waitForSelector('#chat-output .chat-line.error');
-  await p.click('#new-chat');
-  await openChat('Local and failing', p);
-  mode = 'ok';
-  await p.click('#new-chat');
-  await p.waitForFunction(() => !document.querySelector('#chat-output .chat-line'));
-  await press('Local and quick', p);
-  await p.evaluate(() => new Promise((ok) => { const t = setInterval(() => { if (document.getElementById('dock-stop').hidden && document.querySelector('#chat-output .chat-line.assistant')?.textContent.includes('Quick answer.')) { clearInterval(t); document.getElementById('new-chat').click(); ok(); } }, 1); }));
-  await waitFor(async () => (await kept()).some((h) => h.join('|') === 'user: Local and quick|assistant: Quick answer.'));
-  await p.context().close();
-});
-
-test('no script errors', () => { assert.deepEqual(errors.filter((e) => !/transformCallback|not in this stub/.test(e)), []); });
+test('no script errors', () => { assert.deepEqual(errors.filter((e) => !/transformCallback/.test(e)), []); });
