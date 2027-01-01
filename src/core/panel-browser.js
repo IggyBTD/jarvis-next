@@ -1,7 +1,7 @@
 // The panel's Browser tab: a real Chrome on the active computer, shown live and driven from here (sidecars/browser-guard/view.js on the other
 // end). It has the person's pages and JARVIS's side by side; both can be watched and used. The picture comes as a stream of frames drawn on a
 // canvas; the mouse, the keys, choices, questions and files go back. What Chrome would open as a window of its own (a choice list, a question,
-// the menu of the right button) is drawn here. The classic design has its simpler view on the Intel page (browser-view.js).
+// the menu of the right button) is drawn here. The classic design also shows it on its Intel page (intel-page.js).
 // In JARVIS's own window on this PC there is no picture: the tabs are real browser views of the window (panel-web.js), shared by the person and
 // JARVIS. The strip, the bar and the notices are the same; what they do goes to the window, and the person can lend JARVIS a tab there.
 import { pageZoom } from './zoom.js';

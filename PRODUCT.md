@@ -8,7 +8,7 @@ Written 2026-11-19 without the init interview: the owner gave full discretion fo
 
 web
 
-A Tauri 2 desktop window (WebView2 on Windows) running a Vite and vanilla JS front end. A MacBook client is planned.
+A Vite and vanilla JS front end served by the JARVIS server: in JARVIS's own window (WebView2, `window/`) on Windows, in Chrome on the Mac, and on the phone.
 
 ## Users
 

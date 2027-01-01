@@ -1,29 +1,10 @@
-// The one place in the page that talks to the server about the browser and the globe's data. The server drives the guarded browser of the
-// active computer (sidecars/browser-guard) and fetches the aircraft (OpenSky refuses browser pages, and the login stays on the PC).
+// The globe's data, from the server: it fetches the aircraft, because OpenSky refuses browser pages and the login stays on the PC.
 import { getSettings } from './server-link.js';
 
 async function ask(path, init = {}) {
   const s = getSettings();
   const base = s.url.trim().replace(/^ws/i, 'http').replace(/\/ws$/, '').replace(/\/+$/, '');
   return fetch(`${base}/api${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${s.token}` } });
-}
-
-async function post(body) {
-  const res = await ask('/browser/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(`The server answered ${res.status}`);
-  return res.json();
-}
-
-export const openUrl = (url) => post({ type: 'navigate', url });
-export const doAction = post;
-// The current page as an object URL (the caller revokes it); undefined when nothing changed; null when no page is open.
-let tag = '';
-export async function shot() { // unchanged pictures answer 304 and cost nothing
-  const r = await ask('/browser/shot', { headers: tag ? { 'if-none-match': tag } : {}, cache: 'no-store' });
-  if (r.status === 304) return undefined;
-  if (r.status !== 200) { tag = ''; return null; } // the view goes blank: the next picture has to come again
-  tag = r.headers.get('etag') ?? '';
-  return { src: URL.createObjectURL(await r.blob()), url: decodeURIComponent(r.headers.get('x-url') ?? ''), title: '' };
 }
 
 // Aircraft for the OSINT map. `mine`: only the airlines in the watch list.

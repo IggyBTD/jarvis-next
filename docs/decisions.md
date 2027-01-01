@@ -452,6 +452,10 @@ Measured in a cloud container (2 shared cores, Chrome without a GPU), medians. N
 - SO-06 A question on the side (`/btw`) has no tools and is saved nowhere. It waits for the model between two steps.
 - SO-07 What no longer fits in the window of the model is summarised after the reply, when nobody needs the model, and the notes stand first in the request; `/compact` does it at once. He always sees the whole chat. In a chat that read outside text the notes are wrapped as untrusted, as that text was.
 
+- SO-08 The window without a server does nothing but say so: there is no switch and no fallback, and an old saved "off" is ignored. What is typed stays.
+- SO-09 Left behind on purpose, because the server has its own or safer way: the model running any shell command by itself (the coding agent does that, and asks), typed routines without a model, unloading the model in game mode, rules per command ("Always allow"), the hooks, the choice of voice and speed from the chat, F8 and F9. Instruction files of a project folder (`CLAUDE.md`) are read by the coding agent only: a downloaded project would else give JARVIS orders.
+- SO-10 The commits from before 22 November 2026 were joined to the history again by a merge that takes none of their files.
+
 ## Fixes from the owner's list (2027-01-01)
 
 - FX-01 A code fence that opens straight on an artifact with id, type and title is dropped: Qwen 4 wraps the real thing in ```html although the prompt forbids it. A tag shown as an example (no title, or text before it inside the fence) is still text.

@@ -122,8 +122,6 @@ body:has(#app-tip.on) .jm-tip { visibility: hidden; } /* the button's own hint i
 /* a message in the corner would cover the buttons here: it comes under the notch and what is written there */
 body[data-page="jarvis"] #toast { top: calc(var(--s-8) + var(--s-4)); bottom: auto; }
 
-/* a request to approve something (without the server; with it, it is the dialog) floats under the notch, and no message may cover it */
-
 @media (forced-colors: active) {
   .jm-notch-body { fill: Canvas; }
   .jm-notch-line { stroke: CanvasText; }
